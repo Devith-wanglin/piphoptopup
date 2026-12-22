@@ -1,0 +1,196 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Jobs;
+
+use App\Enums\AdminAlert;
+use App\Enums\OrderStatus;
+use App\Jobs\FulfillOrderJob;
+use App\Jobs\NotifyAdminJob;
+use App\Models\Order;
+use App\Models\Package;
+use App\Services\Supplier\MockSmileOneDriver;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
+use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class FulfillOrderJobTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['services.supplier.driver' => 'mock']);
+        $this->seed(DatabaseSeeder::class);
+        $this->travelTo('2025-01-01 12:01:33');
+    }
+
+    public function test_it_completes_a_paid_order(): void
+    {
+        $order = $this->createOrder();
+
+        FulfillOrderJob::dispatchSync($order);
+
+        $order->refresh();
+        $this->assertSame(OrderStatus::Completed, $order->status);
+        $this->assertSame('MOCK-SMLE-TKH-20250101-0001', $order->supplier_ref);
+        $this->assertSame('2025-01-01T12:01:33Z', $order->completed_at->toIso8601ZuluString());
+        $this->assertNull($order->failure_reason);
+    }
+
+    public function test_the_order_is_processing_while_the_supplier_is_called(): void
+    {
+        $order = $this->createOrder();
+        $this->mock(MockSmileOneDriver::class, function (MockInterface $mock) use ($order): void {
+            $mock->shouldReceive('fulfill')->once()->andReturnUsing(function () use ($order): array {
+                $this->assertSame(OrderStatus::Processing, $order->fresh()->status);
+
+                return ['success' => true, 'supplier_ref' => 'REF-1'];
+            });
+        });
+
+        FulfillOrderJob::dispatchSync($order);
+
+        $this->assertSame('REF-1', $order->fresh()->supplier_ref);
+    }
+
+    public function test_running_twice_calls_the_supplier_once(): void
+    {
+        $order = $this->createOrder();
+        $this->mock(MockSmileOneDriver::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('fulfill')->once()->andReturn(['success' => true, 'supplier_ref' => 'REF-1']);
+        });
+
+        FulfillOrderJob::dispatchSync($order);
+        $this->travel(1)->minutes();
+        FulfillOrderJob::dispatchSync($order);
+
+        $this->assertSame('2025-01-01T12:01:33Z', $order->fresh()->completed_at->toIso8601ZuluString());
+    }
+
+    #[DataProvider('statusesThatMustNotBeDelivered')]
+    public function test_it_never_delivers_an_order_that_is_not_paid(OrderStatus $status): void
+    {
+        $order = $this->createOrder(['status' => $status]);
+        $this->mock(MockSmileOneDriver::class, function (MockInterface $mock): void {
+            $mock->shouldNotReceive('fulfill');
+        });
+
+        FulfillOrderJob::dispatchSync($order);
+
+        $this->assertSame($status, $order->fresh()->status);
+    }
+
+    /**
+     * @return array<string, array{OrderStatus}>
+     */
+    public static function statusesThatMustNotBeDelivered(): array
+    {
+        return [
+            'pending payment' => [OrderStatus::PendingPayment],
+            'manual review' => [OrderStatus::ManualReview],
+            'failed' => [OrderStatus::Failed],
+        ];
+    }
+
+    /**
+     * Uses the real database queue and worker, so that tries and backoff are covered too.
+     */
+    public function test_it_retries_and_then_sends_the_order_to_manual_review(): void
+    {
+        config(['queue.default' => 'database']);
+        Package::where('primary_sku', 'MLBB-DIA-56')->update(['primary_sku' => 'MLBB-FAIL-56']);
+        $order = $this->createOrder();
+        FulfillOrderJob::dispatch($order);
+
+        $this->runWorkerOnce();
+        $this->assertSame(OrderStatus::Processing, $order->fresh()->status);
+
+        $this->travel(9)->seconds();
+        $this->runWorkerOnce();
+        $this->assertSame(1, (int) DB::table('jobs')->where('queue', 'high')->value('attempts'));
+
+        $this->travel(1)->seconds();
+        $this->runWorkerOnce();
+        $this->assertSame(OrderStatus::Processing, $order->fresh()->status);
+
+        $this->travel(30)->seconds();
+        $this->runWorkerOnce();
+
+        $order->refresh();
+        $this->assertSame(OrderStatus::ManualReview, $order->status);
+        $this->assertSame('supplier_failed', $order->failure_reason);
+        $this->assertNull($order->supplier_ref);
+        $this->assertNull($order->completed_at);
+        $this->assertSame(0, DB::table('jobs')->where('queue', 'high')->count());
+        $alerts = DB::table('jobs')->where('queue', 'default')->pluck('payload');
+        $this->assertCount(1, $alerts);
+        $this->assertSame(NotifyAdminJob::class, json_decode($alerts[0], true)['displayName']);
+    }
+
+    public function test_a_rejected_delivery_is_treated_as_a_failure(): void
+    {
+        Queue::fake([NotifyAdminJob::class]);
+        $order = $this->createOrder();
+        $this->mock(MockSmileOneDriver::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('fulfill')->once()->andReturn(['success' => false, 'supplier_ref' => null]);
+        });
+
+        rescue(fn () => FulfillOrderJob::dispatchSync($order), report: false);
+
+        $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
+        Queue::assertPushed(NotifyAdminJob::class, 1);
+    }
+
+    public function test_production_with_the_mock_supplier_goes_to_manual_review_without_a_fake_success(): void
+    {
+        Queue::fake([NotifyAdminJob::class]);
+        $order = $this->createOrder();
+        $this->app->detectEnvironment(fn (): string => 'production');
+
+        FulfillOrderJob::dispatchSync($order);
+
+        $order->refresh();
+        $this->assertSame(OrderStatus::ManualReview, $order->status);
+        $this->assertSame('supplier_failed', $order->failure_reason);
+        $this->assertNull($order->supplier_ref);
+        Queue::assertPushedOn('default', NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
+            && $job->details['order_number'] === 'TKH-20250101-0001');
+        Queue::assertPushed(NotifyAdminJob::class, 1);
+    }
+
+    private function runWorkerOnce(): void
+    {
+        $this->artisan('queue:work', ['--once' => true, '--queue' => 'high', '--sleep' => 0]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createOrder(array $overrides = []): Order
+    {
+        $package = Package::where('sell_price', '0.99')->firstOrFail();
+
+        return Order::create([
+            'order_number' => 'TKH-20250101-0001',
+            'game_id' => $package->game_id,
+            'package_id' => $package->id,
+            'player_id' => '123456789',
+            'zone_id' => '1234',
+            'player_name' => 'Player6789',
+            'amount_usd' => '0.99',
+            'amount_khr' => 4000,
+            'payment_method' => 'bakong',
+            'status' => OrderStatus::Paid,
+            'paid_at' => now(),
+            ...$overrides,
+        ]);
+    }
+}

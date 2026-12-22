@@ -1,0 +1,42 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Jobs;
+
+use App\Enums\AdminAlert;
+use App\Services\Notification\TelegramService;
+use Illuminate\Contracts\Queue\ShouldQueue;
+use Illuminate\Foundation\Queue\Queueable;
+
+class NotifyAdminJob implements ShouldQueue
+{
+    use Queueable;
+
+    public int $tries = 2;
+
+    public int $timeout = 15;
+
+    public int $backoff = 10;
+
+    /**
+     * @param  array<string, string|null>  $details
+     */
+    public function __construct(
+        public AdminAlert $alert,
+        public array $details = [],
+    ) {
+        $this->onQueue('default');
+    }
+
+    public function handle(TelegramService $telegram): void
+    {
+        $lines = ['['.config('app.name').'] '.$this->alert->title()];
+
+        foreach ($this->details as $name => $value) {
+            $lines[] = "{$name}: ".($value ?? '-');
+        }
+
+        $telegram->send(implode("\n", $lines));
+    }
+}
