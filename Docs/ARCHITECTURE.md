@@ -53,15 +53,15 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 
 | Layer | Technology | Version | Notes |
 |---|---|---|---|
-| Backend | Laravel | 11.x | Unified API + Queue + Admin |
-| Frontend | React | 18.x | SPA, Vite build |
+| Backend | Laravel | 13.x | Unified API + Queue + Admin |
+| Frontend | React | 19.x | SPA, Vite build |
 | Styling | Tailwind CSS | 3.x | Utility-first |
 | Routing | React Router | 7.x | Checkout and admin pages |
 | Admin auth | Laravel Sanctum | 4.x | Bearer tokens |
 | Database | MySQL | 8.0 | InnoDB, utf8mb4 |
 | Queue / Cache | Redis | 7.x | Laravel queue + cache |
 | Web Server | Nginx | 1.25+ | Reverse proxy + static |
-| PHP | PHP-FPM | 8.3 | |
+| PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
 | Payment | Bakong Open API (KHQR) | v1 | Dynamic QR + md5 verify |
 | Supplier | Smile.one (Phase 1) | - | Reseller API |
@@ -74,13 +74,13 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 
 | Service | Image | Port | Volume | Purpose |
 |---|---|---|---|---|
-| `nginx` | nginx:alpine | 80, 443 | `./docker/nginx` | Reverse proxy, SSL |
-| `php` | php:8.3-fpm | - | `./backend` | Laravel app |
+| `nginx` | nginx:1.25-alpine | 80 | `./docker/nginx/default.conf` | Laravel API. It does not serve the React pages in development |
+| `php` | php:8.4-fpm | - | `./backend` | Laravel app |
 | `mysql` | mysql:8.0 | 3306 | `mysql_data` | Database |
 | `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
 | `node` | node:20-alpine | 5173 | `./frontend` | React dev server, forwards `/api` to `nginx` |
-| `queue` | php:8.3-fpm | - | `./backend` | `queue:work` runner |
-| `scheduler` | php:8.3-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds |
+| `queue` | php:8.4-fpm | - | `./backend` | `queue:work` runner |
+| `scheduler` | php:8.4-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds |
 
 **Network:** all services on one Docker bridge network `app_net`.
 **Persistent volumes:** `mysql_data`, `redis_data` (backed up in production).
@@ -176,7 +176,8 @@ project/
 │
 ├── docker/
 │   ├── nginx/
-│   │   └── default.conf
+│   │   ├── default.conf              # Development: API only
+│   │   └── production.conf           # Production: React pages and API
 │   ├── php/
 │   │   └── Dockerfile
 │   └── docker-compose.yml
@@ -194,7 +195,7 @@ project/
 │
 └── .github/
     └── workflows/
-        └── deploy.yml
+        └── deploy.yml                # Not written yet
 ```
 
 **Responsibility of key folders:**
@@ -291,7 +292,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
 | `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
 | `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
-| `DailyReportJob` | low | 120s | 1 | Daily profit summary |
+| `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
 **Scheduled command:**
 
@@ -345,13 +346,14 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
-| HTTPS downgrade | Nginx redirects 80 → 443; HSTS enabled |
+| HTTPS downgrade | Not configured yet, launch blocker: Nginx redirects 80 → 443; HSTS enabled |
 | Invalid game IDs | Server-side validation on every lookup and order creation |
 | Supplier downtime | Auto-fallback to `manual_review` + Telegram alert |
 
 **Additional rules:**
 - No customer accounts in MVP → no password storage risk.
 - **Admin auth:** every admin API route except the login uses `auth:sanctum` + `role:admin` (`EnsureAdminRole`). The role is checked on every request.
+- **First admin:** `AdminUserSeeder` uses the public default password only when `APP_ENV` is `local` or `testing`. Everywhere else it needs `ADMIN_INITIAL_PASSWORD`, and it never changes an existing admin (see Section 11).
 - The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
 - The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
@@ -416,6 +418,7 @@ APP_ENV=local
 APP_KEY=
 APP_URL=https://topupkh.example.com
 APP_DEBUG=false
+ADMIN_INITIAL_PASSWORD=          # first admin in production, at least 12 characters; remove it after the first seed
 
 # Database
 DB_CONNECTION=mysql
@@ -467,6 +470,8 @@ VITE_SUPPORT_URL=                # link to customer support, for example https:/
 
 ### Local development
 ```bash
+cd docker
+
 # Start all 7 containers, including the queue worker and the scheduler
 docker compose up -d
 
@@ -489,7 +494,7 @@ docker compose logs -f scheduler
 
 # Admin panel (same dev server)
 # Access: http://localhost:5173/admin
-# Login after db:seed: admin@topupkh.com / password (development only)
+# Login after db:seed: admin@topupkh.com / password (only with APP_ENV=local; every db:seed sets it again)
 
 # Frontend checks
 docker compose exec node npm run lint
@@ -500,7 +505,32 @@ docker compose exec node npm run build
 docker compose exec -e BAKONG_MOCK_PAID=true php php artisan payments:poll-pending
 ```
 
+### How the pages are served
+
+| | Development | Production |
+|---|---|---|
+| React pages (`/`, `/admin/*`) | Vite on port 5173 | Nginx with `docker/nginx/production.conf`, from the files of `npm run build` |
+| Address without a file, for example `/admin/orders/5` | Vite sends `index.html` | `try_files $uri /index.html` |
+| `/api/*` | Vite forwards it to `nginx` | The same Nginx sends it to PHP-FPM |
+| `/webhook/*` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
+
+- React Router reads the address in the browser, so opening or reloading any page needs `index.html` as the answer.
+- In development, `http://localhost/admin` (port 80) is a 404 from Laravel. The admin panel is at `http://localhost:5173/admin`.
+- `production.conf` expects the content of `frontend/dist` in `/var/www/frontend`, and the PHP container under the name `php` with the code in `/var/www/backend`.
+- A missing file in `/assets/` is a 404 and never `index.html`. `index.html` is not cached, so customers get a new version at once.
+
+Try the production configuration next to the running development containers (in Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first):
+```bash
+cd docker
+docker compose exec node npm run build
+docker run --rm --network docker_app_net -p 8088:80 \
+  -v "$PWD/nginx/production.conf:/etc/nginx/conf.d/default.conf:ro" \
+  -v "$PWD/../frontend/dist:/var/www/frontend:ro" nginx:1.25-alpine
+# Access: http://localhost:8088/admin/orders
+```
+
 ### Production deploy
+`docker-compose.prod.yml` is not written yet (launch blocker). These are the planned steps:
 ```bash
 # Build & push images
 docker compose -f docker-compose.prod.yml build
@@ -514,26 +544,32 @@ docker compose exec php php artisan config:cache
 docker compose exec php php artisan route:cache
 ```
 
+**First admin in production:**
+1. Set `ADMIN_INITIAL_PASSWORD` in the production `.env`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
+2. Run `php artisan config:cache`, then `php artisan db:seed --force`. This creates `admin@topupkh.com`, the game and the packages.
+3. Remove `ADMIN_INITIAL_PASSWORD` from `.env` and run `php artisan config:cache` again, because the cache file contains the password too.
+
+- Running `db:seed` again is safe: it skips the admin when any admin exists.
+- To change the password later, open `php artisan tinker` and run the lines below. The password is hashed automatically, and the last line logs out all devices.
+```php
+$admin = App\Models\User::where('email', 'admin@topupkh.com')->sole();
+$admin->update(['password' => 'the new password']);
+$admin->tokens()->delete();
+```
+
 ### Useful artisan commands
 ```bash
 php artisan queue:restart             # reload workers after deploy
 php artisan queue:failed              # list failed jobs
 php artisan queue:retry all           # retry failed jobs
-php artisan schedule:work             # payment polling every 10 seconds, daily report
+php artisan schedule:work             # payment polling every 10 seconds
 php artisan payments:poll-pending     # check pending payments once
 ```
 
 **Production notes:**
-- **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
-- **Launch blocker:** Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. `POST /api/orders` returns 503 `PAYMENT_UNAVAILABLE` when production uses the mock.
-- **Launch blocker:** Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. Paid orders go to `manual_review` when production uses the mock.
-- **Launch blocker:** The hash for `check_transaction_by_md5` is unconfirmed. We send the MD5 of the full QR string. If NBC expects another value, every paid order looks unpaid. Confirm it with real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
-- **Launch blocker:** Double payments of the same QR are not detected by polling (see Section 7).
-- **Launch blocker:** Production requires a running `scheduler` container and the `pcntl` extension (see Section 7).
-- **Launch blocker:** `AdminUserSeeder` creates `admin@topupkh.com` with the password `password`, and every `db:seed` sets that password again. Change the password before launch, and do not run `AdminUserSeeder` in production after that.
-- **Launch blocker:** The daily report and the order filter use UTC days, not Cambodian days (see `API-CONTRACT.md` Section 5.7). Decide whether the business needs Cambodian days.
-- **Launch blocker:** The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`). Production needs `LOG_LEVEL=info` or `debug`, and the log files must be kept. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.
-- The web server must send the `index.html` of the frontend for page addresses like `/admin/orders/5`. Only `/api/*` and `/webhook/*` go to Laravel.
+- **Launch blockers:** the complete list is in `PRD-Phase1-MLBB.md`. Do not go live before every point there is done.
+- The mock drivers refuse to work when `APP_ENV=production`: lookups return 503 `LOOKUP_UNAVAILABLE`, new orders return 503 `PAYMENT_UNAVAILABLE`, and paid orders go to `manual_review`.
+- The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`).
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
@@ -616,10 +652,14 @@ php artisan payments:poll-pending     # check pending payments once
 
 **Telegram alerts fired on:**
 - Order enters `manual_review` (supplier failed)
+- Late payment, possible duplicate payment, or a paid amount that does not match the order
+- Payment for an unknown order
+- Webhook signature verification failure (potential attack), at most one per minute
+
+**Planned, not built yet:**
 - Order in `paid` for > 60s without `completed`
 - Daily profit summary at 23:59 KH time
 - PIN stock below 10 remaining (Phase 3)
-- Webhook signature verification failure (potential attack)
 
 **Logs:**
 - Application: `storage/logs/laravel.log`, also has every order that an admin settled by hand (`admin.order.status_changed`)
@@ -631,7 +671,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 ## 15. Definition of Done (Architecture)
 
-- [ ] `docker compose up -d` starts all 6 containers cleanly
+- [ ] `docker compose up -d` starts all 7 containers cleanly
 - [ ] `php artisan migrate --seed` creates base tables + MLBB seed
 - [ ] `POST /api/mlbb/lookup` returns IGN in Postman
 - [ ] `POST /api/orders` returns KHQR string
