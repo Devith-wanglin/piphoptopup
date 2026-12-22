@@ -7,6 +7,7 @@ namespace Tests\Feature\Database;
 use App\Enums\OrderStatus;
 use App\Models\Game;
 use App\Models\Order;
+use App\Models\Package;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -24,6 +25,7 @@ class SchemaAndSeederTest extends TestCase
 
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('games', 1);
+        $this->assertDatabaseCount('packages', 10);
 
         $admin = User::where('email', 'admin@topupkh.com')->firstOrFail();
         $this->assertSame('admin', $admin->role);
@@ -74,5 +76,39 @@ class SchemaAndSeederTest extends TestCase
         $this->assertTrue($package->fresh()->is_active);
         $this->assertSame(1, $game->orders()->count());
         $this->assertSame(1, $package->orders()->count());
+    }
+
+    public function test_order_payment_columns_are_nullable_and_hide_the_cost_snapshot(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $package = Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail();
+        $attributes = [
+            'game_id' => $package->game_id,
+            'package_id' => $package->id,
+            'player_id' => '123456789',
+            'player_name' => 'ProGamerKH',
+            'amount_usd' => '0.99',
+            'amount_khr' => 4000,
+            'payment_method' => 'bakong',
+        ];
+        $bare = Order::create(['order_number' => 'TKH-20250101-0001', ...$attributes])->fresh();
+        $full = Order::create([
+            'order_number' => 'TKH-20250101-0002',
+            ...$attributes,
+            'cost_price_snapshot' => $package->cost_price,
+            'qr_string' => str_repeat('0', 500),
+            'qr_image_url' => 'https://example.com/qr.png',
+            'expires_at' => '2025-01-01 12:30:00',
+            'failure_reason' => 'payment_expired',
+        ])->fresh();
+
+        foreach (['cost_price_snapshot', 'qr_string', 'qr_image_url', 'expires_at', 'failure_reason'] as $column) {
+            $this->assertNull($bare->{$column});
+        }
+        $this->assertSame('0.80', $full->cost_price_snapshot);
+        $this->assertSame('2025-01-01T12:30:00Z', $full->expires_at->toIso8601ZuluString());
+        $this->assertSame('payment_expired', $full->failure_reason);
+        $this->assertArrayNotHasKey('cost_price_snapshot', $full->toArray());
     }
 }

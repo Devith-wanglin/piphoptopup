@@ -24,12 +24,24 @@ class Order extends Model
         'player_name',
         'amount_usd',
         'amount_khr',
+        'cost_price_snapshot',
         'payment_method',
+        'qr_string',
+        'qr_image_url',
+        'expires_at',
         'status',
+        'failure_reason',
         'supplier_ref',
         'delivered_pin',
         'paid_at',
         'completed_at',
+    ];
+
+    /**
+     * @var list<string>
+     */
+    protected $hidden = [
+        'cost_price_snapshot',
     ];
 
     /**
@@ -40,6 +52,8 @@ class Order extends Model
         return [
             'amount_usd' => 'decimal:2',
             'amount_khr' => 'integer',
+            'cost_price_snapshot' => 'decimal:2',
+            'expires_at' => 'datetime',
             'status' => OrderStatus::class,
             'paid_at' => 'datetime',
             'completed_at' => 'datetime',
