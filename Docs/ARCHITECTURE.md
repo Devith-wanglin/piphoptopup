@@ -56,6 +56,8 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | Backend | Laravel | 11.x | Unified API + Queue + Admin |
 | Frontend | React | 18.x | SPA, Vite build |
 | Styling | Tailwind CSS | 3.x | Utility-first |
+| Routing | React Router | 7.x | Checkout and admin pages |
+| Admin auth | Laravel Sanctum | 4.x | Bearer tokens |
 | Database | MySQL | 8.0 | InnoDB, utf8mb4 |
 | Queue / Cache | Redis | 7.x | Laravel queue + cache |
 | Web Server | Nginx | 1.25+ | Reverse proxy + static |
@@ -98,9 +100,15 @@ project/
 │   │   │   │   ├── Api/              # Public API (lookup, orders)
 │   │   │   │   └── Admin/            # Admin panel controllers
 │   │   │   ├── Middleware/
+│   │   │   │   └── EnsureAdminRole.php   # role:admin, runs after auth:sanctum
 │   │   │   └── Requests/             # Form validation
 │   │   ├── Models/                   # Eloquent models
 │   │   ├── Services/                 # Business logic
+│   │   │   ├── Admin/
+│   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
+│   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
+│   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
+│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -121,6 +129,7 @@ project/
 │   │   │   ├── Orders/
 │   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
 │   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
+│   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
 │   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
@@ -143,8 +152,8 @@ project/
 │   │   ├── migrations/
 │   │   └── seeders/
 │   ├── routes/
-│   │   ├── api.php                   # Public API routes
-│   │   └── web.php                   # Admin + webhook routes
+│   │   ├── api.php                   # Public API and admin API routes
+│   │   └── web.php                   # Webhook route
 │   ├── config/
 │   ├── .env.example
 │   └── composer.json
@@ -153,11 +162,13 @@ project/
 │   ├── src/
 │   │   ├── pages/
 │   │   │   ├── Checkout/             # 3-step guest checkout: player, package, payment
-│   │   │   └── Admin/                # Admin dashboard
+│   │   │   └── Admin/                # Admin panel: login, orders, packages, daily report
 │   │   ├── components/               # Reusable UI
 │   │   ├── api/                      # Axios client and one file per endpoint group
-│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch
-│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device
+│   │   │   └── admin/                # Same for the admin API, with the Bearer token
+│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useAdminSession
+│   │   ├── testing/                  # Test data and a fake API for the admin tests
+│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session
 │   │   └── main.jsx
 │   ├── index.html
 │   ├── vite.config.js
@@ -260,6 +271,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `personal_access_tokens` belongs to Laravel Sanctum. It holds the admin tokens as SHA-256 hashes, with their expiry time.
 - `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 
 **Indexes:**
@@ -329,7 +341,8 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | Duplicate fulfillment | Idempotency check on `transactions.external_ref` + `DB::transaction()` + `lockForUpdate()` |
 | Race condition on PIN | Phase 3: `lockForUpdate()` inside transaction; status `available → reserved → sold` |
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
-| API abuse | `throttle:60,1` middleware on all public routes |
+| API abuse | `throttle:60,1` middleware on all public routes, `throttle:120,1` per admin on admin routes |
+| Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
 | HTTPS downgrade | Nginx redirects 80 → 443; HSTS enabled |
@@ -338,7 +351,9 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 
 **Additional rules:**
 - No customer accounts in MVP → no password storage risk.
-- Admin panel behind Laravel auth + `role=admin` middleware.
+- **Admin auth:** every admin API route except the login uses `auth:sanctum` + `role:admin` (`EnsureAdminRole`). The role is checked on every request.
+- The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
+- The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
 - Roblox eligibility (Phase 3) re-checked server-side before every Send, not trusted from client.
 
@@ -472,6 +487,10 @@ docker compose logs -f scheduler
 # Frontend dev server (already running via node container on :5173)
 # Access: http://localhost:5173
 
+# Admin panel (same dev server)
+# Access: http://localhost:5173/admin
+# Login after db:seed: admin@topupkh.com / password (development only)
+
 # Frontend checks
 docker compose exec node npm run lint
 docker compose exec node npm test
@@ -511,6 +530,10 @@ php artisan payments:poll-pending     # check pending payments once
 - **Launch blocker:** The hash for `check_transaction_by_md5` is unconfirmed. We send the MD5 of the full QR string. If NBC expects another value, every paid order looks unpaid. Confirm it with real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
 - **Launch blocker:** Double payments of the same QR are not detected by polling (see Section 7).
 - **Launch blocker:** Production requires a running `scheduler` container and the `pcntl` extension (see Section 7).
+- **Launch blocker:** `AdminUserSeeder` creates `admin@topupkh.com` with the password `password`, and every `db:seed` sets that password again. Change the password before launch, and do not run `AdminUserSeeder` in production after that.
+- **Launch blocker:** The daily report and the order filter use UTC days, not Cambodian days (see `API-CONTRACT.md` Section 5.7). Decide whether the business needs Cambodian days.
+- **Launch blocker:** The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`). Production needs `LOG_LEVEL=info` or `debug`, and the log files must be kept. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.
+- The web server must send the `index.html` of the frontend for page addresses like `/admin/orders/5`. Only `/api/*` and `/webhook/*` go to Laravel.
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
@@ -537,7 +560,7 @@ php artisan payments:poll-pending     # check pending payments once
 | Delivery time | 1–5s | 1–5s | 1–5s or instant PIN |
 
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
-**Support table (Phase 1):** `order_sequences` (daily order number counter)
+**Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
 **Phase 3 addition:** `pin_stocks` only
 
 ---
@@ -562,11 +585,30 @@ php artisan payments:poll-pending     # check pending payments once
 ### Admin (auth required)
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/admin/orders` | List + filter orders |
-| `PATCH` | `/admin/orders/{id}/status` | Change order status |
-| `GET` | `/admin/reports/daily` | Daily profit report |
-| `POST` | `/admin/packages/{id}` | Edit package pricing |
-| `POST` | `/admin/pin-stocks/upload` | Upload Roblox PINs (Phase 3) |
+| `POST` | `/api/admin/login` | Get a Bearer token (no auth) |
+| `POST` | `/api/admin/logout` | Revoke the token |
+| `GET` | `/api/admin/orders` | List + filter orders, with cost and profit |
+| `GET` | `/api/admin/orders/{id}` | One order with its payments |
+| `PATCH` | `/api/admin/orders/{id}/status` | Settle an order in manual review as completed or failed |
+| `GET` | `/api/admin/packages?game={slug}` | List all packages with cost price, inactive included |
+| `POST` | `/api/admin/packages` | Create a package |
+| `PATCH` | `/api/admin/packages/{id}` | Edit a package |
+| `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
+| `POST` | `/api/admin/pin-stocks/upload` | Upload Roblox PINs (Phase 3) |
+
+### Admin pages (React)
+| Page | Purpose |
+|---|---|
+| `/admin/login` | Log in |
+| `/admin` | Goes to `/admin/orders` |
+| `/admin/orders` | List and filter orders |
+| `/admin/orders/:id` | One order with its payments, and the two buttons for an order in manual review |
+| `/admin/packages` | List, create and edit packages |
+| `/admin/reports` | Daily profit report |
+
+- Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
+- When the API answers 401, the frontend deletes the token and shows the login page.
+- The admin pages are a separate JavaScript file, so customers never download them.
 
 ---
 
@@ -580,7 +622,7 @@ php artisan payments:poll-pending     # check pending payments once
 - Webhook signature verification failure (potential attack)
 
 **Logs:**
-- Application: `storage/logs/laravel.log`
+- Application: `storage/logs/laravel.log`, also has every order that an admin settled by hand (`admin.order.status_changed`)
 - Queue: `storage/logs/queue.log`
 - Nginx: `/var/log/nginx/`
 - All external API calls logged with request ID for debugging

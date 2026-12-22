@@ -14,9 +14,9 @@
 **Base URL (local):** `http://localhost/api`
 **Base URL (production):** `https://<your-domain>/api`
 **Content-Type:** `application/json`
-**Auth:** public endpoints (no auth) + admin endpoints (Laravel session/guard)
+**Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** Phase 1 kickoff
+**Last updated:** 2026-12-22, Phase 1 admin API
 
 ---
 
@@ -27,11 +27,12 @@
 Content-Type: application/json
 Accept: application/json
 ```
+Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 
 ### Success response shapes
 - **Flat object** for most endpoints (see per-endpoint spec).
-- **`{ "data": ... }`** for `GET /api/orders/{order_number}` and all `/admin/*` GETs.
-- **`{ "ok": true }`** for webhooks.
+- **`{ "data": ... }`** for `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
+- **`{ "ok": true }`** for webhooks and `POST /admin/logout`.
 
 ### Error response shape (always this exact structure)
 ```json
@@ -49,25 +50,29 @@ Accept: application/json
 | Code | HTTP | When |
 |---|---|---|
 | `VALIDATION_FAILED` | 400 | FormRequest validation failed |
+| `VALIDATION_FAILED` | 422 | admin asked for an order status change that is not allowed (see 5.4) |
 | `INVALID_PLAYER` | 422 | Game lookup says ID invalid |
 | `LOOKUP_UNAVAILABLE` | 503 | Game API down / timeout |
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
-| `ORDER_NOT_FOUND` | 404 | order_number not found |
+| `ORDER_NOT_FOUND` | 404 | order_number not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order |
 | `PIN_OUT_OF_STOCK` | 422 | Phase 3: no PIN available |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Phase 3: Roblox <16 / Kids / Select |
 | `RATE_LIMITED` | 429 | too many requests |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
-| `UNAUTHENTICATED` | 401 | admin route without session |
-| `FORBIDDEN` | 403 | non-admin on admin route |
+| `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
+| `FORBIDDEN` | 403 | valid token of a user who is not an admin |
 | `SERVER_ERROR` | 500 | unexpected error |
 
 ### Rate limiting
 - All `/api/*` public endpoints: `60 requests / minute / IP`. The endpoints share one counter, and so do all customers behind one IP address, for example on the same Wi-Fi.
 - `POST /webhook/bakong`: `300 requests / minute / IP`, because all payments come from the same gateway.
+- `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
+- All other `/admin/*` endpoints: `120 requests / minute / admin`.
+- The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
 - 429 response includes `Retry-After` header.
 
 ### Order status enum (all phases)
@@ -742,11 +747,31 @@ When no payment exists, `found` is `false` and the other fields except `raw` are
 
 ## 5. Admin Endpoints (auth required)
 
-**Auth:** Laravel session guard + `middleware(['auth', 'role:admin'])`.
-**Login endpoint:** `POST /admin/login` (see 5.1).
-**All admin GET responses wrapped in `{ "data": ... }`.**
+**URL:** the paths in this section are relative to the base URL. `GET /admin/orders` is `http://localhost/api/admin/orders`. Paths without `/api` are the pages of the React admin panel.
+**Auth:** Laravel Sanctum Bearer token + `middleware(['auth:sanctum', 'role:admin'])` on every endpoint except `POST /admin/login`.
+```
+Authorization: Bearer <token>
+```
+- The token comes from `POST /admin/login` (see 5.1) and is valid for 12 hours. It cannot be renewed. The admin logs in again.
+- The role is checked on every request. An admin who loses the role loses access at once.
 
-### 5.1 Admin Login
+**No token, or a token that expired or was revoked: 401**
+```json
+{ "error": { "code": "UNAUTHENTICATED", "message": "Please log in" } }
+```
+**Valid token of a user who is not an admin: 403**
+```json
+{ "error": { "code": "FORBIDDEN", "message": "You are not allowed to do this" } }
+```
+
+**All admin responses except logout are wrapped in `{ "data": ... }`.**
+
+**Cost and profit** follow the same rule in every admin endpoint:
+- `cost_usd` is the cost at the time of the order (`orders.cost_price_snapshot`). An order without a snapshot uses the current `packages.cost_price`.
+- `profit_usd` = `amount_usd` - `cost_usd`. It is negative when the order was sold below its cost.
+- The amounts are added and subtracted as decimal strings (bcmath), never as floats.
+
+### 5.1 Admin Login and Logout
 ```
 POST /admin/login
 ```
@@ -767,6 +792,17 @@ POST /admin/login
 ```json
 { "error": { "code": "UNAUTHENTICATED", "message": "Invalid credentials" } }
 ```
+A wrong password, an unknown email and a user who is not an admin all get this same answer.
+**Other errors:** 400 `VALIDATION_FAILED`, 429 `RATE_LIMITED`.
+
+```
+POST /admin/logout
+```
+Revokes the token of this request. Other devices stay logged in.
+**Success 200**
+```json
+{ "ok": true }
+```
 
 ### 5.2 List Orders
 ```
@@ -777,9 +813,11 @@ GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=
 |---|---|
 | `status` | any of the 6 order statuses |
 | `game` | `mlbb` \| `freefire` \| `roblox` |
-| `from` / `to` | `YYYY-MM-DD` |
+| `from` / `to` | `YYYY-MM-DD`, UTC days of `created_at`, both days included. `to` must not be before `from` |
 | `page` / `per_page` | default 1 / 20 (max 100) |
 | `order_number` | exact match |
+
+The newest order comes first. A filter with a wrong format returns 400 `VALIDATION_FAILED`.
 
 **Success 200**
 ```json
@@ -795,6 +833,7 @@ GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=
       "zone_id": "1234",
       "player_name": "ProGamerKH",
       "amount_usd": "0.99",
+      "amount_khr": 4000,
       "cost_usd": "0.80",
       "profit_usd": "0.19",
       "supplier_ref": "SMLE-XYZ-123",
@@ -810,12 +849,60 @@ GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=
   }
 }
 ```
+- `zone_id`, `player_name`, `supplier_ref` and `completed_at` can be `null`.
+- An order that is not completed shows the profit it would make. Only completed orders count in the report (see 5.7).
+- The list never contains `raw_payload`.
 
 ### 5.3 View Order (detail)
 ```
 GET /admin/orders/{id}
 ```
-Returns full order with `cost_price`, `transactions[]`, `profit`, `raw_payload`.
+**Success 200**
+```json
+{
+  "data": {
+    "id": 7,
+    "order_number": "TKH-20250101-0007",
+    "status": "manual_review",
+    "game": "mlbb",
+    "package_name": "56 Diamonds",
+    "player_id": "123456789",
+    "zone_id": "1234",
+    "player_name": "ProGamerKH",
+    "amount_usd": "0.99",
+    "amount_khr": 4000,
+    "cost_usd": "0.80",
+    "profit_usd": "0.19",
+    "supplier_ref": null,
+    "created_at": "2025-01-01T12:00:00Z",
+    "completed_at": null,
+    "failure_reason": "late_payment",
+    "payment_method": "bakong",
+    "expires_at": "2025-01-01T12:30:00Z",
+    "paid_at": "2025-01-01T12:35:10Z",
+    "updated_at": "2025-01-01T12:35:10Z",
+    "transactions": [
+      {
+        "id": 5,
+        "gateway": "bakong",
+        "external_ref": "TKH-20250101-0007",
+        "md5_hash": "d41d8cd98f00b204e9800998ecf8427e",
+        "amount": "4000.00",
+        "currency": "KHR",
+        "status": "late_payment",
+        "raw_payload": { "transaction_hash": "..." },
+        "created_at": "2025-01-01T12:35:10Z"
+      }
+    ]
+  }
+}
+```
+- The first fields are the same as in the list (5.2).
+- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed` or `null`.
+- `transactions[]` has every payment of the order. `amount` is a string with 2 decimals in the paid currency, KHR included. `status`: `verified`, `late_payment`, `duplicate_payment` or `amount_mismatch`.
+- `md5_hash` and `raw_payload` are only for admins.
+
+**Failure 404** `ORDER_NOT_FOUND`.
 
 ### 5.4 Update Order Status (manual)
 ```
@@ -825,19 +912,65 @@ PATCH /admin/orders/{id}/status
 ```json
 { "status": "completed", "note": "Manual fulfillment via supplier portal" }
 ```
-**Allowed transitions:** `manual_review → completed | failed`
+**Allowed transitions:** `manual_review → completed | failed`. Everything else is rejected.
 **Success 200**
 ```json
 { "data": { "order_number": "...", "status": "completed", "updated_at": "..." } }
 ```
+**Failure 422** (the order is not in manual review, or the new status is not allowed)
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "Cannot change an order from completed to failed. Only manual_review can become completed or failed."
+  }
+}
+```
+**Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
-### 5.5 Edit Package
+- This endpoint only records what the admin did. It delivers nothing and refunds nothing.
+- `completed` sets `completed_at` to the current time. The order then counts in the report of that UTC day.
+- `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
+- `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
+- The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
+
+### 5.5 List and Edit Packages
+```
+GET /admin/packages?game=mlbb
+```
+Returns all packages of a game with their cost price, inactive packages included. `game` is required.
+**Success 200**
+```json
+{
+  "data": [
+    {
+      "id": 3,
+      "game_id": 1,
+      "name": "56 Diamonds",
+      "primary_sku": "MLBB-DIA-56",
+      "backup_sku": null,
+      "delivery_type": "api_direct",
+      "cost_price": "0.80",
+      "sell_price_usd": "0.99",
+      "sell_price_khr": 4000,
+      "badge_note": null,
+      "is_active": true
+    }
+  ],
+  "game": { "id": 1, "slug": "mlbb", "name": "Mobile Legends: Bang Bang" }
+}
+```
+Each item is an **admin package object**. The other package endpoints return the same object.
+**Errors:** 400 `VALIDATION_FAILED` without `game`, 404 `GAME_NOT_FOUND`.
+
 ```
 PATCH /admin/packages/{id}
 ```
 **Request** (any subset)
 ```json
 {
+  "name": "56 Diamonds",
+  "cost_price": "0.85",
   "sell_price_usd": "1.29",
   "is_active": true,
   "badge_note": "New",
@@ -845,7 +978,20 @@ PATCH /admin/packages/{id}
   "backup_sku": "MLBB-DIA-56-BK"
 }
 ```
-**Success 200** → updated package object.
+| Field | Rule |
+|---|---|
+| `name`, `primary_sku` | text, 1 to 255 characters |
+| `backup_sku`, `badge_note` | text up to 255 characters, or `null` |
+| `cost_price` | `0` to `9999.99`, at most 2 decimals |
+| `sell_price_usd` | `0.01` to `9999.99`, at most 2 decimals |
+| `is_active` | `true` or `false` |
+
+Any other field is ignored. `sell_price_khr` is calculated from the USD price.
+**Success 200** → `{ "data": <admin package object> }`.
+**Errors:** 400 `VALIDATION_FAILED` with the problem of each field in `details`, 404 `PACKAGE_NOT_FOUND`.
+
+- A new price or cost only affects new orders. Existing orders keep their price and their cost.
+- A price below the cost is accepted. The admin panel shows it as a loss.
 
 ### 5.6 Create Package (Phase 1+)
 ```
@@ -865,12 +1011,18 @@ POST /admin/packages
   "is_active": true
 }
 ```
-**Success 201** → created package object.
+- `backup_sku` and `badge_note` can be left out. `is_active` is `true` by default.
+- `delivery_type` can only be `api_direct`, which is also the default. `pin_stock` follows in Phase 3.
+- All other rules are the same as in 5.5.
+
+**Success 201** → `{ "data": <admin package object> }`.
+**Errors:** 400 `VALIDATION_FAILED`, 404 `GAME_NOT_FOUND` when `game_id` does not exist.
 
 ### 5.7 Daily Profit Report
 ```
 GET /admin/reports/daily?date=2025-01-01
 ```
+`date` is required and has the format `YYYY-MM-DD`. Anything else returns 400 `VALIDATION_FAILED`.
 **Success 200**
 ```json
 {
@@ -889,6 +1041,17 @@ GET /admin/reports/daily?date=2025-01-01
   }
 }
 ```
+| Field | Which orders |
+|---|---|
+| `orders_completed`, `revenue_usd`, `cost_usd`, `profit_usd`, `by_game` | status `completed`, and `completed_at` is on this day |
+| `orders_manual_review`, `orders_failed` | this status now, and `created_at` is on this day |
+
+- `revenue_usd` is the sum of `amount_usd`. `cost_usd` is the sum of the costs (see the rule at the top of Section 5). `profit_usd` is the difference.
+- **Rounding:** every amount is a string with 2 decimals. The stored amounts have 2 decimals too and are added exactly, so nothing is rounded.
+- `orders_failed` includes orders that expired without a payment.
+- An order that an admin settles as `completed` counts on the day of that decision. It then no longer counts in `orders_manual_review`.
+- `by_game` is `{}` when no order was completed on this day.
+- **UTC days:** a day runs from 00:00 to 23:59 UTC. In Cambodia (UTC+7) that is 07:00 until 06:59 of the next day, so a sale before 07:00 in the morning is in the report of the day before. This is a known limitation, like the order number counter. See the launch blockers in `PRD-Phase1-MLBB.md`.
 
 ### 5.8 PIN Stock Management (Phase 3 only)
 
@@ -967,11 +1130,16 @@ TopUpKH/
 │   │   └── Bakong Confirm (valid signature)
 │   └── Admin/
 │       ├── Login
+│       ├── Login (wrong password)
 │       ├── List Orders
 │       ├── View Order
 │       ├── Update Order Status (manual)
+│       ├── List Packages (mlbb, with inactive)
+│       ├── Create Package
 │       ├── Edit Package
-│       └── Daily Report
+│       ├── Daily Report
+│       ├── Logout
+│       └── List Orders (after logout)
 ├── Phase 2 - Free Fire/
 │   ├── Free Fire Lookup (success)
 │   ├── Free Fire Lookup (invalid)
@@ -999,7 +1167,8 @@ TopUpKH/
 Environment variables per collection:
 - `base_url`
 - `order_number` (auto-set from Create Order response)
-- `admin_token`
+- `admin_email`, `admin_password`
+- `admin_token` (auto-set from Login response)
 - `package_id`
 
 ---
@@ -1112,6 +1281,7 @@ sequenceDiagram
 | Version | Date | Phase | Changes |
 |---|---|---|---|
 | v1.0 | Phase 1 kickoff | 1 | Initial contract: MLBB endpoints + Bakong webhook + admin |
+| v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.1 | Phase 2 | 2 | Add Free Fire lookup + game-aware order validation |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
