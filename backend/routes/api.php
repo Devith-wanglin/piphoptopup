@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\PackageController as AdminPackageController;
+use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\MlbbController;
 use App\Http\Controllers\Api\OrderController;
@@ -23,5 +26,12 @@ Route::prefix('admin')->group(function (): void {
 
     Route::middleware(['auth:sanctum', 'role:admin', 'throttle:120,1,admin'])->whereNumber('id')->group(function (): void {
         Route::post('/logout', [AdminAuthController::class, 'logout']);
+        Route::get('/orders', [AdminOrderController::class, 'index']);
+        Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
+        Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
+        Route::get('/packages', [AdminPackageController::class, 'index']);
+        Route::post('/packages', [AdminPackageController::class, 'store']);
+        Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);
+        Route::get('/reports/daily', [AdminReportController::class, 'daily']);
     });
 });
