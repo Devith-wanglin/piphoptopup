@@ -19,6 +19,7 @@ class BakongService implements PaymentInterface
      */
     private const array DRIVERS = [
         'mock' => MockBakongDriver::class,
+        'bakong' => BakongDriver::class,
     ];
 
     public function __construct(private readonly Container $container) {}
@@ -28,28 +29,32 @@ class BakongService implements PaymentInterface
      */
     public function generateQr(Order $order): array
     {
-        $driver = (string) config('services.bakong.driver');
-
-        // A mock QR cannot be paid, so in production customers would be stuck at checkout.
-        if ($driver === 'mock' && app()->environment('production')) {
-            Log::critical('bakong.generate_qr.mock_driver_in_production');
-
-            throw new PaymentUnavailableException;
-        }
+        $driver = $this->driver();
 
         try {
-            $class = self::DRIVERS[$driver]
-                ?? throw new RuntimeException("Bakong driver [{$driver}] is not implemented.");
-            $payment = $this->container->make($class)->generateQr($order);
+            $payment = $driver->generateQr($order);
         } catch (Throwable $e) {
             report($e);
 
             throw new PaymentUnavailableException($e);
         }
 
-        Log::info('bakong.generate_qr', ['driver' => $driver, 'order_number' => $order->order_number]);
+        Log::info('bakong.generate_qr', ['order_number' => $order->order_number]);
 
         return $payment;
+    }
+
+    public function checkTransactionByMd5(string $md5Hash): array
+    {
+        return $this->driver()->checkTransactionByMd5($md5Hash);
+    }
+
+    /**
+     * The hash that identifies the QR of an order at the gateway. It is not the webhook signature.
+     */
+    public function transactionMd5(Order $order): string
+    {
+        return md5((string) $order->qr_string);
     }
 
     /**
@@ -76,5 +81,29 @@ class BakongService implements PaymentInterface
         ]));
 
         return hash_equals($expected, $payload['md5_hash']);
+    }
+
+    /**
+     * @throws PaymentUnavailableException
+     */
+    private function driver(): PaymentInterface
+    {
+        $driver = (string) config('services.bakong.driver');
+
+        // A mock QR cannot be paid, and the mock check reports unpaid orders as paid.
+        if ($driver === 'mock' && app()->environment('production')) {
+            Log::critical('bakong.mock_driver_in_production');
+
+            throw new PaymentUnavailableException;
+        }
+
+        if (! isset(self::DRIVERS[$driver])) {
+            $error = new RuntimeException("Bakong driver [{$driver}] does not exist.");
+            report($error);
+
+            throw new PaymentUnavailableException($error);
+        }
+
+        return $this->container->make(self::DRIVERS[$driver]);
     }
 }

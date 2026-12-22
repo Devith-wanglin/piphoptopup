@@ -1,0 +1,264 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Tests\Feature\Console;
+
+use App\Enums\OrderStatus;
+use App\Enums\TransactionStatus;
+use App\Jobs\FulfillOrderJob;
+use App\Jobs\NotifyAdminJob;
+use App\Models\Order;
+use App\Models\Package;
+use App\Models\Transaction;
+use App\Services\Payment\MockBakongDriver;
+use App\Services\Payment\PaymentConfirmationService;
+use Database\Seeders\DatabaseSeeder;
+use Illuminate\Console\Scheduling\Event;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
+use Mockery\MockInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
+use RuntimeException;
+use Tests\TestCase;
+
+class PollPendingPaymentsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const string COMMAND = 'payments:poll-pending';
+
+    private const array NOT_FOUND = [
+        'found' => false,
+        'external_ref' => null,
+        'amount' => null,
+        'currency' => null,
+        'transaction_hash' => null,
+        'raw' => [],
+    ];
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        config(['services.bakong.driver' => 'mock', 'services.bakong.mock_paid' => true]);
+        $this->seed(DatabaseSeeder::class);
+        $this->travelTo('2025-01-01 12:00:00');
+        Queue::fake();
+    }
+
+    public function test_a_paid_order_is_confirmed_and_its_delivery_is_queued(): void
+    {
+        $order = $this->createOrder(1);
+        $this->travel(10)->seconds();
+
+        $this->artisan(self::COMMAND)
+            ->expectsOutput('Checked: 1, confirmed: 1, errors: 0')
+            ->assertSuccessful();
+
+        $order->refresh();
+        $this->assertSame(OrderStatus::Paid, $order->status);
+        $this->assertSame('2025-01-01T12:00:10Z', $order->paid_at->toIso8601ZuluString());
+        $transaction = Transaction::sole();
+        $this->assertSame(TransactionStatus::Verified, $transaction->status);
+        $this->assertSame($order->order_number, $transaction->external_ref);
+        $this->assertSame('4000.00', $transaction->amount);
+        $this->assertSame('KHR', $transaction->currency);
+        $this->assertSame(md5('MOCK-KHQR|TKH-20250101-0001|4000|KHR'), $transaction->md5_hash);
+        $this->assertSame('polling', $transaction->raw_payload['source']);
+        Queue::assertPushedOn('high', FulfillOrderJob::class, fn (FulfillOrderJob $job): bool => $job->order->is($order));
+        Queue::assertCount(1);
+    }
+
+    public function test_an_unpaid_order_stays_pending(): void
+    {
+        config(['services.bakong.mock_paid' => false]);
+        $order = $this->createOrder(1);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_only_pending_orders_that_have_not_expired_are_checked(): void
+    {
+        $expired = $this->createOrder(1, ['expires_at' => now()]);
+        foreach ([OrderStatus::Paid, OrderStatus::Completed, OrderStatus::ManualReview, OrderStatus::Failed] as $i => $status) {
+            $this->createOrder($i + 2, ['status' => $status]);
+        }
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $expired->fresh()->status);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_running_again_confirms_nothing_twice(): void
+    {
+        $this->createOrder(1);
+
+        $this->artisan(self::COMMAND)->assertSuccessful();
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertCount(1);
+    }
+
+    public function test_a_payment_confirmed_by_the_webhook_during_the_check_is_not_recorded_again(): void
+    {
+        $order = $this->createOrder(1);
+        $payment = ['amount' => '4000', 'currency' => 'KHR', 'transaction_hash' => 'same-payment'];
+        $this->mockCheck(function (string $md5Hash) use ($order, $payment): array {
+            $webhook = ['external_ref' => $order->order_number, ...$payment, 'md5_hash' => $md5Hash];
+            $this->app->make(PaymentConfirmationService::class)->confirm($webhook, $webhook);
+
+            return ['found' => true, 'external_ref' => null, ...$payment, 'raw' => []];
+        });
+
+        $this->artisan(self::COMMAND)->assertSuccessful();
+
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertCount(1);
+    }
+
+    public function test_a_failed_check_does_not_stop_the_other_orders(): void
+    {
+        $first = $this->createOrder(1);
+        $second = $this->createOrder(2);
+        $this->mockCheck(fn (string $md5Hash): array => $md5Hash === md5($first->qr_string)
+            ? throw new RuntimeException('timeout')
+            : ['found' => true, 'external_ref' => 'BANK-REF', 'amount' => '4000', 'currency' => 'KHR', 'transaction_hash' => 'tx', 'raw' => []]);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, confirmed: 1, errors: 1')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $first->fresh()->status);
+        $this->assertSame(OrderStatus::Paid, $second->fresh()->status);
+        $this->assertSame($second->order_number, Transaction::sole()->external_ref);
+    }
+
+    public function test_a_wrong_amount_goes_to_manual_review(): void
+    {
+        $order = $this->createOrder(1);
+        $this->mockCheck(fn (): array => [
+            'found' => true, 'external_ref' => null, 'amount' => '100', 'currency' => 'KHR', 'transaction_hash' => 'tx', 'raw' => [],
+        ]);
+
+        $this->artisan(self::COMMAND)->assertSuccessful();
+
+        $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
+        $this->assertSame('amount_mismatch', $order->fresh()->failure_reason);
+        Queue::assertPushed(NotifyAdminJob::class, 1);
+        Queue::assertNotPushed(FulfillOrderJob::class);
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    #[DataProvider('unusableAnswers')]
+    public function test_an_incomplete_answer_changes_nothing(array $overrides): void
+    {
+        $order = $this->createOrder(1);
+        $this->mockCheck(fn (): array => [
+            'found' => true, 'external_ref' => null, 'amount' => '4000', 'currency' => 'KHR', 'transaction_hash' => 'tx', 'raw' => [], ...$overrides,
+        ]);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function unusableAnswers(): array
+    {
+        return [
+            'no amount' => [['amount' => null]],
+            'no transaction hash' => [['transaction_hash' => null]],
+            'other currency' => [['currency' => 'THB']],
+        ];
+    }
+
+    public function test_each_run_checks_fifty_orders_and_the_next_run_continues(): void
+    {
+        for ($i = 1; $i <= 52; $i++) {
+            $this->createOrder($i);
+        }
+        $checked = [];
+        $this->mockCheck(function (string $md5Hash) use (&$checked): array {
+            $checked[] = $md5Hash;
+
+            return self::NOT_FOUND;
+        });
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 50, confirmed: 0, errors: 0');
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, confirmed: 0, errors: 0');
+        $this->assertCount(52, array_unique($checked));
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 50, confirmed: 0, errors: 0');
+        $this->assertSame($checked[0], $checked[52]);
+    }
+
+    public function test_production_never_trusts_the_mock_check(): void
+    {
+        $order = $this->createOrder(1);
+        $this->app->detectEnvironment(fn (): string => 'production');
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void
+    {
+        $events = array_filter(
+            $this->app->make(Schedule::class)->events(),
+            fn (Event $event): bool => str_contains((string) $event->command, self::COMMAND),
+        );
+
+        $this->assertCount(1, $events);
+        $event = reset($events);
+        $this->assertSame(10, $event->repeatSeconds);
+        $this->assertTrue($event->withoutOverlapping);
+        $this->assertSame(10, $event->expiresAt);
+    }
+
+    private function mockCheck(callable $check): void
+    {
+        $this->mock(MockBakongDriver::class, function (MockInterface $mock) use ($check): void {
+            $mock->shouldReceive('checkTransactionByMd5')->andReturnUsing($check);
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $overrides
+     */
+    private function createOrder(int $number, array $overrides = []): Order
+    {
+        $package = Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail();
+        $orderNumber = sprintf('TKH-20250101-%04d', $number);
+
+        return Order::create([
+            'order_number' => $orderNumber,
+            'game_id' => $package->game_id,
+            'package_id' => $package->id,
+            'player_id' => '123456789',
+            'zone_id' => '1234',
+            'player_name' => 'Player6789',
+            'amount_usd' => '0.99',
+            'amount_khr' => 4000,
+            'payment_method' => 'bakong',
+            'qr_string' => "MOCK-KHQR|{$orderNumber}|4000|KHR",
+            'expires_at' => now()->addMinutes(30),
+            'status' => OrderStatus::PendingPayment,
+            ...$overrides,
+        ]);
+    }
+}

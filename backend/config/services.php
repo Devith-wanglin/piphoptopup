@@ -51,6 +51,7 @@ return [
 
     'bakong' => [
         'driver' => env('BAKONG_DRIVER', 'mock'),
+        'mock_paid' => env('BAKONG_MOCK_PAID', true),
         'webhook_secret' => env('BAKONG_WEBHOOK_SECRET'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
