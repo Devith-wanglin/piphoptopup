@@ -8,6 +8,7 @@ import Spinner from '../../components/Spinner';
 import useFetch from '../../hooks/useFetch';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { formatPrice } from '../../utils/format';
+import { formatPlayerId } from '../../utils/playerId';
 
 export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const loadPackages = useCallback(() => listPackages(game.slug), [game.slug]);
@@ -26,8 +27,8 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
       const order = await createOrder({
         game: game.slug,
         package_id: selected.id,
-        player_id: player.user_id,
-        zone_id: player.zone_id,
+        player_id: player.playerId,
+        ...(player.zoneId && { zone_id: player.zoneId }),
       });
       onOrderCreated(order);
     } catch (error) {
@@ -43,10 +44,9 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
         <div className="min-w-0">
-          <p className="truncate font-semibold">{player.ign}</p>
-          <p className="text-sm text-slate-500">
-            {player.user_id} ({player.zone_id})
-          </p>
+          <p className="truncate font-semibold">{player.name}</p>
+          <p className="text-sm text-slate-500">{game.name}</p>
+          <p className="text-sm text-slate-500">{formatPlayerId(player.playerId, player.zoneId)}</p>
         </div>
         <button
           type="button"

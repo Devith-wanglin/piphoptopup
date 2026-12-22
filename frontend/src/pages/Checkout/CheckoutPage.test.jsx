@@ -8,7 +8,19 @@ import CheckoutPage from './CheckoutPage';
 const ORDER_NUMBER = 'TKH-20250101-0001';
 const ORDER_URL = `GET /orders/${ORDER_NUMBER}`;
 
-const GAMES = { games: [{ slug: 'mlbb', name: 'Mobile Legends: Bang Bang', region_notice: 'Global / Cambodia' }] };
+const MLBB = {
+  slug: 'mlbb',
+  name: 'Mobile Legends: Bang Bang',
+  input_type: 'uid_zone',
+  region_notice: 'Global / Cambodia',
+};
+const FREE_FIRE = {
+  slug: 'freefire',
+  name: 'Garena Free Fire',
+  input_type: 'uid',
+  region_notice: 'Supports KH / SG / MY / PH accounts',
+};
+const GAMES = { games: [MLBB, FREE_FIRE] };
 const PLAYER = { valid: true, ign: 'Player6789', user_id: '123456789', zone_id: '1234', region: 'KH' };
 const PACKAGES = {
   packages: [
@@ -30,6 +42,15 @@ const ORDER = {
   created_at: '2025-01-01T12:00:00Z',
 };
 
+const FREE_FIRE_PLAYER = { valid: true, nickname: 'FFPlayer7890', uid: '1234567890', server: 'freefire', region: 'KH' };
+const FREE_FIRE_ORDER = {
+  ...ORDER,
+  game: 'freefire',
+  player_id: '1234567890',
+  zone_id: null,
+  player_name: 'FFPlayer7890',
+};
+
 const PENDING = ok({ data: ORDER });
 const PAID = ok({ data: { ...ORDER, status: 'paid', payment: undefined } });
 const COMPLETED = ok({ data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1' } });
@@ -45,10 +66,12 @@ const wait = (seconds) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000))
 const click = (role, name) => user.click(screen.getByRole(role, { name }));
 
 /** Opens the page like a customer whose browser reloaded it during the payment. */
-const openSavedOrder = async () => {
+const openSavedOrder = async (order = ORDER) => {
+  const { name } = GAMES.games.find(({ slug }) => slug === order.game);
+
   localStorage.setItem(
     'topupkh.active_order',
-    JSON.stringify({ ...ORDER, gameName: 'Mobile Legends: Bang Bang', localExpiresAt: Date.now() + 30 * 60 * 1000 }),
+    JSON.stringify({ ...order, gameName: name, localExpiresAt: Date.now() + 30 * 60 * 1000 }),
   );
   render(<CheckoutPage />);
   await wait(0);
@@ -60,6 +83,12 @@ const findPlayer = async () => {
   await user.click(screen.getByLabelText('User ID'));
   await user.paste('123456789 (1234)');
   await click('button', 'Check player');
+};
+
+const chooseFreeFire = async () => {
+  render(<CheckoutPage />);
+  await wait(0);
+  await click('radio', 'Garena Free Fire');
 };
 
 const choosePackage = async () => {
@@ -78,6 +107,7 @@ beforeEach(() => {
   answers = {
     'GET /games': [ok(GAMES)],
     'POST /mlbb/lookup': [ok(PLAYER)],
+    'POST /freefire/lookup': [ok(FREE_FIRE_PLAYER)],
     'GET /packages': [ok(PACKAGES)],
     'POST /orders': [ok(ORDER, 201)],
     [ORDER_URL]: [PENDING],
@@ -193,6 +223,89 @@ describe('player and package', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/no longer available/);
     expect(screen.queryByRole('radio', { name: /56 Diamonds/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /^Pay/ })).toBeNull();
+  });
+});
+
+describe('games', () => {
+  it('sells Free Fire with one ID and without a zone', async () => {
+    answers['POST /orders'] = [ok(FREE_FIRE_ORDER, 201)];
+    answers[ORDER_URL] = [ok({ data: FREE_FIRE_ORDER })];
+    await chooseFreeFire();
+
+    screen.getByText('Supports KH / SG / MY / PH accounts');
+    expect(screen.queryByLabelText('Zone ID')).toBeNull();
+    await user.type(screen.getByLabelText('Player ID (UID)'), '1234567890');
+    await click('button', 'Check player');
+    expect(requestsTo('POST /freefire/lookup')[0].body).toEqual({ uid: '1234567890' });
+    screen.getByText('FFPlayer7890');
+    screen.getByText('Region: KH');
+
+    await click('button', 'Yes, choose a package');
+    await wait(0);
+    expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'freefire' });
+    screen.getByText('Garena Free Fire');
+    screen.getByText('1234567890');
+
+    await click('radio', /56 Diamonds/);
+    await click('button', /^Pay/);
+    await wait(0);
+    expect(requestsTo('POST /orders')[0].body).toEqual({ game: 'freefire', package_id: 3, player_id: '1234567890' });
+    screen.getByTitle('Payment QR');
+    screen.getByText('FFPlayer7890 - 1234567890');
+    expect(requestsTo('POST /mlbb/lookup')).toHaveLength(0);
+  });
+
+  it('starts with the first game and keeps one game selected', async () => {
+    render(<CheckoutPage />);
+    await wait(0);
+    screen.getByText('Global / Cambodia');
+    await click('radio', 'Mobile Legends: Bang Bang');
+
+    expect(screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang' }).getAttribute('aria-checked')).toBe('true');
+    screen.getByLabelText('Zone ID');
+  });
+
+  it('forgets the ID and the player of the other game', async () => {
+    await findPlayer();
+    await click('radio', 'Garena Free Fire');
+
+    expect(screen.queryByText('Player6789')).toBeNull();
+    expect(screen.getByLabelText('Player ID (UID)').value).toBe('');
+    await click('button', 'Check player');
+    screen.getByText('Enter 6 to 15 digits.');
+    expect(screen.queryByText('Enter 2 to 5 digits.')).toBeNull();
+    expect(requestsTo('POST /freefire/lookup')).toHaveLength(0);
+  });
+
+  it('opens the form of the same game again for a new order', async () => {
+    answers[ORDER_URL] = [EXPIRED];
+    await openSavedOrder(FREE_FIRE_ORDER);
+    await click('checkbox', 'I have not paid for this order.');
+    await click('button', 'Create new order');
+    await wait(0);
+
+    expect(screen.getByLabelText('Player ID (UID)').value).toBe('1234567890');
+    screen.getByText('FFPlayer7890');
+  });
+
+  it('does not offer a game that it cannot look up', async () => {
+    answers['GET /games'] = [ok({ games: [FREE_FIRE, { slug: 'roblox', name: 'Roblox', input_type: 'username' }] })];
+    render(<CheckoutPage />);
+    await wait(0);
+
+    expect(screen.getAllByRole('radio').map(({ textContent }) => textContent)).toEqual(['Garena Free Fire']);
+    screen.getByLabelText('Player ID (UID)');
+  });
+
+  it('lets the customer try again when the games cannot be loaded', async () => {
+    answers['GET /games'] = [OFFLINE, ok(GAMES)];
+    render(<CheckoutPage />);
+    await wait(0);
+    expect(screen.getByRole('alert').textContent).toMatch(/cannot reach the server/);
+
+    await click('button', 'Try again');
+    await wait(0);
+    screen.getByLabelText('User ID');
   });
 });
 
