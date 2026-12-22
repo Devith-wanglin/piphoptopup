@@ -76,7 +76,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | `php` | php:8.3-fpm | - | `./backend` | Laravel app |
 | `mysql` | mysql:8.0 | 3306 | `mysql_data` | Database |
 | `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
-| `node` | node:20-alpine | 5173 | `./frontend` | React dev server |
+| `node` | node:20-alpine | 5173 | `./frontend` | React dev server, forwards `/api` to `nginx` |
 | `queue` | php:8.3-fpm | - | `./backend` | `queue:work` runner |
 | `scheduler` | php:8.3-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds |
 
@@ -152,11 +152,12 @@ project/
 ├── frontend/                         # React SPA
 │   ├── src/
 │   │   ├── pages/
-│   │   │   ├── Checkout/             # 3-step guest checkout
+│   │   │   ├── Checkout/             # 3-step guest checkout: player, package, payment
 │   │   │   └── Admin/                # Admin dashboard
-│   │   ├── components/
-│   │   ├── api/                      # Axios client
-│   │   ├── hooks/
+│   │   ├── components/               # Reusable UI
+│   │   ├── api/                      # Axios client and one file per endpoint group
+│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch
+│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device
 │   │   └── main.jsx
 │   ├── index.html
 │   ├── vite.config.js
@@ -435,9 +436,9 @@ TG_DRIVER=log                    # log | telegram; use telegram in production
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
 
-# Frontend
-VITE_API_BASE_URL=https://topupkh.example.com/api
-VITE_APP_NAME=TopUpKH
+# Frontend (frontend/.env, read when Vite starts or builds)
+VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development
+VITE_SUPPORT_URL=                # link to customer support, for example https://t.me/your_support
 ```
 
 **Rules:**
@@ -470,6 +471,14 @@ docker compose logs -f scheduler
 
 # Frontend dev server (already running via node container on :5173)
 # Access: http://localhost:5173
+
+# Frontend checks
+docker compose exec node npm run lint
+docker compose exec node npm test
+docker compose exec node npm run build
+
+# Pay all open test orders once (mock driver, when BAKONG_MOCK_PAID=false)
+docker compose exec -e BAKONG_MOCK_PAID=true php php artisan payments:poll-pending
 ```
 
 ### Production deploy
@@ -503,6 +512,7 @@ php artisan payments:poll-pending     # check pending payments once
 - **Launch blocker:** Double payments of the same QR are not detected by polling (see Section 7).
 - **Launch blocker:** Production requires a running `scheduler` container and the `pcntl` extension (see Section 7).
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
+- The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
 - Queue workers run as supervisor-managed processes.

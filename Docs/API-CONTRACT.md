@@ -66,7 +66,7 @@ Accept: application/json
 | `SERVER_ERROR` | 500 | unexpected error |
 
 ### Rate limiting
-- All `/api/*` public endpoints: `60 requests / minute / IP`.
+- All `/api/*` public endpoints: `60 requests / minute / IP`. The endpoints share one counter, and so do all customers behind one IP address, for example on the same Wi-Fi.
 - `POST /webhook/bakong`: `300 requests / minute / IP`, because all payments come from the same gateway.
 - 429 response includes `Retry-After` header.
 
@@ -446,7 +446,9 @@ Same fields as `pending_payment`, without the `payment` block.
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
 - A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - Guest access (no auth). `order_number` is the only identifier.
-- Frontend poll interval: 2s. Max 5 minutes. Then stop and show fallback.
+- Frontend poll interval: 3s after each answer, because of the rate limit. After a 429, the frontend waits for `Retry-After`.
+- The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
+- The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
 
 ---

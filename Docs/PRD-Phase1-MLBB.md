@@ -55,6 +55,8 @@ GET  /api/packages?game=mlbb
 - [ ] Double payment detection: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 - [ ] If webhooks are used, production requires `BAKONG_WEBHOOK_SECRET`. Without it, every payment webhook is rejected.
 - [ ] Production requires `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about late or duplicate payments.
+- [ ] Set `VITE_SUPPORT_URL` before the production build. The checkout tells customers to contact support, but shows no link without it.
+- [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
 
 ## Definition of Done
 Live URL + 10 real successful transactions + Postman collection saved
