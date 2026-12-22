@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Payment;
+
+use App\Enums\AdminAlert;
+use App\Jobs\NotifyAdminJob;
+use Illuminate\Support\Facades\RateLimiter;
+
+class PaymentAlertService
+{
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    public function send(AdminAlert $alert, array $payload): void
+    {
+        NotifyAdminJob::dispatch($alert, $this->details($payload));
+    }
+
+    /**
+     * Keeps repeated bad requests from flooding the admin.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function sendOncePerMinute(string $key, AdminAlert $alert, array $payload): void
+    {
+        RateLimiter::attempt("admin-alert:{$key}", 1, fn () => $this->send($alert, $payload), 60);
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array<string, string>
+     */
+    public function details(array $payload): array
+    {
+        return [
+            'order_number' => $payload['external_ref'],
+            'amount' => number_format((float) $payload['amount'], 2, '.', '')." {$payload['currency']}",
+            'transaction_hash' => $payload['transaction_hash'],
+        ];
+    }
+}
