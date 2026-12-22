@@ -12,6 +12,8 @@ RUN pecl install redis && docker-php-ext-enable redis
 
 WORKDIR /var/www/backend
 
+RUN docker-php-ext-install pdo_mysql mbstring zip bcmath gd pcntl
+
 USER www-data
 
 EXPOSE 9000
