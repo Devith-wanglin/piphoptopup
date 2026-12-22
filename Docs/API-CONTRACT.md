@@ -606,9 +606,11 @@ POST /api/roblox/lookup
 
 ---
 
-## 4. Webhook Endpoints
+## 4. Payment Confirmation
 
-### 4.1 Bakong Webhook
+A payment is found in two ways: polling (Section 4.2, primary) and the webhook (Section 4.1, optional). Both call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply to both.
+
+### 4.1 Bakong Webhook (optional)
 ```
 POST /webhook/bakong
 ```
@@ -684,6 +686,47 @@ An order already in `manual_review` keeps its first `failure_reason`. Guests do 
 - Respond < 3 seconds. Fulfillment happens in queue job.
 - Every stored payment keeps its payload in `transactions.raw_payload`.
 - Bakong retries — idempotency guard mandatory. When a job cannot be queued, nothing is saved and the response is 500, so that the gateway sends the webhook again.
+
+### 4.2 Payment Polling (primary)
+
+We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/{order_number}`.
+
+```
+php artisan payments:poll-pending      # scheduled every 10 seconds
+```
+- Each run checks up to 50 orders with `status = pending_payment` and `expires_at > now`, oldest first. The next run continues where the last one stopped.
+- One failed check is logged and does not stop the others.
+- Running it again, or at the same moment as a webhook, never records a payment twice.
+- Orders are not checked after `expires_at`. The `late_payment` case and a second payment of the same QR are therefore only noticed through a webhook.
+
+**Bakong request**
+```
+POST {BAKONG_API_URL}/v1/check_transaction_by_md5
+{ "md5": "<md5 of the full KHQR string>" }
+```
+- The hash is `md5(orders.qr_string)`. It is **not** the webhook signature from Section 4.1: that one contains our secret, which Bakong does not know.
+- `transactions.md5_hash` holds the QR hash for polled payments and the signature for webhook payments. `raw_payload.source` is `polling` for polled payments.
+- **Launch blocker:** this request is not confirmed. The official NBC document could not be read, and third-party packages only suggest that the hash is made from the QR string. Confirm the hash, the response fields, the limits and the token lifetime with NBC, using real credentials.
+
+**Driver result** (`PaymentInterface::checkTransactionByMd5`)
+```json
+{
+  "found": true,
+  "external_ref": "TKH-20250101-0001",
+  "amount": "4000",
+  "currency": "KHR",
+  "transaction_hash": "abc123...",
+  "raw": { }
+}
+```
+When no payment exists, `found` is `false` and the other fields except `raw` are `null`. Any other gateway error must throw an exception, so that it is not taken for "unpaid".
+
+**`PaymentConfirmationService` result:** `{ "status": "...", "handled_case": "..." }`
+| `status` | `handled_case` |
+|---|---|
+| `ok` | `paid`, `amount_mismatch`, `late_payment`, `duplicate_payment`, `already_processed` |
+| `not_found` | `unknown_order` |
+| `invalid` | `invalid_payload` (nothing is stored) |
 
 ---
 
@@ -995,11 +1038,14 @@ sequenceDiagram
 
     Note over F: user scans QR & pays
 
-    Bak->>B: POST /webhook/bakong (md5)
-    B->>B: verify md5 + idempotency
+    loop every 10 seconds, until paid or expired
+        B->>Bak: POST /v1/check_transaction_by_md5 (md5 of QR string)
+        Bak-->>B: payment, or not found
+    end
+    Note over B,Bak: optional: Bakong sends POST /webhook/bakong instead
+    B->>B: PaymentConfirmationService: lock + idempotency
     B->>B: order → paid
     B->>Q: dispatch FulfillOrderJob
-    B-->>Bak: { ok: true }
 
     Q->>S: fulfill(order)
     S-->>Q: { success, supplier_ref }

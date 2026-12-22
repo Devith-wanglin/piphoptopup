@@ -45,7 +45,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 2. Nginx routes API calls to Laravel (PHP-FPM).
 3. Laravel writes to MySQL, pushes jobs to Redis.
 4. Queue workers call Supplier API + Telegram Bot.
-5. Bakong webhook confirms payment → triggers fulfillment.
+5. `payments:poll-pending` asks Bakong every 10 seconds whether pending orders were paid → triggers fulfillment. The Bakong webhook is optional and does the same.
 
 ---
 
@@ -90,6 +90,8 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 project/
 ├── backend/                          # Laravel application
 │   ├── app/
+│   │   ├── Console/Commands/
+│   │   │   └── PollPendingPaymentsCommand.php  # payments:poll-pending
 │   │   ├── Http/
 │   │   │   ├── Controllers/
 │   │   │   │   ├── Api/              # Public API (lookup, orders)
@@ -108,8 +110,12 @@ project/
 │   │   │   │       └── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
 │   │   │   ├── Payment/
 │   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
-│   │   │   │   ├── MockBakongDriver.php     # Fake KHQR until Bakong credentials exist
-│   │   │   │   ├── BakongWebhookService.php # Records payments from the webhook and queues the next job
+│   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
+│   │   │   │   ├── BakongDriver.php         # Real gateway, stub until Bakong credentials exist
+│   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
+│   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
+│   │   │   │   ├── BakongWebhookService.php # Checks the webhook signature, then confirms the payment
+│   │   │   │   ├── PaymentAlertService.php  # Admin alerts about payments
 │   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
 │   │   │   ├── Orders/
 │   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
@@ -130,7 +136,6 @@ project/
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
 │   │   │   ├── NotifyAdminJob.php
-│   │   │   ├── VerifyPaymentJob.php
 │   │   │   └── AssignPinJob.php      # Phase 3 only
 │   │   └── Exceptions/
 │   ├── database/
@@ -205,11 +210,15 @@ project/
       ▼
 [5] User scans KHQR & pays via any Bakong member bank
       ▼
-[6] Bakong → POST /webhook/bakong  (with md5 hash)
+[6a] PRIMARY: scheduler runs payments:poll-pending every 10 seconds
+      │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
       │
+[6b] OPTIONAL: Bakong → POST /webhook/bakong
+      │  Laravel verifies the md5 signature
       ▼
-[7] Laravel verifies md5 signature
-      │  idempotency check: external_ref already processed?
+[7] PaymentConfirmationService (same code for 6a and 6b)
+      │  locks the order row
+      │  idempotency check: payment already stored?
       │  if new → update order status = paid
       │  dispatch FulfillOrderJob to Redis queue
       ▼
@@ -264,11 +273,27 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
-| `VerifyPaymentJob` | high | 30s | 3 | Confirm Bakong webhook |
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
 | `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
 | `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary |
+
+**Scheduled command:**
+
+| Command | Schedule | Runs in | Purpose |
+|---|---|---|---|
+| `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of pending orders |
+
+**`payments:poll-pending` steps:**
+1. Take up to 50 orders with `status = pending_payment` and `expires_at > now`, oldest first. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
+2. Ask the gateway about each order with `md5(qr_string)`.
+3. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
+
+- **A scheduler process is required.** Run `php artisan schedule:work` as its own container or supervisor program. `docker-compose.yml` does not have one yet, and without it no payment is found.
+- The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
+- **Known gap:** an order is not checked after `expires_at`. A payment made after the last check, or a second payment of the same QR, is only noticed if a webhook arrives. Without webhooks, that money is received but not recorded. Decide before launch how long to keep checking expired orders.
+
+**`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
 **Worker command:**
 ```bash
@@ -282,7 +307,7 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, or a driver that does not exist) skips the remaining tries.
 5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed`, and `NotifyAdminJob` is queued.
 
-The webhook queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back and the gateway retries. If the job starts early, step 1 waits for the commit.
+`PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
 **Failure handling:**
 - After 3 failed attempts → order moves to `manual_review`.
@@ -319,6 +344,7 @@ The webhook queues `FulfillOrderJob` inside its database transaction. If queuein
 // app/Interfaces/PaymentInterface.php
 interface PaymentInterface {
     public function generateQr(Order $order): array;      // returns { qr_string, qr_image_url, reference, expires_at }
+    public function checkTransactionByMd5(string $md5Hash): array; // returns { found, external_ref, amount, currency, transaction_hash, raw }
 }
 ```
 `BakongService::verifyWebhook()` checks the webhook signature. It is not part of the interface, because the formula is the same for every driver (see `API-CONTRACT.md` Section 4.1).
@@ -331,7 +357,9 @@ PaymentInterface
   └── CardGatewayService  (Phase 2+ — Visa/Mastercard)
 ```
 
-**Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `bakong` driver is not implemented yet and returns 503 `PAYMENT_UNAVAILABLE`.
+**Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `BakongDriver` is a stub: creating an order returns 503 `PAYMENT_UNAVAILABLE`, and every payment check fails with an error.
+
+**Mock payment check:** `MockBakongDriver::checkTransactionByMd5()` reports every pending mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
 
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
@@ -383,10 +411,11 @@ QUEUE_CONNECTION=redis
 
 # Bakong Payment
 BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
+BAKONG_MOCK_PAID=true            # mock only: true = polling reports pending orders as paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
-BAKONG_WEBHOOK_SECRET=           # empty = every webhook is rejected
+BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is rejected
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
@@ -454,13 +483,16 @@ docker compose exec php php artisan route:cache
 php artisan queue:restart             # reload workers after deploy
 php artisan queue:failed              # list failed jobs
 php artisan queue:retry all           # retry failed jobs
-php artisan schedule:work             # daily report scheduler
+php artisan schedule:work             # payment polling every 10 seconds, daily report
+php artisan payments:poll-pending     # check pending payments once
 ```
 
 **Production notes:**
 - **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
 - **Launch blocker:** Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. `POST /api/orders` returns 503 `PAYMENT_UNAVAILABLE` when production uses the mock.
 - **Launch blocker:** Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. Paid orders go to `manual_review` when production uses the mock.
+- **Launch blocker:** Confirm the Bakong API method with NBC, using real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
+- **Launch blocker:** Production requires a running scheduler process and the `pcntl` extension (see Section 7).
 - Restart the queue worker after every deploy or `.env` change. It keeps the old code and configuration in memory until then.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
