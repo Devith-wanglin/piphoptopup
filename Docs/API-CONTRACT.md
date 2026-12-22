@@ -1,0 +1,1055 @@
+# 📄 `docs/API-CONTRACT.md` — ពេញលេញ (Phase 1 + 2 + 3)
+
+> ខាងក្រោមនេះជា **API-CONTRACT.md ពេញលេញ** គ្របដណ្តប់ទាំង ៣ phase។ Copy ទាំងស្រុងចូល `docs/API-CONTRACT.md`។
+
+---
+
+```markdown
+# API-CONTRACT.md — Top-Up Game Web App (Cambodia)
+
+> Contract between backend (Laravel) and frontend (React).
+> Every endpoint MUST be implemented exactly as described.
+> Any change → update this file first, then code.
+
+**Base URL (local):** `http://localhost/api`
+**Base URL (production):** `https://<your-domain>/api`
+**Content-Type:** `application/json`
+**Auth:** public endpoints (no auth) + admin endpoints (Laravel session/guard)
+
+**Last updated:** Phase 1 kickoff
+
+---
+
+## 1. Common
+
+### Headers (all requests)
+```
+Content-Type: application/json
+Accept: application/json
+```
+
+### Success response shapes
+- **Flat object** for most endpoints (see per-endpoint spec).
+- **`{ "data": ... }`** for `GET /api/orders/{order_number}` and all `/admin/*` GETs.
+- **`{ "ok": true }`** for webhooks.
+
+### Error response shape (always this exact structure)
+```json
+{
+  "error": {
+    "code": "ERROR_CODE_ENUM",
+    "message": "Human-readable message",
+    "details": { }
+  }
+}
+```
+`details` is optional (used for validation errors).
+
+### Standard error codes
+| Code | HTTP | When |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | FormRequest validation failed |
+| `INVALID_PLAYER` | 422 | Game lookup says ID invalid |
+| `LOOKUP_UNAVAILABLE` | 503 | Game API down / timeout |
+| `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
+| `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
+| `ORDER_NOT_FOUND` | 404 | order_number not found |
+| `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt |
+| `ORDER_EXPIRED` | 410 | KHQR expired, need new order |
+| `PIN_OUT_OF_STOCK` | 422 | Phase 3: no PIN available |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Phase 3: Roblox <16 / Kids / Select |
+| `RATE_LIMITED` | 429 | too many requests |
+| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
+| `UNAUTHENTICATED` | 401 | admin route without session |
+| `FORBIDDEN` | 403 | non-admin on admin route |
+| `SERVER_ERROR` | 500 | unexpected error |
+
+### Rate limiting
+- All `/api/*` public endpoints: `60 requests / minute / IP`.
+- 429 response includes `Retry-After` header.
+
+### Order status enum (all phases)
+`pending_payment` → `paid` → `processing` → `completed`
+Failure branches: `manual_review`, `failed`
+(Expired before payment → `failed` with `failure_reason = expired`)
+
+### Delivery time
+- MLBB: 1–5 seconds
+- Free Fire: 1–5 seconds
+- Roblox Send: 1–5 seconds
+- Roblox Gift Card: instant (PIN shown immediately)
+
+### Timestamps
+- ISO 8601 UTC: `2025-01-01T12:00:00Z`
+
+### Amounts
+- USD: **string** with 2 decimals (`"0.99"`)
+- KHR: **integer** (`4000`)
+
+### Order number format
+`TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
+
+### Never expose to guest frontend
+`cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
+
+---
+
+## 2. Shared Endpoints (all phases)
+
+### 2.1 List Games (public)
+```
+GET /api/games
+```
+Returns active games with their `input_type` and `region_notice`. Frontend uses this to render the game selector and adapt the checkout form.
+
+**Success 200**
+```json
+{
+  "games": [
+    {
+      "slug": "mlbb",
+      "name": "Mobile Legends: Bang Bang",
+      "input_type": "uid_zone",
+      "region_notice": "Global / Cambodia",
+      "is_active": true
+    },
+    {
+      "slug": "freefire",
+      "name": "Garena Free Fire",
+      "input_type": "uid",
+      "region_notice": "Supports KH / SG / MY / PH accounts",
+      "is_active": true
+    },
+    {
+      "slug": "roblox",
+      "name": "Roblox",
+      "input_type": "username",
+      "region_notice": "Global",
+      "is_active": true
+    }
+  ]
+}
+```
+> In Phase 1, only `mlbb` is active. Phase 2 adds `freefire`. Phase 3 adds `roblox`.
+
+---
+
+### 2.2 List Packages (public)
+```
+GET /api/packages?game=mlbb
+```
+**Query params**
+| Param | Required | Values |
+|---|---|---|
+| `game` | yes | `mlbb` \| `freefire` \| `roblox` |
+
+**Success 200** (example MLBB)
+```json
+{
+  "game": {
+    "slug": "mlbb",
+    "name": "Mobile Legends: Bang Bang",
+    "input_type": "uid_zone",
+    "region_notice": "Global / Cambodia"
+  },
+  "packages": [
+    {
+      "id": 1,
+      "name": "56 Diamonds",
+      "sku": "MLBB-DIA-56",
+      "sell_price_usd": "0.99",
+      "sell_price_khr": 4000,
+      "badge_note": null,
+      "delivery_type": "api_direct",
+      "delivery_time": "1-5 seconds"
+    },
+    {
+      "id": 2,
+      "name": "Weekly Diamond Pass",
+      "sku": "MLBB-WDP",
+      "sell_price_usd": "1.49",
+      "sell_price_khr": 6000,
+      "badge_note": "Max stack 10 weeks",
+      "delivery_type": "api_direct",
+      "delivery_time": "1-5 seconds"
+    },
+    {
+      "id": 3,
+      "name": "Twilight Pass",
+      "sku": "MLBB-TWLIGHT",
+      "sell_price_usd": "9.99",
+      "sell_price_khr": 40000,
+      "badge_note": "1x per account",
+      "delivery_type": "api_direct",
+      "delivery_time": "1-5 seconds"
+    }
+  ]
+}
+```
+
+**Failure 404**
+```json
+{
+  "error": {
+    "code": "GAME_NOT_FOUND",
+    "message": "Game not found or inactive"
+  }
+}
+```
+
+**Backend notes**
+- Only `is_active = true`.
+- Never return `cost_price`.
+- `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config).
+- Phase 3: Roblox packages include `delivery_type` = `api_direct` (Send) or `pin_stock` (Gift Card).
+
+---
+
+### 2.3 Create Order + Generate KHQR (public)
+```
+POST /api/orders
+```
+
+**Request body (Phase 1 — MLBB)**
+```json
+{
+  "game": "mlbb",
+  "package_id": 1,
+  "player_id": "123456789",
+  "zone_id": "1234"
+}
+```
+
+**Request body (Phase 2 — Free Fire)**
+```json
+{
+  "game": "freefire",
+  "package_id": 25,
+  "player_id": "123456789"
+}
+```
+
+**Request body (Phase 3 — Roblox Send)**
+```json
+{
+  "game": "roblox",
+  "package_id": 50,
+  "player_id": "ProGamerKH",
+  "delivery_method": "send"
+}
+```
+
+**Request body (Phase 3 — Roblox Gift Card)**
+```json
+{
+  "game": "roblox",
+  "package_id": 51,
+  "player_id": "ProGamerKH",
+  "delivery_method": "giftcard"
+}
+```
+
+**Validation rules (server-side, always re-validated)**
+| Field | Phase 1 | Phase 2 | Phase 3 |
+|---|---|---|---|
+| `game` | must = `mlbb` | must = `freefire` | must = `roblox` |
+| `package_id` | exists + active + belongs to game | same | same |
+| `player_id` | digits, 6–15 chars | digits, 6–15 chars | username string, 3–20 chars |
+| `zone_id` | digits, 2–5 chars | not required | not required |
+| `delivery_method` | — | — | required, `send` \| `giftcard` |
+
+**Success 201**
+```json
+{
+  "order_number": "TKH-20250101-0001",
+  "status": "pending_payment",
+  "game": "mlbb",
+  "package_name": "56 Diamonds",
+  "player_id": "123456789",
+  "zone_id": "1234",
+  "player_name": "ProGamerKH",
+  "amount_usd": "0.99",
+  "amount_khr": 4000,
+  "payment": {
+    "method": "bakong",
+    "qr_string": "000201010212...",
+    "qr_image_url": "https://api-bakong.../qr/TKH-20250101-0001.png",
+    "expires_at": "2025-01-01T12:30:00Z",
+    "reference": "TKH-20250101-0001"
+  },
+  "created_at": "2025-01-01T12:00:00Z"
+}
+```
+
+**Failure 422 — invalid player**
+```json
+{
+  "error": {
+    "code": "INVALID_PLAYER",
+    "message": "Player ID or Zone ID not found"
+  }
+}
+```
+
+**Failure 404 — package not found**
+```json
+{
+  "error": {
+    "code": "PACKAGE_NOT_FOUND",
+    "message": "Package is not available"
+  }
+}
+```
+
+**Failure 422 — Roblox not eligible (Phase 3)**
+```json
+{
+  "error": {
+    "code": "ACCOUNT_NOT_ELIGIBLE",
+    "message": "This account cannot receive Robux Send. Only 16+ accounts are eligible. Please use Gift Card method instead."
+  }
+}
+```
+
+**Failure 422 — Roblox PIN out of stock (Phase 3, giftcard only)**
+```json
+{
+  "error": {
+    "code": "PIN_OUT_OF_STOCK",
+    "message": "Gift Card stock unavailable. Please try again later."
+  }
+}
+```
+
+**Backend notes**
+- **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
+- Phase 3 Roblox: re-run eligibility check server-side. If `delivery_method=send` and not eligible → reject with `ACCOUNT_NOT_ELIGIBLE`.
+- Phase 3 Roblox giftcard: check `pin_stocks` availability before creating order (SELECT count where status=available). If 0 → reject `PIN_OUT_OF_STOCK`.
+- `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
+- `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`).
+- Call `BakongService::generateQr($order)` to get `qr_string`.
+- KHQR expires in 30 minutes. Store `expires_at`.
+- If player invalid → do NOT create order, do NOT generate QR.
+
+---
+
+### 2.4 Poll Order Status (public)
+```
+GET /api/orders/{order_number}
+```
+
+**Path params**
+- `order_number`: `TKH-YYYYMMDD-NNNN`
+
+**Success 200 — pending_payment**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0001",
+    "status": "pending_payment",
+    "game": "mlbb",
+    "package_name": "56 Diamonds",
+    "player_id": "123456789",
+    "zone_id": "1234",
+    "player_name": "ProGamerKH",
+    "amount_usd": "0.99",
+    "amount_khr": 4000,
+    "payment": {
+      "method": "bakong",
+      "qr_string": "000201010212...",
+      "qr_image_url": "https://...",
+      "expires_at": "2025-01-01T12:30:00Z"
+    },
+    "supplier_ref": null,
+    "delivered_pin": null,
+    "created_at": "2025-01-01T12:00:00Z",
+    "paid_at": null,
+    "completed_at": null
+  }
+}
+```
+
+**Success 200 — completed (API direct delivery)**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0001",
+    "status": "completed",
+    "supplier_ref": "SMLE-XYZ-123",
+    "paid_at": "2025-01-01T12:01:30Z",
+    "completed_at": "2025-01-01T12:01:33Z"
+  }
+}
+```
+
+**Success 200 — completed (Phase 3 Roblox Gift Card)**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0001",
+    "status": "completed",
+    "delivery_method": "giftcard",
+    "delivered_pin": "XXXXX-XXXXX-XXXXX-XXXXX",
+    "paid_at": "2025-01-01T12:01:30Z",
+    "completed_at": "2025-01-01T12:01:32Z"
+  }
+}
+```
+> `delivered_pin` is shown **only once** when status=completed for a giftcard order. Frontend must display it prominently and warn the user to save it.
+
+**Success 200 — manual_review**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0001",
+    "status": "manual_review",
+    "paid_at": "2025-01-01T12:01:30Z",
+    "note": "We are processing your order manually. Please wait."
+  }
+}
+```
+
+**Success 200 — failed**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0001",
+    "status": "failed",
+    "failure_reason": "payment_expired",
+    "note": "Payment was not received within 30 minutes. Please create a new order."
+  }
+}
+```
+
+**Failure 404**
+```json
+{
+  "error": {
+    "code": "ORDER_NOT_FOUND",
+    "message": "Order not found"
+  }
+}
+```
+
+**Backend notes**
+- Guest access (no auth). `order_number` is the only identifier.
+- Frontend poll interval: 2s. Max 5 minutes. Then stop and show fallback.
+- Never return `cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
+
+---
+
+## 3. Game-Specific Lookup Endpoints
+
+### 3.1 MLBB Lookup (Phase 1)
+```
+POST /api/mlbb/lookup
+```
+
+**Request**
+```json
+{
+  "user_id": "123456789",
+  "zone_id": "1234"
+}
+```
+
+**Validation**
+- `user_id`: required, string, digits only, 6–15 chars
+- `zone_id`: required, string, digits only, 2–5 chars
+- **Auto-strip:** if client sends `"123456789 (1234)"` → backend splits into `user_id=123456789`, `zone_id=1234`.
+
+**Success 200**
+```json
+{
+  "valid": true,
+  "ign": "ProGamerKH",
+  "user_id": "123456789",
+  "zone_id": "1234",
+  "region": "KH"
+}
+```
+
+**Failure 422**
+```json
+{
+  "error": {
+    "code": "INVALID_PLAYER",
+    "message": "Player ID or Zone ID not found"
+  }
+}
+```
+
+**Backend notes**
+- `MlbbService::lookupPlayer()`.
+- Cache result 5 minutes per `user_id+zone_id`.
+- Timeout 10s → 503 `LOOKUP_UNAVAILABLE`.
+
+---
+
+### 3.2 Free Fire Lookup (Phase 2)
+```
+POST /api/freefire/lookup
+```
+
+**Request**
+```json
+{
+  "uid": "1234567890"
+}
+```
+
+**Validation**
+- `uid`: required, string, digits only, 6–15 chars
+- Auto-detect Free Fire vs Free Fire MAX (same UID space) → return `server` field.
+
+**Success 200**
+```json
+{
+  "valid": true,
+  "nickname": "FFProKH",
+  "uid": "1234567890",
+  "server": "freefire",
+  "region": "KH"
+}
+```
+
+**Failure 422**
+```json
+{
+  "error": {
+    "code": "INVALID_PLAYER",
+    "message": "Player UID not found"
+  }
+}
+```
+
+**Backend notes**
+- `FreeFireService::lookupPlayer()`.
+- Region detection: `KH` / `SG` / `MY` / `PH` (display only, do not block).
+- Cache 5 minutes per `uid`.
+
+---
+
+### 3.3 Roblox Lookup (Phase 3)
+```
+POST /api/roblox/lookup
+```
+
+**Request**
+```json
+{
+  "username": "ProGamerKH"
+}
+```
+
+**Validation**
+- `username`: required, string, 3–20 chars, alphanumeric + underscore
+
+**Success 200 — eligible for Send**
+```json
+{
+  "valid": true,
+  "user_id": 123456789,
+  "display_name": "ProGamerKH",
+  "username": "ProGamerKH",
+  "avatar_url": "https://tr.rbxcdn.com/...",
+  "eligible_16plus": true,
+  "account_type": "ROBLOX",
+  "delivery_methods_available": ["send", "giftcard"]
+}
+```
+
+**Success 200 — NOT eligible for Send (under-16 / Kids / Select)**
+```json
+{
+  "valid": true,
+  "user_id": 987654321,
+  "display_name": "KidPlayer",
+  "username": "KidPlayer",
+  "avatar_url": "https://tr.rbxcdn.com/...",
+  "eligible_16plus": false,
+  "account_type": "ROBLOX_KIDS",
+  "delivery_methods_available": ["giftcard"],
+  "eligibility_note": "This account cannot receive Robux Send. Only 16+ accounts are eligible. Use Gift Card instead."
+}
+```
+
+**Failure 422 — username not found**
+```json
+{
+  "error": {
+    "code": "INVALID_PLAYER",
+    "message": "Roblox username not found"
+  }
+}
+```
+
+**Backend notes**
+- Use Roblox Public API: `users/by-username`, `users/{id}`, `avatar` endpoints.
+- Eligibility rules:
+  - `account_type = ROBLOX` (16+) → eligible for both
+  - `account_type = ROBLOX_KIDS` / `ROBLOX_SELECT` / `UNCHECKED` → only `giftcard`
+- Cache 5 minutes per `username`.
+- Frontend MUST show eligibility status clearly BEFORE payment.
+
+---
+
+## 4. Webhook Endpoints
+
+### 4.1 Bakong Webhook
+```
+POST /webhook/bakong
+```
+
+**Request body (from Bakong — shape per Bakong API version)**
+```json
+{
+  "external_ref": "TKH-20250101-0001",
+  "amount": 0.99,
+  "currency": "USD",
+  "transaction_hash": "abc123...",
+  "md5_hash": "def456...",
+  "timestamp": "2025-01-01T12:01:30Z",
+  "raw": { }
+}
+```
+
+**Backend must (strict order):**
+1. Verify `md5_hash` → mismatch → **401** + log + Telegram alert.
+2. Idempotency check: `transactions.external_ref` exists? → return **200** (do not re-process).
+3. Find order by `external_ref` (= `order_number`). Not found → **404** + alert.
+4. In `DB::transaction()` with `lockForUpdate()`:
+   - Order must be `pending_payment`. If not → return **200** (idempotent).
+   - Update order → `status = paid`, `paid_at = now`.
+   - Insert `transactions` row.
+   - Dispatch `FulfillOrderJob` to Redis queue.
+5. Return **200** `{ "ok": true }`.
+
+**Response 200**
+```json
+{ "ok": true }
+```
+
+**Response 401 — bad signature**
+```json
+{
+  "error": {
+    "code": "WEBHOOK_INVALID_SIGNATURE",
+    "message": "Invalid webhook signature"
+  }
+}
+```
+
+**Backend notes**
+- Route in `routes/web.php`, no CSRF (`withoutMiddleware(['csrf'])`).
+- Respond < 3 seconds. Fulfillment happens in queue job.
+- Log every payload to `transactions.raw_payload`.
+- Bakong retries — idempotency guard mandatory.
+
+---
+
+## 5. Admin Endpoints (auth required)
+
+**Auth:** Laravel session guard + `middleware(['auth', 'role:admin'])`.
+**Login endpoint:** `POST /admin/login` (see 5.1).
+**All admin GET responses wrapped in `{ "data": ... }`.**
+
+### 5.1 Admin Login
+```
+POST /admin/login
+```
+**Request**
+```json
+{ "email": "admin@topupkh.com", "password": "secret" }
+```
+**Success 200**
+```json
+{
+  "data": {
+    "user": { "id": 1, "name": "Admin", "email": "admin@topupkh.com", "role": "admin" },
+    "token": "..."
+  }
+}
+```
+**Failure 401**
+```json
+{ "error": { "code": "UNAUTHENTICATED", "message": "Invalid credentials" } }
+```
+
+### 5.2 List Orders
+```
+GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=1&per_page=20
+```
+**Query params (all optional)**
+| Param | Values |
+|---|---|
+| `status` | any of the 6 order statuses |
+| `game` | `mlbb` \| `freefire` \| `roblox` |
+| `from` / `to` | `YYYY-MM-DD` |
+| `page` / `per_page` | default 1 / 20 (max 100) |
+| `order_number` | exact match |
+
+**Success 200**
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "order_number": "TKH-20250101-0001",
+      "status": "completed",
+      "game": "mlbb",
+      "package_name": "56 Diamonds",
+      "player_id": "123456789",
+      "zone_id": "1234",
+      "player_name": "ProGamerKH",
+      "amount_usd": "0.99",
+      "cost_usd": "0.80",
+      "profit_usd": "0.19",
+      "supplier_ref": "SMLE-XYZ-123",
+      "created_at": "2025-01-01T12:00:00Z",
+      "completed_at": "2025-01-01T12:01:33Z"
+    }
+  ],
+  "meta": {
+    "current_page": 1,
+    "per_page": 20,
+    "total": 45,
+    "last_page": 3
+  }
+}
+```
+
+### 5.3 View Order (detail)
+```
+GET /admin/orders/{id}
+```
+Returns full order with `cost_price`, `transactions[]`, `profit`, `raw_payload`.
+
+### 5.4 Update Order Status (manual)
+```
+PATCH /admin/orders/{id}/status
+```
+**Request**
+```json
+{ "status": "completed", "note": "Manual fulfillment via supplier portal" }
+```
+**Allowed transitions:** `manual_review → completed | failed`
+**Success 200**
+```json
+{ "data": { "order_number": "...", "status": "completed", "updated_at": "..." } }
+```
+
+### 5.5 Edit Package
+```
+PATCH /admin/packages/{id}
+```
+**Request** (any subset)
+```json
+{
+  "sell_price_usd": "1.29",
+  "is_active": true,
+  "badge_note": "New",
+  "primary_sku": "MLBB-DIA-56",
+  "backup_sku": "MLBB-DIA-56-BK"
+}
+```
+**Success 200** → updated package object.
+
+### 5.6 Create Package (Phase 1+)
+```
+POST /admin/packages
+```
+**Request**
+```json
+{
+  "game_id": 1,
+  "name": "172 Diamonds",
+  "primary_sku": "MLBB-DIA-172",
+  "backup_sku": null,
+  "delivery_type": "api_direct",
+  "cost_price": "2.40",
+  "sell_price_usd": "2.99",
+  "badge_note": null,
+  "is_active": true
+}
+```
+**Success 201** → created package object.
+
+### 5.7 Daily Profit Report
+```
+GET /admin/reports/daily?date=2025-01-01
+```
+**Success 200**
+```json
+{
+  "data": {
+    "date": "2025-01-01",
+    "currency": "USD",
+    "orders_completed": 12,
+    "orders_manual_review": 1,
+    "orders_failed": 0,
+    "revenue_usd": "23.88",
+    "cost_usd": "16.70",
+    "profit_usd": "7.18",
+    "by_game": {
+      "mlbb": { "orders": 12, "revenue_usd": "23.88", "profit_usd": "7.18" }
+    }
+  }
+}
+```
+
+### 5.8 PIN Stock Management (Phase 3 only)
+
+#### Upload PINs (bulk)
+```
+POST /admin/pin-stocks/upload
+```
+**Request** (multipart/form-data)
+- `package_id`: integer
+- `file`: CSV / TXT file (one PIN per line)
+
+**Success 201**
+```json
+{
+  "data": {
+    "package_id": 51,
+    "uploaded_count": 100,
+    "skipped_duplicates": 2,
+    "total_available": 350
+  }
+}
+```
+
+#### List PIN Stock
+```
+GET /admin/pin-stocks?package_id=51&status=available
+```
+**Success 200**
+```json
+{
+  "data": [
+    {
+      "id": 1,
+      "package_id": 51,
+      "status": "available",
+      "created_at": "2025-01-01T10:00:00Z"
+    }
+  ],
+  "summary": {
+    "available": 350,
+    "reserved": 2,
+    "sold": 148
+  }
+}
+```
+> `pin_code` is NEVER returned in the list. Only encrypted internally.
+
+#### View PIN (audit)
+```
+GET /admin/pin-stocks/{id}/reveal
+```
+Returns decrypted `pin_code` once. **Logs to audit trail.**
+
+---
+
+## 6. Postman Collection Structure
+
+Save all requests to `postman/collection.json` with this folder structure:
+
+```
+TopUpKH/
+├── Env/
+│   ├── local       (base_url = http://localhost/api)
+│   └── production
+├── Phase 1 - MLBB/
+│   ├── Public/
+│   │   ├── List Games
+│   │   ├── List Packages (mlbb)
+│   │   ├── MLBB Lookup (success)
+│   │   ├── MLBB Lookup (auto-strip "id (zone)")
+│   │   ├── MLBB Lookup (invalid)
+│   │   ├── Create Order
+│   │   ├── Poll Order (pending → completed)
+│   │   └── Poll Order (not found)
+│   ├── Webhook/
+│   │   └── Bakong Confirm (valid signature)
+│   └── Admin/
+│       ├── Login
+│       ├── List Orders
+│       ├── View Order
+│       ├── Update Order Status (manual)
+│       ├── Edit Package
+│       └── Daily Report
+├── Phase 2 - Free Fire/
+│   ├── Free Fire Lookup (success)
+│   ├── Free Fire Lookup (invalid)
+│   └── Create Order (freefire)
+├── Phase 3 - Roblox/
+│   ├── Roblox Lookup (eligible 16+)
+│   ├── Roblox Lookup (Kids / under-16)
+│   ├── Create Order (send)
+│   ├── Create Order (giftcard)
+│   ├── Poll Order (giftcard — shows delivered_pin)
+│   └── Admin/
+│       ├── Upload PINs
+│       ├── List PIN Stock
+│       └── Reveal PIN
+└── Errors/
+    ├── 400 Validation Failed
+    ├── 401 Webhook Invalid Signature
+    ├── 404 Order Not Found
+    ├── 409 Order Already Paid
+    ├── 422 Invalid Player
+    ├── 429 Rate Limited
+    └── 503 Lookup Unavailable
+```
+
+Environment variables per collection:
+- `base_url`
+- `order_number` (auto-set from Create Order response)
+- `admin_token`
+- `package_id`
+
+---
+
+## 7. Integration Contract Rules
+
+| Rule | Detail |
+|---|---|
+| **Exact shapes** | Frontend and backend use the exact request/response shapes above |
+| **No field rename** | Any rename → update this file first, then code |
+| **Breaking changes** | Bump to `API-CONTRACT-v2.md` OR mark `@deprecated` with 1-phase sunset |
+| **Timestamps** | Always ISO 8601 UTC |
+| **Amounts** | USD = string with 2 decimals, KHR = integer |
+| **Order number** | Public identifier. Never expose internal `id` |
+| **Never leak** | `cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
+| **Idempotency** | Webhook handlers MUST be idempotent |
+| **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
+| **PIN reveal** | `delivered_pin` shown only once on giftcard completion; admin reveal logs to audit |
+
+---
+
+## 8. End-to-End Sequence (Phase 1 reference)
+
+```mermaid
+sequenceDiagram
+    participant F as Frontend
+    participant B as Backend
+    participant G as MLBB API
+    participant Bak as Bakong
+    participant Q as Queue
+    participant S as Supplier
+
+    F->>B: POST /api/mlbb/lookup {user_id, zone_id}
+    B->>G: lookup player
+    G-->>B: { ign: "ProGamerKH" }
+    B-->>F: { valid: true, ign }
+
+    F->>B: GET /api/packages?game=mlbb
+    B-->>F: packages[]
+
+    F->>B: POST /api/orders {package_id, player_id, zone_id}
+    B->>B: re-validate player
+    B->>Bak: generate dynamic KHQR
+    Bak-->>B: { qr_string, expires_at }
+    B-->>F: { order_number, qr_string, expires_at }
+
+    Note over F: user scans QR & pays
+
+    Bak->>B: POST /webhook/bakong (md5)
+    B->>B: verify md5 + idempotency
+    B->>B: order → paid
+    B->>Q: dispatch FulfillOrderJob
+    B-->>Bak: { ok: true }
+
+    Q->>S: fulfill(order)
+    S-->>Q: { success, supplier_ref }
+    Q->>B: order → completed
+
+    F->>B: GET /api/orders/{order_number} (poll)
+    B-->>F: { status: completed }
+    F-->>F: show success screen
+```
+
+---
+
+## 9. End-to-End Sequence (Phase 3 — Roblox Gift Card)
+
+```mermaid
+sequenceDiagram
+    participant F as Frontend
+    participant B as Backend
+    participant R as Roblox API
+    participant Bak as Bakong
+    participant Q as Queue
+    participant DB as MySQL
+
+    F->>B: POST /api/roblox/lookup {username}
+    B->>R: fetch user + avatar
+    R-->>B: { user_id, display_name, avatar, account_type }
+    B-->>F: { eligible_16plus: false, delivery_methods_available: ["giftcard"] }
+
+    F->>B: POST /api/orders {game: roblox, package_id, username, delivery_method: "giftcard"}
+    B->>DB: check pin_stocks available > 0
+    B->>Bak: generate KHQR
+    B-->>F: { order_number, qr_string }
+
+    Note over F: user scans QR & pays
+
+    Bak->>B: POST /webhook/bakong
+    B->>B: verify + idempotency
+    B->>Q: dispatch AssignPinJob
+
+    Q->>DB: DB::transaction + lockForUpdate
+    Q->>DB: SELECT pin WHERE status=available LIMIT 1 FOR UPDATE
+    Q->>DB: UPDATE pin → sold, order_id=X
+    Q->>DB: UPDATE order → completed, delivered_pin=X
+
+    F->>B: GET /api/orders/{order_number} (poll)
+    B-->>F: { status: completed, delivered_pin: "XXXXX-XXXXX-XXXXX-XXXXX" }
+    F-->>F: show PIN prominently + "Save this PIN"
+```
+
+---
+
+## 10. Version History
+
+| Version | Date | Phase | Changes |
+|---|---|---|---|
+| v1.0 | Phase 1 kickoff | 1 | Initial contract: MLBB endpoints + Bakong webhook + admin |
+| v1.1 | Phase 2 | 2 | Add Free Fire lookup + game-aware order validation |
+| v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
+
+---
+
+*Maintainer: [your name]*
+*Related docs: `PRD.md`, `ARCHITECTURE.md`, `CONVENTIONS.md`*
+```
+
+---
+
+## ✅ អ្វីដែលបានបន្ថែមក្នុងកំណែពេញលេញនេះ
+
+| ផ្នែក | មាតិកា |
+|---|---|
+| **Section 2.1** | `GET /api/games` — endpoint ថ្មីសម្រាប់ list games |
+| **Section 2.3** | Request body សម្រាប់ **Phase 2 + Phase 3** ទាំងអស់ |
+| **Section 2.4** | Response សម្រាប់ **completed / giftcard / manual_review / failed** |
+| **Section 3** | Lookup endpoints ទាំង **៣ games** (MLBB + FF + Roblox) |
+| **Section 3.3** | Roblox eligibility (16+ / Kids / Select) ពេញលេញ |
+| **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
+| **Section 5.8** | PIN stock management (upload, list, reveal) សម្រាប់ Phase 3 |
+| **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
+| **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |
+| **Section 10** | Version history |
+
+---
+
+## 📌 ចំណាំសំខាន់
+
+1. **Phase 1 only** → Agent អាន Sections 1, 2, 3.1, 4, 5.1–5.7 តែប៉ុណ្ណោះ
+2. **Phase 2** → បន្ថែម 3.2 និង Free Fire request body ក្នុង 2.3
+3. **Phase 3** → បន្ថែម 3.3, 5.8, delivery_method field, PIN reveal
+4. **Errors** → ប្រើ `error.code` enum តែប៉ុណ្ណោះ (កុំបង្កើតថ្មីដោយគ្មានការកែ file នេះ)
+
+តើអ្នកចង់ឱ្យខ្ញុំសរសេរ **`ROADMAP.md`** (week-by-week schedule) ឬ **`.gitignore`** ពេញលេញបន្ថែមទេ?

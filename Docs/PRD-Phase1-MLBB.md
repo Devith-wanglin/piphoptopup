@@ -1,0 +1,50 @@
+# Phase 1 — Mobile Legends: Bang Bang (MVP)
+
+## Goal
+Launch a live, paid, automated MLBB top-up in 2–3 weeks.
+
+## In Scope
+- Game: MLBB only
+- Input: User ID + Zone ID (auto-strip "123456789 (1234)" → 123456789 / 1234)
+- Pre-checkout: auto-fetch IGN via API, show before payment
+- Packages: Diamonds (11,22,56,86,172,257,706,2195), 
+            Weekly Diamond Pass (max 10 weeks note), 
+            Twilight Pass (1x per account note)
+- Region: Global / Cambodia SKU validation
+- Checkout: 3-step guest (ID → Package → KHQR)
+- Payment: Bakong Open API (dynamic KHQR) + md5 verify
+- Supplier: 1 only (Smile.one) with markup 5–15%
+- Failure: → manual_review + Telegram alert to admin
+- Admin: view orders, change status, daily profit, edit package price
+- Queue: Redis job for supplier call
+- Idempotency: lockForUpdate on order
+
+## Out of Scope (later phases)
+- Free Fire, Roblox
+- PIN stock, eligibility check
+- Multi-supplier failover
+- ABA PayWay / Visa / Mastercard
+- Customer accounts / wallet
+
+## DB Changes (from master)
+- NO pin_stocks table yet
+- games: seed 1 row (slug=mlbb, input_type=uid_zone)
+- packages: seed MLBB packages
+
+## New API Endpoints
+POST /api/mlbb/lookup       → { ign, valid }
+POST /api/orders            → create order + KHQR
+GET  /api/orders/{no}       → status poll
+POST /webhook/bakong        → payment confirm
+GET  /api/packages?game=mlbb
+
+## Acceptance Criteria
+- [ ] IGN shows before user pays
+- [ ] KHQR generates with correct USD/KHR amount
+- [ ] Paid order auto-fulfills in 1–5s
+- [ ] Double webhook does NOT double-fulfill
+- [ ] Supplier down → manual_review + Telegram alert
+- [ ] Admin sees daily profit report
+
+## Definition of Done
+Live URL + 10 real successful transactions + Postman collection saved
