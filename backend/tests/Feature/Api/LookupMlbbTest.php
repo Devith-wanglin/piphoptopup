@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Api;
 
 use App\Services\Games\Lookup\MockMlbbLookupDriver;
+use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -139,6 +140,20 @@ class LookupMlbbTest extends TestCase
         $this->postJson('/api/mlbb/lookup', ['user_id' => '123456789', 'zone_id' => '1234'])
             ->assertStatus(503)
             ->assertJsonPath('error.code', 'LOOKUP_UNAVAILABLE');
+    }
+
+    public function test_it_refuses_the_mock_driver_in_production_even_with_a_cached_result(): void
+    {
+        $payload = ['user_id' => '123456789', 'zone_id' => '1234'];
+        $this->postJson('/api/mlbb/lookup', $payload)->assertStatus(200);
+        $this->app->detectEnvironment(fn (): string => 'production');
+        Log::spy();
+
+        $this->postJson('/api/mlbb/lookup', $payload)
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'LOOKUP_UNAVAILABLE');
+
+        Log::shouldHaveReceived('critical')->once();
     }
 
     public function test_it_caches_each_player_for_five_minutes(): void
