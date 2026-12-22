@@ -46,5 +46,8 @@ GET  /api/packages?game=mlbb
 - [ ] Supplier down → manual_review + Telegram alert
 - [ ] Admin sees daily profit report
 
+## Launch Blockers
+- [ ] Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, production lookups and orders return 503.
+
 ## Definition of Done
 Live URL + 10 real successful transactions + Postman collection saved

@@ -107,8 +107,12 @@ project/
 │   │   │   │   └── Lookup/
 │   │   │   │       └── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
 │   │   │   ├── Payment/
-│   │   │   │   ├── BakongService.php
+│   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
+│   │   │   │   ├── MockBakongDriver.php     # Fake KHQR until Bakong credentials exist
 │   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
+│   │   │   ├── Orders/
+│   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
+│   │   │   │   └── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
 │   │   │   └── Supplier/
 │   │   │       └── SmileOneService.php
 │   │   ├── Interfaces/               # Contracts
@@ -234,6 +238,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
+- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
 
 **Indexes:**
 - `orders.order_number` (unique)
@@ -294,11 +299,10 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 ```php
 // app/Interfaces/PaymentInterface.php
 interface PaymentInterface {
-    public function generateQr(Order $order): array;      // returns { qr_string, reference }
-    public function verifyWebhook(array $payload): bool;
-    public function getStatus(string $reference): string;
+    public function generateQr(Order $order): array;      // returns { qr_string, qr_image_url, reference, expires_at }
 }
 ```
+`verifyWebhook()` and `getStatus()` will be added together with the Bakong webhook.
 
 **Implementations:**
 ```
@@ -307,6 +311,8 @@ PaymentInterface
   ├── AbaPayWayService    (Phase 2+ — post registration)
   └── CardGatewayService  (Phase 2+ — Visa/Mastercard)
 ```
+
+**Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `bakong` driver is not implemented yet and returns 503 `PAYMENT_UNAVAILABLE`.
 
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
@@ -351,6 +357,7 @@ REDIS_PORT=6379
 QUEUE_CONNECTION=redis
 
 # Bakong Payment
+BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
@@ -424,6 +431,7 @@ php artisan schedule:work             # daily report scheduler
 ```
 
 **Production notes:**
+- **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
 - Queue workers run as supervisor-managed processes.
@@ -448,6 +456,7 @@ php artisan schedule:work             # daily report scheduler
 | Delivery time | 1–5s | 1–5s | 1–5s or instant PIN |
 
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
+**Support table (Phase 1):** `order_sequences` (daily order number counter)
 **Phase 3 addition:** `pin_stocks` only
 
 ---

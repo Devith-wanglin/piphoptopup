@@ -53,6 +53,7 @@ Accept: application/json
 | `LOOKUP_UNAVAILABLE` | 503 | Game API down / timeout |
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
+| `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
 | `ORDER_NOT_FOUND` | 404 | order_number not found |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order |
@@ -71,7 +72,7 @@ Accept: application/json
 ### Order status enum (all phases)
 `pending_payment` → `paid` → `processing` → `completed`
 Failure branches: `manual_review`, `failed`
-(Expired before payment → `failed` with `failure_reason = expired`)
+(Expired before payment → `failed` with `failure_reason = payment_expired`)
 
 ### Delivery time
 - MLBB: 1–5 seconds
@@ -327,7 +328,9 @@ POST /api/orders
 - Phase 3 Roblox giftcard: check `pin_stocks` availability before creating order (SELECT count where status=available). If 0 → reject `PIN_OUT_OF_STOCK`.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
-- Call `BakongService::generateQr($order)` to get `qr_string`.
+- Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
+- `payment.qr_image_url` is nullable. When it is `null`, the frontend renders the QR from `qr_string`.
+- `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only.
 - KHQR expires in 30 minutes. Store `expires_at`.
 - If player invalid → do NOT create order, do NOT generate QR.
 
@@ -368,6 +371,10 @@ GET /api/orders/{order_number}
   }
 }
 ```
+
+**Success 200 — paid / processing**
+
+Same fields as `pending_payment`, without the `payment` block.
 
 **Success 200 — completed (API direct delivery)**
 ```json
@@ -432,9 +439,10 @@ GET /api/orders/{order_number}
 ```
 
 **Backend notes**
+- Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned. Later polls return the same result.
 - Guest access (no auth). `order_number` is the only identifier.
 - Frontend poll interval: 2s. Max 5 minutes. Then stop and show fallback.
-- Never return `cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
+- Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
 
 ---
 
