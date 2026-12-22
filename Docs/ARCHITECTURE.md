@@ -45,7 +45,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 2. Nginx routes API calls to Laravel (PHP-FPM).
 3. Laravel writes to MySQL, pushes jobs to Redis.
 4. Queue workers call Supplier API + Telegram Bot.
-5. `payments:poll-pending` asks Bakong every 10 seconds whether pending orders were paid → triggers fulfillment. The Bakong webhook is optional and does the same.
+5. `payments:poll-pending` asks Bakong every 10 seconds whether unpaid orders were paid → triggers fulfillment. The Bakong webhook is optional and does the same.
 
 ---
 
@@ -78,6 +78,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
 | `node` | node:20-alpine | 5173 | `./frontend` | React dev server |
 | `queue` | php:8.3-fpm | - | `./backend` | `queue:work` runner |
+| `scheduler` | php:8.3-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds |
 
 **Network:** all services on one Docker bridge network `app_net`.
 **Persistent volumes:** `mysql_data`, `redis_data` (backed up in production).
@@ -212,6 +213,7 @@ project/
       ▼
 [6a] PRIMARY: scheduler runs payments:poll-pending every 10 seconds
       │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
+      │  continues for 15 minutes after expires_at; a payment found then → manual_review
       │
 [6b] OPTIONAL: Bakong → POST /webhook/bakong
       │  Laravel verifies the md5 signature
@@ -282,16 +284,19 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 
 | Command | Schedule | Runs in | Purpose |
 |---|---|---|---|
-| `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of pending orders |
+| `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of unpaid orders |
 
 **`payments:poll-pending` steps:**
-1. Take up to 50 orders with `status = pending_payment` and `expires_at > now`, oldest first. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
-2. Ask the gateway about each order with `md5(qr_string)`.
-3. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
+1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. `GET /api/orders/{order_number}` does this too, but nobody calls it after the customer has closed the page.
+2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose `expires_at` is less than 15 minutes ago. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
+3. Ask the gateway about each order with `md5(qr_string)`.
+4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
 
-- **A scheduler process is required.** Run `php artisan schedule:work` as its own container or supervisor program. `docker-compose.yml` does not have one yet, and without it no payment is found.
+- **A scheduler process is required.** The `scheduler` container runs `php artisan schedule:work`. Without it, no payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is missed.
+- **Slow on Windows bind mounts:** when the project folder is on a Windows drive, starting PHP took about 34 seconds in our test, so polls run far less often than every 10 seconds. On the container's own disk, a poll took under 1 second.
 - The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
-- **Known gap:** an order is not checked after `expires_at`. A payment made after the last check, or a second payment of the same QR, is only noticed if a webhook arrives. Without webhooks, that money is received but not recorded. Decide before launch how long to keep checking expired orders.
+- **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
+- **Known limitation, launch blocker:** polling cannot detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
 **`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
@@ -359,7 +364,7 @@ PaymentInterface
 
 **Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `BakongDriver` is a stub: creating an order returns 503 `PAYMENT_UNAVAILABLE`, and every payment check fails with an error.
 
-**Mock payment check:** `MockBakongDriver::checkTransactionByMd5()` reports every pending mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
+**Mock payment check:** `MockBakongDriver::checkTransactionByMd5()` reports every pending or failed mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
 
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
@@ -411,7 +416,7 @@ QUEUE_CONNECTION=redis
 
 # Bakong Payment
 BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
-BAKONG_MOCK_PAID=true            # mock only: true = polling reports pending orders as paid
+BAKONG_MOCK_PAID=true            # mock only: true = polling reports every unpaid order as paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
@@ -446,7 +451,7 @@ VITE_APP_NAME=TopUpKH
 
 ### Local development
 ```bash
-# Start all containers
+# Start all 7 containers, including the queue worker and the scheduler
 docker compose up -d
 
 # Install dependencies
@@ -457,8 +462,11 @@ docker compose exec node npm install
 docker compose exec php php artisan migrate
 docker compose exec php php artisan db:seed
 
-# Start queue worker
-docker compose exec php php artisan queue:work --queue=high,default,low
+# Queue worker and scheduler already run in their own containers. After a code or .env change:
+docker compose restart queue scheduler
+
+# See the payment polling
+docker compose logs -f scheduler
 
 # Frontend dev server (already running via node container on :5173)
 # Access: http://localhost:5173
@@ -491,9 +499,10 @@ php artisan payments:poll-pending     # check pending payments once
 - **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
 - **Launch blocker:** Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. `POST /api/orders` returns 503 `PAYMENT_UNAVAILABLE` when production uses the mock.
 - **Launch blocker:** Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. Paid orders go to `manual_review` when production uses the mock.
-- **Launch blocker:** Confirm the Bakong API method with NBC, using real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
-- **Launch blocker:** Production requires a running scheduler process and the `pcntl` extension (see Section 7).
-- Restart the queue worker after every deploy or `.env` change. It keeps the old code and configuration in memory until then.
+- **Launch blocker:** The hash for `check_transaction_by_md5` is unconfirmed. We send the MD5 of the full QR string. If NBC expects another value, every paid order looks unpaid. Confirm it with real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
+- **Launch blocker:** Double payments of the same QR are not detected by polling (see Section 7).
+- **Launch blocker:** Production requires a running `scheduler` container and the `pcntl` extension (see Section 7).
+- Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
 - Queue workers run as supervisor-managed processes.

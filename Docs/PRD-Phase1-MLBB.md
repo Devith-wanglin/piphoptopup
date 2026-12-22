@@ -48,11 +48,11 @@ GET  /api/packages?game=mlbb
 
 ## Launch Blockers
 - [ ] Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, production lookups and orders return 503.
-- [ ] Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. With the mock driver, production orders return 503.
-- [ ] Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, paid production orders go to `manual_review`.
-- [ ] Confirm the NBC Bakong API method with real credentials and the official document: that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, and whether a webhook exists.
-- [ ] Production requires a scheduler process (`php artisan schedule:work`). Without it, payments are not polled.
-- [ ] Decide how long expired orders are still checked. Polling stops at `expires_at`, so a last-second payment can be missed without a webhook.
+- [ ] Production requires a real `BakongDriver` (currently a stub), `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. With the mock driver, production orders return 503.
+- [ ] Production requires a real Smile.one driver, `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
+- [ ] Confirm the NBC Bakong API method with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, and whether a webhook exists.
+- [ ] Production requires the `scheduler` container (`php artisan schedule:work`). Without it, payments are not polled.
+- [ ] Double payment detection: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 - [ ] If webhooks are used, production requires `BAKONG_WEBHOOK_SECRET`. Without it, every payment webhook is rejected.
 - [ ] Production requires `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about late or duplicate payments.
 

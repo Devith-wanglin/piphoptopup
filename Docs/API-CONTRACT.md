@@ -443,7 +443,8 @@ Same fields as `pending_payment`, without the `payment` block.
 ```
 
 **Backend notes**
-- Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned. Later polls return the same result.
+- Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
+- A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - Guest access (no auth). `order_number` is the only identifier.
 - Frontend poll interval: 2s. Max 5 minutes. Then stop and show fallback.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
@@ -694,10 +695,12 @@ We found no webhook in the Bakong material we could read, so the backend asks Ba
 ```
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
-- Each run checks up to 50 orders with `status = pending_payment` and `expires_at > now`, oldest first. The next run continues where the last one stopped.
+- Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
+- It then checks up to 50 orders, oldest first: `pending_payment` orders, and `payment_expired` orders until 15 minutes after `expires_at`. The next run continues where the last one stopped.
+- A payment found after `expires_at` takes the `late_payment` case. `expires_at` itself does not change.
 - One failed check is logged and does not stop the others.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
-- Orders are not checked after `expires_at`. The `late_payment` case and a second payment of the same QR are therefore only noticed through a webhook.
+- **Limitation:** a paid order is not checked again, so a second payment of the same QR is only noticed through a webhook.
 
 **Bakong request**
 ```
@@ -706,7 +709,12 @@ POST {BAKONG_API_URL}/v1/check_transaction_by_md5
 ```
 - The hash is `md5(orders.qr_string)`. It is **not** the webhook signature from Section 4.1: that one contains our secret, which Bakong does not know.
 - `transactions.md5_hash` holds the QR hash for polled payments and the signature for webhook payments. `raw_payload.source` is `polling` for polled payments.
-- **Launch blocker:** this request is not confirmed. The official NBC document could not be read, and third-party packages only suggest that the hash is made from the QR string. Confirm the hash, the response fields, the limits and the token lifetime with NBC, using real credentials.
+
+**Launch blockers**
+- [ ] Confirm the `check_transaction_by_md5` request with NBC. The official document could not be read, and third-party packages only suggest that the hash is made from the QR string. Confirm the hash, the response fields, the limits and the token lifetime.
+- [ ] Implement `BakongDriver` with real credentials.
+- [ ] Implement the real Smile.one driver. It must send `order_number` as its idempotency key.
+- [ ] Double payments of the same QR are not detected by polling. Confirm with NBC whether they are possible, and reconcile by hand until Phase 2 if they are.
 
 **Driver result** (`PaymentInterface::checkTransactionByMd5`)
 ```json
@@ -1038,7 +1046,7 @@ sequenceDiagram
 
     Note over F: user scans QR & pays
 
-    loop every 10 seconds, until paid or expired
+    loop every 10 seconds, until paid or 15 minutes after expiry
         B->>Bak: POST /v1/check_transaction_by_md5 (md5 of QR string)
         Bak-->>B: payment, or not found
     end
