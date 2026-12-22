@@ -20,9 +20,9 @@ use Illuminate\Support\Facades\DB;
 
 class OrderService
 {
-    private const int EXPIRY_MINUTES = 30;
+    public const string REASON_PAYMENT_EXPIRED = 'payment_expired';
 
-    private const string REASON_PAYMENT_EXPIRED = 'payment_expired';
+    private const int EXPIRY_MINUTES = 30;
 
     public function __construct(
         private readonly MlbbService $mlbb,
@@ -118,6 +118,19 @@ class OrderService
                     : 'This order could not be completed. Please contact support.',
             ],
         };
+    }
+
+    /**
+     * Mark every pending order past its expiry as failed. Reading an order does this too, but nobody reads an order
+     * after the customer has closed the page.
+     *
+     * A single UPDATE is safe next to a payment confirmation: it waits for the row lock and checks the status again.
+     */
+    public function expireOverdue(): int
+    {
+        return Order::where('status', OrderStatus::PendingPayment)
+            ->where('expires_at', '<', now())
+            ->update(['status' => OrderStatus::Failed, 'failure_reason' => self::REASON_PAYMENT_EXPIRED]);
     }
 
     private function findActivePackage(string $gameSlug, int $packageId): Package

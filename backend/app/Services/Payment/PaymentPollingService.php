@@ -6,6 +6,8 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Models\Order;
+use App\Services\Orders\OrderService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -15,6 +17,8 @@ class PaymentPollingService
 {
     private const int BATCH_SIZE = 50;
 
+    private const int GRACE_MINUTES = 15;
+
     private const string CURSOR_KEY = 'payments.poll.cursor';
 
     private const int CURSOR_SECONDS = 3600;
@@ -22,15 +26,18 @@ class PaymentPollingService
     public function __construct(
         private readonly BakongService $bakong,
         private readonly PaymentConfirmationService $confirmation,
+        private readonly OrderService $orders,
     ) {}
 
     /**
-     * Ask the gateway about pending orders that have not expired, and confirm those that were paid.
+     * Ask the gateway about unpaid orders until 15 minutes after their expiry, and confirm those that were paid.
+     * An expired order that was paid becomes a late payment in manual review.
      *
      * @return array{checked: int, confirmed: int, errors: int}
      */
     public function pollPending(): array
     {
+        $this->orders->expireOverdue();
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
         foreach ($this->nextBatch() as $order) {
@@ -58,8 +65,12 @@ class PaymentPollingService
      */
     private function nextBatch(): Collection
     {
-        $orders = Order::where('status', OrderStatus::PendingPayment)
-            ->where('expires_at', '>', now())
+        $orders = Order::where('expires_at', '>', now()->subMinutes(self::GRACE_MINUTES))
+            ->where(fn (Builder $unpaid): Builder => $unpaid
+                ->where('status', OrderStatus::PendingPayment)
+                ->orWhere(fn (Builder $expired): Builder => $expired
+                    ->where('status', OrderStatus::Failed)
+                    ->where('failure_reason', OrderService::REASON_PAYMENT_EXPIRED)))
             ->whereNotNull('qr_string')
             ->where('id', '>', (int) Cache::get(self::CURSOR_KEY, 0))
             ->orderBy('id')

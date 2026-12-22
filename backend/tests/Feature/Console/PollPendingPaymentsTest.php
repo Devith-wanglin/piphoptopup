@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Console;
 
+use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\TransactionStatus;
 use App\Jobs\FulfillOrderJob;
@@ -83,17 +84,102 @@ class PollPendingPaymentsTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_only_pending_orders_that_have_not_expired_are_checked(): void
+    public function test_settled_orders_are_not_checked(): void
     {
-        $expired = $this->createOrder(1, ['expires_at' => now()]);
         foreach ([OrderStatus::Paid, OrderStatus::Completed, OrderStatus::ManualReview, OrderStatus::Failed] as $i => $status) {
-            $this->createOrder($i + 2, ['status' => $status]);
+            $this->createOrder($i + 1, ['status' => $status]);
         }
 
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
 
-        $this->assertSame(OrderStatus::PendingPayment, $expired->fresh()->status);
         Queue::assertNothingPushed();
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    #[DataProvider('expiredStates')]
+    public function test_a_payment_found_within_fifteen_minutes_after_expiry_goes_to_manual_review(array $state): void
+    {
+        $order = $this->createOrder(1, [...$state, 'expires_at' => '2025-01-01 11:45:01']);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 1, errors: 0')->assertSuccessful();
+
+        $order->refresh();
+        $this->assertSame(OrderStatus::ManualReview, $order->status);
+        $this->assertSame('late_payment', $order->failure_reason);
+        $this->assertSame('2025-01-01T12:00:00Z', $order->paid_at->toIso8601ZuluString());
+        $this->assertSame('2025-01-01T11:45:01Z', $order->expires_at->toIso8601ZuluString());
+        $transaction = Transaction::sole();
+        $this->assertSame(TransactionStatus::LatePayment, $transaction->status);
+        $this->assertSame($order->order_number, $transaction->external_ref);
+        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::LatePayment);
+        Queue::assertCount(1);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertCount(1);
+    }
+
+    /**
+     * @param  array<string, mixed>  $state
+     */
+    #[DataProvider('expiredStates')]
+    public function test_an_order_is_not_checked_later_than_fifteen_minutes_after_expiry(array $state): void
+    {
+        $limit = $this->createOrder(1, [...$state, 'expires_at' => now()->subMinutes(15)]);
+        $older = $this->createOrder(2, [...$state, 'expires_at' => now()->subMinutes(16)]);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
+
+        foreach ([$limit, $older] as $order) {
+            $this->assertSame(OrderStatus::Failed, $order->fresh()->status);
+            $this->assertSame('payment_expired', $order->fresh()->failure_reason);
+        }
+        $this->assertDatabaseCount('transactions', 0);
+        Queue::assertNothingPushed();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function expiredStates(): array
+    {
+        return [
+            'already marked as expired' => [['status' => OrderStatus::Failed, 'failure_reason' => 'payment_expired']],
+            'still pending because the customer closed the page' => [['status' => OrderStatus::PendingPayment]],
+        ];
+    }
+
+    public function test_an_unpaid_expired_order_stays_failed_and_does_not_affect_a_pending_order(): void
+    {
+        config(['services.bakong.mock_paid' => false]);
+        $expired = $this->createOrder(1, ['expires_at' => now()->subMinute()]);
+        $pending = $this->createOrder(2, ['expires_at' => now()->addSecond()]);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, confirmed: 0, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::Failed, $expired->fresh()->status);
+        $this->assertSame('payment_expired', $expired->fresh()->failure_reason);
+        $this->assertSame(OrderStatus::PendingPayment, $pending->fresh()->status);
+        $this->assertNull($pending->fresh()->failure_reason);
+        Queue::assertNothingPushed();
+    }
+
+    public function test_a_late_payment_does_not_change_the_delivery_of_a_pending_order(): void
+    {
+        $expired = $this->createOrder(1, ['expires_at' => now()->subMinute()]);
+        $pending = $this->createOrder(2);
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, confirmed: 2, errors: 0')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::ManualReview, $expired->fresh()->status);
+        $this->assertSame(OrderStatus::Paid, $pending->fresh()->status);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+        Queue::assertPushed(FulfillOrderJob::class, fn (FulfillOrderJob $job): bool => $job->order->is($pending));
+        Queue::assertPushed(NotifyAdminJob::class, 1);
     }
 
     public function test_running_again_confirms_nothing_twice(): void

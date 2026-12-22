@@ -11,7 +11,7 @@ use App\Models\Order;
 /**
  * Deterministic stand-in until Bakong credentials exist. Its QR cannot be paid.
  *
- * It reports the QR of every pending order as paid, or none when BAKONG_MOCK_PAID is false.
+ * It reports the QR of every pending or failed order as paid, or none when BAKONG_MOCK_PAID is false.
  */
 class MockBakongDriver implements PaymentInterface
 {
@@ -27,7 +27,7 @@ class MockBakongDriver implements PaymentInterface
 
     public function checkTransactionByMd5(string $md5Hash): array
     {
-        $qrString = config('services.bakong.mock_paid') ? $this->findPendingQr($md5Hash) : null;
+        $qrString = config('services.bakong.mock_paid') ? $this->findUnpaidQr($md5Hash) : null;
 
         if ($qrString === null) {
             return [
@@ -52,9 +52,9 @@ class MockBakongDriver implements PaymentInterface
         ];
     }
 
-    private function findPendingQr(string $md5Hash): ?string
+    private function findUnpaidQr(string $md5Hash): ?string
     {
-        return Order::where('status', OrderStatus::PendingPayment)
+        return Order::whereIn('status', [OrderStatus::PendingPayment, OrderStatus::Failed])
             ->where('qr_string', 'like', 'MOCK-KHQR|%')
             ->pluck('qr_string')
             ->first(fn (string $qrString): bool => md5($qrString) === $md5Hash);
