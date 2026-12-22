@@ -67,6 +67,7 @@ Accept: application/json
 
 ### Rate limiting
 - All `/api/*` public endpoints: `60 requests / minute / IP`.
+- `POST /webhook/bakong`: `300 requests / minute / IP`, because all payments come from the same gateway.
 - 429 response includes `Retry-After` header.
 
 ### Order status enum (all phases)
@@ -89,6 +90,9 @@ Failure branches: `manual_review`, `failed`
 
 ### Order number format
 `TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
+
+- UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- **Phase 3 launch blocker:** `public_token` required before PIN delivery. Order numbers are sequential, so anyone can guess them and read `GET /api/orders/{order_number}`. Before a PIN is ever returned, orders need a random `public_token` that the guest must send to read them.
 
 ### Never expose to guest frontend
 `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
@@ -330,7 +334,7 @@ POST /api/orders
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
 - `payment.qr_image_url` is nullable. When it is `null`, the frontend renders the QR from `qr_string`.
-- `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only.
+- `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only. In production it is refused with 503 `PAYMENT_UNAVAILABLE`.
 - KHQR expires in 30 minutes. Store `expires_at`.
 - If player invalid → do NOT create order, do NOT generate QR.
 
@@ -622,16 +626,43 @@ POST /webhook/bakong
 }
 ```
 
+**Signature**
+```
+md5_hash = md5(external_ref + "|" + amount + "|" + currency + "|" + BAKONG_WEBHOOK_SECRET)
+```
+- The result is lowercase hex.
+- `amount` is always written with 2 decimals, for KHR too: `0.99`, `1.50`, `4000.00`.
+- Example with the secret `test-webhook-secret`: `md5("TKH-20250101-0001|0.99|USD|test-webhook-secret")`.
+- While `BAKONG_WEBHOOK_SECRET` is empty, every webhook is rejected with 401.
+- This formula is our own definition for the mock setup. Check it against the real gateway before launch.
+
 **Backend must (strict order):**
-1. Verify `md5_hash` → mismatch → **401** + log + Telegram alert.
-2. Idempotency check: `transactions.external_ref` exists? → return **200** (do not re-process).
-3. Find order by `external_ref` (= `order_number`). Not found → **404** + alert.
-4. In `DB::transaction()` with `lockForUpdate()`:
-   - Order must be `pending_payment`. If not → return **200** (idempotent).
-   - Update order → `status = paid`, `paid_at = now`.
-   - Insert `transactions` row.
-   - Dispatch `FulfillOrderJob` to Redis queue.
-5. Return **200** `{ "ok": true }`.
+1. Validate the payload shape → wrong → **400** `VALIDATION_FAILED`. All fields are required except `raw`. `currency` is `USD` or `KHR`.
+2. Verify `md5_hash` → mismatch → **401** + log + admin alert (at most one per minute).
+3. Find order by `external_ref` (= `order_number`). Not found → **404** `ORDER_NOT_FOUND` + admin alert.
+4. In `DB::transaction()` with `lockForUpdate()` on the order, handle the first matching case below.
+5. Return **200** `{ "ok": true }` for every case below.
+
+| Case | Transaction `status` | Order | Job |
+|---|---|---|---|
+| Same `external_ref` and same `transaction_hash` already stored | none | unchanged | none |
+| Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+| `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob` |
+| `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review` | `NotifyAdminJob` |
+| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review` | `NotifyAdminJob` |
+| `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+
+The first payment is stored with `external_ref = order_number`. A second payment is stored with `external_ref = order_number:transaction_hash`, because the column is unique.
+
+**`failure_reason` values**
+| Value | Order status | Meaning |
+|---|---|---|
+| `payment_expired` | `failed` | Not paid within 30 minutes |
+| `late_payment` | `manual_review` | Paid after the order had failed |
+| `amount_mismatch` | `manual_review` | Paid amount or currency does not match the order |
+| `supplier_failed` | `manual_review` | Supplier delivery failed after all tries |
+
+An order already in `manual_review` keeps its first `failure_reason`. Guests do not see `failure_reason` for `manual_review` orders.
 
 **Response 200**
 ```json
@@ -649,10 +680,10 @@ POST /webhook/bakong
 ```
 
 **Backend notes**
-- Route in `routes/web.php`, no CSRF (`withoutMiddleware(['csrf'])`).
+- Route in `routes/web.php`, without the `web` middleware group: no session and no CSRF check.
 - Respond < 3 seconds. Fulfillment happens in queue job.
-- Log every payload to `transactions.raw_payload`.
-- Bakong retries — idempotency guard mandatory.
+- Every stored payment keeps its payload in `transactions.raw_payload`.
+- Bakong retries — idempotency guard mandatory. When a job cannot be queued, nothing is saved and the response is 500, so that the gateway sends the webhook again.
 
 ---
 

@@ -48,6 +48,10 @@ GET  /api/packages?game=mlbb
 
 ## Launch Blockers
 - [ ] Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, production lookups and orders return 503.
+- [ ] Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. With the mock driver, production orders return 503.
+- [ ] Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, paid production orders go to `manual_review`.
+- [ ] Production requires `BAKONG_WEBHOOK_SECRET`. Without it, every payment webhook is rejected.
+- [ ] Production requires `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about late or duplicate payments.
 
 ## Definition of Done
 Live URL + 10 real successful transactions + Postman collection saved

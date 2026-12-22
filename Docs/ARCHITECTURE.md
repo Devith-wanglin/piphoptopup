@@ -109,18 +109,27 @@ project/
 │   │   │   ├── Payment/
 │   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR until Bakong credentials exist
+│   │   │   │   ├── BakongWebhookService.php # Records payments from the webhook and queues the next job
 │   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
 │   │   │   ├── Orders/
 │   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
-│   │   │   │   └── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
+│   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
+│   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier
+│   │   │   ├── Notification/
+│   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
+│   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
+│   │   │   │   └── TelegramDriver.php       # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
-│   │   │       └── SmileOneService.php
+│   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
+│   │   │       └── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
 │   │   ├── Interfaces/               # Contracts
 │   │   │   ├── PaymentInterface.php
 │   │   │   ├── SupplierInterface.php
+│   │   │   ├── NotifierInterface.php
 │   │   │   └── GameLookupInterface.php
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
+│   │   │   ├── NotifyAdminJob.php
 │   │   │   ├── VerifyPaymentJob.php
 │   │   │   └── AssignPinJob.php      # Phase 3 only
 │   │   └── Exceptions/
@@ -238,7 +247,8 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
-- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
+- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 
 **Indexes:**
 - `orders.order_number` (unique)
@@ -255,15 +265,24 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
 | `VerifyPaymentJob` | high | 30s | 3 | Confirm Bakong webhook |
-| `FulfillOrderJob` | high | 60s | 3 | Call supplier API |
+| `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
 | `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
-| `NotifyAdminJob` | default | 10s | 2 | Telegram alert |
+| `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary |
 
 **Worker command:**
 ```bash
 php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 ```
+
+**`FulfillOrderJob` steps:**
+1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
+2. Call `SmileOneService::fulfill()` outside the transaction.
+3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`.
+4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, or a driver that does not exist) skips the remaining tries.
+5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed`, and `NotifyAdminJob` is queued.
+
+The webhook queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back and the gateway retries. If the job starts early, step 1 waits for the commit.
 
 **Failure handling:**
 - After 3 failed attempts → order moves to `manual_review`.
@@ -302,7 +321,7 @@ interface PaymentInterface {
     public function generateQr(Order $order): array;      // returns { qr_string, qr_image_url, reference, expires_at }
 }
 ```
-`verifyWebhook()` and `getStatus()` will be added together with the Bakong webhook.
+`BakongService::verifyWebhook()` checks the webhook signature. It is not part of the interface, because the formula is the same for every driver (see `API-CONTRACT.md` Section 4.1).
 
 **Implementations:**
 ```
@@ -320,10 +339,16 @@ PaymentInterface
 ```php
 // app/Interfaces/SupplierInterface.php
 interface SupplierInterface {
-    public function lookupPlayer(string $gameSlug, array $input): array;
     public function fulfill(Order $order): array;        // returns { success, supplier_ref }
 }
 ```
+- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock` or `smileone`, default `mock`). The real `smileone` driver is not implemented yet.
+- `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
+- A real driver must send `order_number` as its idempotency key. `FulfillOrderJob` retries after a timeout, and the first call may already have been delivered.
+- Player lookup is separate: see `GameLookupInterface`.
+
+**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `telegram`). The default is `telegram` in production and `log` elsewhere. An empty token only logs a warning.
+
 ```
 SupplierInterface
   ├── SmileOneService     (Phase 1 — primary)
@@ -361,16 +386,18 @@ BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
-BAKONG_WEBHOOK_SECRET=
+BAKONG_WEBHOOK_SECRET=           # empty = every webhook is rejected
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
+SUPPLIER_DRIVER=mock             # mock | smileone; mock delivers nothing
 SUPPLIER_PRIMARY=smileone
 SMILEONE_API_URL=
 SMILEONE_API_KEY=
 SUPPLIER_MARKUP_PERCENT=10
 
 # Telegram
+TG_DRIVER=log                    # log | telegram; use telegram in production
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
 
@@ -432,6 +459,9 @@ php artisan schedule:work             # daily report scheduler
 
 **Production notes:**
 - **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
+- **Launch blocker:** Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. `POST /api/orders` returns 503 `PAYMENT_UNAVAILABLE` when production uses the mock.
+- **Launch blocker:** Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. Paid orders go to `manual_review` when production uses the mock.
+- Restart the queue worker after every deploy or `.env` change. It keeps the old code and configuration in memory until then.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
 - Queue workers run as supervisor-managed processes.
