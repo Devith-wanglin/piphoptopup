@@ -51,4 +51,30 @@ class BakongService implements PaymentInterface
 
         return $payment;
     }
+
+    /**
+     * Compare md5_hash with md5("external_ref|amount|currency|secret"), where amount always has 2 decimals.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    public function verifyWebhook(array $payload): bool
+    {
+        $secret = (string) config('services.bakong.webhook_secret');
+
+        // Without a secret anyone could compute a valid signature.
+        if ($secret === '') {
+            Log::critical('bakong.webhook.secret_not_configured');
+
+            return false;
+        }
+
+        $expected = md5(implode('|', [
+            $payload['external_ref'],
+            number_format((float) $payload['amount'], 2, '.', ''),
+            $payload['currency'],
+            $secret,
+        ]));
+
+        return hash_equals($expected, $payload['md5_hash']);
+    }
 }
