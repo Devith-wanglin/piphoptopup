@@ -12,6 +12,7 @@ use App\Exceptions\PackageNotFoundException;
 use App\Exceptions\PaymentUnavailableException;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Games\FreeFireService;
 use App\Services\Games\MlbbService;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
@@ -26,6 +27,7 @@ class OrderService
 
     public function __construct(
         private readonly MlbbService $mlbb,
+        private readonly FreeFireService $freeFire,
         private readonly BakongService $bakong,
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
@@ -41,16 +43,14 @@ class OrderService
      * @throws LookupUnavailableException
      * @throws PaymentUnavailableException
      */
-    public function createOrder(string $gameSlug, int $packageId, string $playerId, string $zoneId): array
+    public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId): array
     {
         $package = $this->findActivePackage($gameSlug, $packageId);
-        $player = $this->mlbb->lookupPlayer($playerId, $zoneId);
+        $player = $this->verifyPlayer($gameSlug, $playerId, $zoneId);
 
         $order = new Order([
             'order_number' => $this->orderNumbers->nextForDate(now()),
-            'player_id' => $player['user_id'],
-            'zone_id' => $player['zone_id'],
-            'player_name' => $player['ign'],
+            ...$player,
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
             'cost_price_snapshot' => $package->cost_price,
@@ -140,6 +140,27 @@ class OrderService
             ->where('is_active', true)
             ->whereHas('game', fn (Builder $game): Builder => $game->where('slug', $gameSlug)->where('is_active', true))
             ->first() ?? throw new PackageNotFoundException;
+    }
+
+    /**
+     * The player is looked up again here, because a client could send any ID and any name.
+     *
+     * @return array{player_id: string, zone_id: string|null, player_name: string}
+     *
+     * @throws InvalidPlayerException
+     * @throws LookupUnavailableException
+     */
+    private function verifyPlayer(string $gameSlug, string $playerId, ?string $zoneId): array
+    {
+        if ($gameSlug === 'freefire') {
+            $player = $this->freeFire->lookupPlayer($playerId);
+
+            return ['player_id' => $player['uid'], 'zone_id' => null, 'player_name' => $player['nickname']];
+        }
+
+        $player = $this->mlbb->lookupPlayer($playerId, $zoneId);
+
+        return ['player_id' => $player['user_id'], 'zone_id' => $player['zone_id'], 'player_name' => $player['ign']];
     }
 
     private function isExpired(Order $order): bool
