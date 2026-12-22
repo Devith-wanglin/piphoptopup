@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
+use App\Http\Controllers\Api\FreeFireController;
 use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\MlbbController;
 use App\Http\Controllers\Api\OrderController;
@@ -16,6 +17,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/games', [GameController::class, 'index']);
     Route::get('/packages', [PackageController::class, 'index']);
     Route::post('/mlbb/lookup', [MlbbController::class, 'lookup']);
+    Route::post('/freefire/lookup', [FreeFireController::class, 'lookup']);
     Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });

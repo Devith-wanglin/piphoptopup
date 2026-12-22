@@ -39,6 +39,10 @@ return [
         'lookup_driver' => env('MLBB_LOOKUP_DRIVER', 'mock'),
     ],
 
+    'freefire' => [
+        'lookup_driver' => env('FREE_FIRE_LOOKUP_DRIVER', 'mock'),
+    ],
+
     'supplier' => [
         'driver' => env('SUPPLIER_DRIVER', 'mock'),
     ],
