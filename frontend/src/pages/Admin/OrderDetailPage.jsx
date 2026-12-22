@@ -8,6 +8,7 @@ import DetailList from '../../components/DetailList';
 import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
 import { formatPrice, formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import { getGameName } from '../../utils/games';
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
 import TransactionTable from './TransactionTable';
@@ -50,7 +51,7 @@ export default function OrderDetailPage() {
               <h2 className="font-bold">Order</h2>
               <DetailList
                 rows={[
-                  ['Game', order.game],
+                  ['Game', getGameName(order.game)],
                   ['Package', order.package_name],
                   ['Player name', order.player_name],
                   ['User ID', order.player_id],

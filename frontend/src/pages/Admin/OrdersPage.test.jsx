@@ -14,7 +14,7 @@ describe('orders', () => {
     expect([...first.cells].map((cell) => cell.textContent)).toEqual([
       'TKH-20250101-0008',
       'Completed',
-      '56 Diamonds',
+      '56 DiamondsMobile Legends',
       'ProGamerKH123456789 (1234)',
       '$0.99 / 4,000៛',
       '-$0.11',
@@ -52,6 +52,19 @@ describe('orders', () => {
     await screen.findByRole('table');
     expect(requestsTo('GET /orders')[3].params).toEqual({});
     expect(screen.getByLabelText('Status').value).toBe('');
+  });
+
+  it('shows and filters the orders of a game without zones', async () => {
+    const freeFireOrder = { ...ORDER, game: 'freefire', package_name: '100 Diamonds', player_id: '1234567890', zone_id: null };
+    const { user, requestsTo } = openAdmin('/admin/orders', { 'GET /orders': [orderList([freeFireOrder])] });
+    const row = (await screen.findByRole('link', { name: ORDER.order_number })).closest('tr');
+    expect(row.cells[2].textContent).toBe('100 DiamondsFree Fire');
+    expect(row.cells[3].textContent).toBe('ProGamerKH1234567890');
+
+    await user.selectOptions(screen.getByLabelText('Game'), 'Free Fire');
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await screen.findByRole('table');
+    expect(requestsTo('GET /orders')[1].params).toEqual({ game: 'freefire' });
   });
 
   it('finds an order number typed with spaces around it', async () => {

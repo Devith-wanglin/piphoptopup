@@ -4,6 +4,7 @@ import FetchStatus from '../../components/FetchStatus';
 import Table from '../../components/Table';
 import useFetch from '../../hooks/useFetch';
 import { formatUsd } from '../../utils/format';
+import { getGameName } from '../../utils/games';
 import StatTile from './StatTile';
 
 export default function DailyReport({ date }) {
@@ -29,9 +30,9 @@ export default function DailyReport({ date }) {
         <p className="text-slate-600">No order was completed on this day.</p>
       ) : (
         <Table label="Completed orders by game" columns={['Game', 'Orders', 'Revenue', 'Profit']}>
-          {games.map(([game, totals]) => (
-            <tr key={game}>
-              <td className="px-4 py-3 font-semibold">{game}</td>
+          {games.map(([slug, totals]) => (
+            <tr key={slug}>
+              <td className="px-4 py-3 font-semibold">{getGameName(slug)}</td>
               <td className="px-4 py-3">{totals.orders}</td>
               <td className="px-4 py-3">{formatUsd(totals.revenue_usd)}</td>
               <td className="px-4 py-3">{formatUsd(totals.profit_usd)}</td>

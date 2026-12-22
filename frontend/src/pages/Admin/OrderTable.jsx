@@ -1,6 +1,8 @@
 import { Link, useNavigate } from 'react-router-dom';
 import Table from '../../components/Table';
 import { formatPrice, formatUsd, formatUtc } from '../../utils/format';
+import { getGameName } from '../../utils/games';
+import { formatPlayerId } from '../../utils/playerId';
 import StatusBadge from './StatusBadge';
 
 const COLUMNS = ['Order number', 'Status', 'Package', 'Player', 'Amount', 'Profit', 'Created (UTC)'];
@@ -31,12 +33,13 @@ export default function OrderTable({ orders, query }) {
           <td className="px-4 py-3">
             <StatusBadge status={order.status} />
           </td>
-          <td className="px-4 py-3">{order.package_name}</td>
+          <td className="px-4 py-3">
+            <span className="block">{order.package_name}</span>
+            <span className="text-slate-600">{getGameName(order.game)}</span>
+          </td>
           <td className="px-4 py-3">
             <span className="block font-medium">{order.player_name}</span>
-            <span className="text-slate-600">
-              {order.player_id} ({order.zone_id})
-            </span>
+            <span className="text-slate-600">{formatPlayerId(order.player_id, order.zone_id)}</span>
           </td>
           <td className="whitespace-nowrap px-4 py-3">{formatPrice(order.amount_usd, order.amount_khr)}</td>
           <td
