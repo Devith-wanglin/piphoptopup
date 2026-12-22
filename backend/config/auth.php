@@ -114,4 +114,17 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Initial Admin Password
+    |--------------------------------------------------------------------------
+    |
+    | AdminUserSeeder needs this value to create the first admin outside the
+    | local and testing environments. It has no default on purpose, and it
+    | is never used again once an admin exists.
+    |
+    */
+
+    'admin_initial_password' => env('ADMIN_INITIAL_PASSWORD'),
+
 ];
