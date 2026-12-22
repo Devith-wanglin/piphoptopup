@@ -65,6 +65,32 @@ services:
       - app_net
     restart: unless-stopped
 
+  scheduler:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    container_name: topup_scheduler
+    command: php artisan schedule:work
+    volumes:
+      - ../backend:/var/www/backend
+    environment:
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=${DB_DATABASE:-topupkh}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+    restart: unless-stopped
+
   mysql:
     image: mysql:8.0
     container_name: topup_mysql
