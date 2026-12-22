@@ -179,6 +179,7 @@ DB::transaction(function () use ($order) {
 - All tables `utf8mb4_unicode_ci`.
 - Never edit a merged migration — create a new one.
 - Seeders must be **idempotent** (`updateOrCreate`).
+  - Exception: `PackageSeeder` uses `firstOrCreate`, so seeding again never resets prices edited by an admin.
 
 ---
 

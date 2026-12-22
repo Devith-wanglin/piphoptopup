@@ -84,13 +84,13 @@ Failure branches: `manual_review`, `failed`
 
 ### Amounts
 - USD: **string** with 2 decimals (`"0.99"`)
-- KHR: **integer** (`4000`)
+- KHR: **integer** (`4000`), rounded to the nearest 100 riel (`0.99 × 4000 = 3960` → `4000`)
 
 ### Order number format
 `TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
 
 ### Never expose to guest frontend
-`cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
+`cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
 
 ---
 
@@ -200,7 +200,7 @@ GET /api/packages?game=mlbb
 **Backend notes**
 - Only `is_active = true`.
 - Never return `cost_price`.
-- `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config).
+- `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - Phase 3: Roblox packages include `delivery_type` = `api_direct` (Send) or `pin_stock` (Gift Card).
 
 ---
@@ -326,7 +326,7 @@ POST /api/orders
 - Phase 3 Roblox: re-run eligibility check server-side. If `delivery_method=send` and not eligible → reject with `ACCOUNT_NOT_ELIGIBLE`.
 - Phase 3 Roblox giftcard: check `pin_stocks` availability before creating order (SELECT count where status=available). If 0 → reject `PIN_OUT_OF_STOCK`.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
-- `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`).
+- `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`.
 - KHQR expires in 30 minutes. Store `expires_at`.
 - If player invalid → do NOT create order, do NOT generate QR.
@@ -922,7 +922,7 @@ Environment variables per collection:
 | **Timestamps** | Always ISO 8601 UTC |
 | **Amounts** | USD = string with 2 decimals, KHR = integer |
 | **Order number** | Public identifier. Never expose internal `id` |
-| **Never leak** | `cost_price`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
+| **Never leak** | `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
 | **Idempotency** | Webhook handlers MUST be idempotent |
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
 | **PIN reveal** | `delivered_pin` shown only once on giftcard completion; admin reveal logs to audit |

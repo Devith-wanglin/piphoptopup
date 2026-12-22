@@ -99,11 +99,16 @@ project/
 │   │   ├── Models/                   # Eloquent models
 │   │   ├── Services/                 # Business logic
 │   │   │   ├── Games/
-│   │   │   │   ├── MlbbService.php
+│   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
+│   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
+│   │   │   │   ├── MlbbService.php       # MLBB player lookup with a 5-minute cache
 │   │   │   │   ├── FreeFireService.php
-│   │   │   │   └── RobloxService.php
+│   │   │   │   ├── RobloxService.php
+│   │   │   │   └── Lookup/
+│   │   │   │       └── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
 │   │   │   ├── Payment/
-│   │   │   │   └── BakongService.php
+│   │   │   │   ├── BakongService.php
+│   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
 │   │   │   └── Supplier/
 │   │   │       └── SmileOneService.php
 │   │   ├── Interfaces/               # Contracts
@@ -227,6 +232,8 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `pin_stocks` only exists from Phase 3 (Roblox). Phase 1–2 never touch it.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
+- `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
+- `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
 
 **Indexes:**
 - `orders.order_number` (unique)
@@ -350,6 +357,7 @@ BAKONG_MERCHANT_ID=
 BAKONG_WEBHOOK_SECRET=
 
 # Supplier
+MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
 SUPPLIER_PRIMARY=smileone
 SMILEONE_API_URL=
 SMILEONE_API_KEY=
