@@ -8,8 +8,8 @@ use Illuminate\Contracts\Debug\ShouldntReport;
 
 class InvalidPlayerException extends ApiException implements ShouldntReport
 {
-    public function __construct()
+    public function __construct(string $message)
     {
-        parent::__construct('INVALID_PLAYER', 422, 'Player ID or Zone ID not found');
+        parent::__construct('INVALID_PLAYER', 422, $message);
     }
 }
