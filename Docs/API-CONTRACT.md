@@ -16,7 +16,7 @@
 **Content-Type:** `application/json`
 **Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** 2026-12-22, Phase 1 release candidate
+**Last updated:** 2026-12-22, Phase 2 (Free Fire)
 
 ---
 
@@ -142,7 +142,15 @@ Returns active games with their `input_type` and `region_notice`. Frontend uses 
   ]
 }
 ```
-> In Phase 1, only `mlbb` is active. Phase 2 adds `freefire`. Phase 3 adds `roblox`.
+> Since Phase 2, `mlbb` and `freefire` are active. Phase 3 adds `roblox`.
+
+**Checkout form per `input_type`**
+| `input_type` | Fields | Lookup |
+|---|---|---|
+| `uid_zone` | User ID + Zone ID | `POST /api/mlbb/lookup` |
+| `uid` | one Player ID (UID) | `POST /api/freefire/lookup` |
+
+The frontend does not show a game that it has no lookup for.
 
 ---
 
@@ -267,7 +275,7 @@ POST /api/orders
 | `game` | must = `mlbb` | must = `freefire` | must = `roblox` |
 | `package_id` | exists + active + belongs to game | same | same |
 | `player_id` | digits, 6–15 chars | digits, 6–15 chars | username string, 3–20 chars |
-| `zone_id` | digits, 2–5 chars | not required | not required |
+| `zone_id` | digits, 2–5 chars | not required, ignored when sent | not required |
 | `delivery_method` | — | — | required, `send` \| `giftcard` |
 
 **Success 201**
@@ -302,6 +310,7 @@ POST /api/orders
   }
 }
 ```
+For Free Fire, the message is `Player UID not found`.
 
 **Failure 404 — package not found**
 ```json
@@ -335,6 +344,7 @@ POST /api/orders
 
 **Backend notes**
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
+- Free Fire: `player_name` is the nickname from the lookup, and `zone_id` is `null` in every response.
 - Phase 3 Roblox: re-run eligibility check server-side. If `delivery_method=send` and not eligible → reject with `ACCOUNT_NOT_ELIGIBLE`.
 - Phase 3 Roblox giftcard: check `pin_stocks` availability before creating order (SELECT count where status=available). If 0 → reject `PIN_OUT_OF_STOCK`.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
@@ -522,7 +532,7 @@ POST /api/freefire/lookup
 
 **Validation**
 - `uid`: required, string, digits only, 6–15 chars
-- Auto-detect Free Fire vs Free Fire MAX (same UID space) → return `server` field.
+- Free Fire and Free Fire MAX share the same UIDs, so one UID works for both. `server` is always `freefire`.
 
 **Success 200**
 ```json
@@ -549,6 +559,8 @@ POST /api/freefire/lookup
 - `FreeFireService::lookupPlayer()`.
 - Region detection: `KH` / `SG` / `MY` / `PH` (display only, do not block).
 - Cache 5 minutes per `uid`.
+- Timeout 10s → 503 `LOOKUP_UNAVAILABLE`.
+- `FREE_FIRE_LOOKUP_DRIVER=mock` (default) returns `FFPlayer` + the last 4 digits of the UID with region `KH`, and rejects every UID that starts with `000`. It is for dev and test only. In production it is refused with 503 `LOOKUP_UNAVAILABLE`.
 
 ---
 
@@ -1141,9 +1153,11 @@ TopUpKH/
 │       ├── Logout
 │       └── List Orders (after logout)
 ├── Phase 2 - Free Fire/
+│   ├── List Packages (freefire)
 │   ├── Free Fire Lookup (success)
 │   ├── Free Fire Lookup (invalid)
-│   └── Create Order (freefire)
+│   ├── Create Order (freefire)
+│   └── Poll Order (freefire)
 ├── Phase 3 - Roblox/
 │   ├── Roblox Lookup (eligible 16+)
 │   ├── Roblox Lookup (Kids / under-16)
@@ -1170,6 +1184,7 @@ Environment variables per collection:
 - `admin_email`, `admin_password`
 - `admin_token` (auto-set from Login response)
 - `package_id`
+- `freefire_package_id` (auto-set from List Packages (freefire))
 
 ---
 
@@ -1283,7 +1298,7 @@ sequenceDiagram
 | v1.0 | Phase 1 kickoff | 1 | Initial contract: MLBB endpoints + Bakong webhook + admin |
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
-| v1.1 | Phase 2 | 2 | Add Free Fire lookup + game-aware order validation |
+| v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
 ---

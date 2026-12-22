@@ -191,6 +191,8 @@ DB::transaction(function () use ($order) {
 src/
 ├── pages/        ← route-level components
 ├── components/   ← reusable UI
+│   └── ui/       ← shadcn/ui components
+├── lib/          ← cn() for the shadcn/ui components
 ├── api/          ← axios client + endpoint functions
 ├── hooks/        ← custom hooks
 ├── utils/        ← pure helpers
@@ -209,6 +211,8 @@ src/
 - All API calls via `src/api/client.js` (single axios instance with baseURL + interceptors).
 - Loading + error states for every async call.
 - No inline styles — Tailwind classes only.
+- shadcn/ui components in `src/components/ui/` keep the file names and code style of their registry, so one file can have several components. Change their look in their variants. On the page, use `className` for layout only.
+- Import them with the alias `@/`, which stands for `src/`: `import { Button } from '@/components/ui/button';`
 
 ### Naming
 - Components: `PascalCase` (`CheckoutPage.jsx`)

@@ -43,6 +43,7 @@
 
 ## Post-MVP (Phase 4+)
 - [ ] Store the note of a manual order decision in the database (MVP: application log only)
+- [ ] Automatic reconciliation of payments, to find a QR that was paid twice
 - [ ] ABA PayWay / Visa / Mastercard
 - [ ] Multi-supplier auto failover
 - [ ] Customer accounts + wallet
