@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Exceptions\ApiException;
+use App\Http\Middleware\EnsureAdminRole;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -19,11 +21,13 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias(['role' => EnsureAdminRole::class]);
+        // Laravel would send guests to a login page, but this app only has a JSON API.
+        $middleware->redirectGuestsTo(null);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (ThrottleRequestsException $e, Request $request): ?JsonResponse {
-            if (! $request->is('api/*')) {
+            if (! $request->is('api/*', 'webhook/*')) {
                 return null;
             }
 
@@ -35,8 +39,21 @@ return Application::configure(basePath: dirname(__DIR__))
             ], 429, $e->getHeaders());
         });
 
-        $exceptions->render(function (ValidationException $e, Request $request): ?JsonResponse {
+        $exceptions->render(function (AuthenticationException $e, Request $request): ?JsonResponse {
             if (! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json([
+                'error' => [
+                    'code' => 'UNAUTHENTICATED',
+                    'message' => 'Please log in',
+                ],
+            ], 401);
+        });
+
+        $exceptions->render(function (ValidationException $e, Request $request): ?JsonResponse {
+            if (! $request->is('api/*', 'webhook/*')) {
                 return null;
             }
 

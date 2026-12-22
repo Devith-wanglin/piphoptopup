@@ -34,6 +34,9 @@ POST /webhook/bakong (same)
 - Mark PIN sold only after delivery confirmed
 - Eligible check re-validated server-side before Send
 
+## Launch Blockers
+- [ ] `public_token` required before PIN delivery. Order numbers are sequential and `GET /api/orders/{order_number}` needs no login, so anyone could guess a number and read its PIN. Add a random `public_token` per order and require it when an order is read.
+
 ## Acceptance Criteria
 - [ ] Under-16 / Kids / Select blocked before payment w/ message
 - [ ] Avatar + Display Name shown pre-checkout

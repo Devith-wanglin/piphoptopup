@@ -45,7 +45,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 2. Nginx routes API calls to Laravel (PHP-FPM).
 3. Laravel writes to MySQL, pushes jobs to Redis.
 4. Queue workers call Supplier API + Telegram Bot.
-5. Bakong webhook confirms payment → triggers fulfillment.
+5. `payments:poll-pending` asks Bakong every 10 seconds whether unpaid orders were paid → triggers fulfillment. The Bakong webhook is optional and does the same.
 
 ---
 
@@ -56,6 +56,8 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | Backend | Laravel | 11.x | Unified API + Queue + Admin |
 | Frontend | React | 18.x | SPA, Vite build |
 | Styling | Tailwind CSS | 3.x | Utility-first |
+| Routing | React Router | 7.x | Checkout and admin pages |
+| Admin auth | Laravel Sanctum | 4.x | Bearer tokens |
 | Database | MySQL | 8.0 | InnoDB, utf8mb4 |
 | Queue / Cache | Redis | 7.x | Laravel queue + cache |
 | Web Server | Nginx | 1.25+ | Reverse proxy + static |
@@ -76,8 +78,9 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | `php` | php:8.3-fpm | - | `./backend` | Laravel app |
 | `mysql` | mysql:8.0 | 3306 | `mysql_data` | Database |
 | `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
-| `node` | node:20-alpine | 5173 | `./frontend` | React dev server |
+| `node` | node:20-alpine | 5173 | `./frontend` | React dev server, forwards `/api` to `nginx` |
 | `queue` | php:8.3-fpm | - | `./backend` | `queue:work` runner |
+| `scheduler` | php:8.3-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds |
 
 **Network:** all services on one Docker bridge network `app_net`.
 **Persistent volumes:** `mysql_data`, `redis_data` (backed up in production).
@@ -90,14 +93,22 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 project/
 ├── backend/                          # Laravel application
 │   ├── app/
+│   │   ├── Console/Commands/
+│   │   │   └── PollPendingPaymentsCommand.php  # payments:poll-pending
 │   │   ├── Http/
 │   │   │   ├── Controllers/
 │   │   │   │   ├── Api/              # Public API (lookup, orders)
 │   │   │   │   └── Admin/            # Admin panel controllers
 │   │   │   ├── Middleware/
+│   │   │   │   └── EnsureAdminRole.php   # role:admin, runs after auth:sanctum
 │   │   │   └── Requests/             # Form validation
 │   │   ├── Models/                   # Eloquent models
 │   │   ├── Services/                 # Business logic
+│   │   │   ├── Admin/
+│   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
+│   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
+│   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
+│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -107,25 +118,42 @@ project/
 │   │   │   │   └── Lookup/
 │   │   │   │       └── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
 │   │   │   ├── Payment/
-│   │   │   │   ├── BakongService.php
+│   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
+│   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
+│   │   │   │   ├── BakongDriver.php         # Real gateway, stub until Bakong credentials exist
+│   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
+│   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
+│   │   │   │   ├── BakongWebhookService.php # Checks the webhook signature, then confirms the payment
+│   │   │   │   ├── PaymentAlertService.php  # Admin alerts about payments
 │   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
+│   │   │   ├── Orders/
+│   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
+│   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
+│   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
+│   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier
+│   │   │   ├── Notification/
+│   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
+│   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
+│   │   │   │   └── TelegramDriver.php       # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
-│   │   │       └── SmileOneService.php
+│   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
+│   │   │       └── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
 │   │   ├── Interfaces/               # Contracts
 │   │   │   ├── PaymentInterface.php
 │   │   │   ├── SupplierInterface.php
+│   │   │   ├── NotifierInterface.php
 │   │   │   └── GameLookupInterface.php
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
-│   │   │   ├── VerifyPaymentJob.php
+│   │   │   ├── NotifyAdminJob.php
 │   │   │   └── AssignPinJob.php      # Phase 3 only
 │   │   └── Exceptions/
 │   ├── database/
 │   │   ├── migrations/
 │   │   └── seeders/
 │   ├── routes/
-│   │   ├── api.php                   # Public API routes
-│   │   └── web.php                   # Admin + webhook routes
+│   │   ├── api.php                   # Public API and admin API routes
+│   │   └── web.php                   # Webhook route
 │   ├── config/
 │   ├── .env.example
 │   └── composer.json
@@ -133,11 +161,14 @@ project/
 ├── frontend/                         # React SPA
 │   ├── src/
 │   │   ├── pages/
-│   │   │   ├── Checkout/             # 3-step guest checkout
-│   │   │   └── Admin/                # Admin dashboard
-│   │   ├── components/
-│   │   ├── api/                      # Axios client
-│   │   ├── hooks/
+│   │   │   ├── Checkout/             # 3-step guest checkout: player, package, payment
+│   │   │   └── Admin/                # Admin panel: login, orders, packages, daily report
+│   │   ├── components/               # Reusable UI
+│   │   ├── api/                      # Axios client and one file per endpoint group
+│   │   │   └── admin/                # Same for the admin API, with the Bearer token
+│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useAdminSession
+│   │   ├── testing/                  # Test data and a fake API for the admin tests
+│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session
 │   │   └── main.jsx
 │   ├── index.html
 │   ├── vite.config.js
@@ -192,11 +223,16 @@ project/
       ▼
 [5] User scans KHQR & pays via any Bakong member bank
       ▼
-[6] Bakong → POST /webhook/bakong  (with md5 hash)
+[6a] PRIMARY: scheduler runs payments:poll-pending every 10 seconds
+      │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
+      │  continues for 15 minutes after expires_at; a payment found then → manual_review
       │
+[6b] OPTIONAL: Bakong → POST /webhook/bakong
+      │  Laravel verifies the md5 signature
       ▼
-[7] Laravel verifies md5 signature
-      │  idempotency check: external_ref already processed?
+[7] PaymentConfirmationService (same code for 6a and 6b)
+      │  locks the order row
+      │  idempotency check: payment already stored?
       │  if new → update order status = paid
       │  dispatch FulfillOrderJob to Redis queue
       ▼
@@ -234,6 +270,9 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
+- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `personal_access_tokens` belongs to Laravel Sanctum. It holds the admin tokens as SHA-256 hashes, with their expiry time.
+- `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 
 **Indexes:**
 - `orders.order_number` (unique)
@@ -249,16 +288,44 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
-| `VerifyPaymentJob` | high | 30s | 3 | Confirm Bakong webhook |
-| `FulfillOrderJob` | high | 60s | 3 | Call supplier API |
+| `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
 | `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
-| `NotifyAdminJob` | default | 10s | 2 | Telegram alert |
+| `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary |
+
+**Scheduled command:**
+
+| Command | Schedule | Runs in | Purpose |
+|---|---|---|---|
+| `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of unpaid orders |
+
+**`payments:poll-pending` steps:**
+1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. `GET /api/orders/{order_number}` does this too, but nobody calls it after the customer has closed the page.
+2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose `expires_at` is less than 15 minutes ago. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
+3. Ask the gateway about each order with `md5(qr_string)`.
+4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
+
+- **A scheduler process is required.** The `scheduler` container runs `php artisan schedule:work`. Without it, no payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is missed.
+- **Slow on Windows bind mounts:** when the project folder is on a Windows drive, starting PHP took about 34 seconds in our test, so polls run far less often than every 10 seconds. On the container's own disk, a poll took under 1 second.
+- The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
+- **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
+- **Known limitation, launch blocker:** polling cannot detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+
+**`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
 **Worker command:**
 ```bash
 php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 ```
+
+**`FulfillOrderJob` steps:**
+1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
+2. Call `SmileOneService::fulfill()` outside the transaction.
+3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`.
+4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, or a driver that does not exist) skips the remaining tries.
+5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed`, and `NotifyAdminJob` is queued.
+
+`PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
 **Failure handling:**
 - After 3 failed attempts → order moves to `manual_review`.
@@ -274,7 +341,8 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | Duplicate fulfillment | Idempotency check on `transactions.external_ref` + `DB::transaction()` + `lockForUpdate()` |
 | Race condition on PIN | Phase 3: `lockForUpdate()` inside transaction; status `available → reserved → sold` |
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
-| API abuse | `throttle:60,1` middleware on all public routes |
+| API abuse | `throttle:60,1` middleware on all public routes, `throttle:120,1` per admin on admin routes |
+| Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
 | HTTPS downgrade | Nginx redirects 80 → 443; HSTS enabled |
@@ -283,7 +351,9 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 
 **Additional rules:**
 - No customer accounts in MVP → no password storage risk.
-- Admin panel behind Laravel auth + `role=admin` middleware.
+- **Admin auth:** every admin API route except the login uses `auth:sanctum` + `role:admin` (`EnsureAdminRole`). The role is checked on every request.
+- The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
+- The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
 - Roblox eligibility (Phase 3) re-checked server-side before every Send, not trusted from client.
 
@@ -294,11 +364,11 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 ```php
 // app/Interfaces/PaymentInterface.php
 interface PaymentInterface {
-    public function generateQr(Order $order): array;      // returns { qr_string, reference }
-    public function verifyWebhook(array $payload): bool;
-    public function getStatus(string $reference): string;
+    public function generateQr(Order $order): array;      // returns { qr_string, qr_image_url, reference, expires_at }
+    public function checkTransactionByMd5(string $md5Hash): array; // returns { found, external_ref, amount, currency, transaction_hash, raw }
 }
 ```
+`BakongService::verifyWebhook()` checks the webhook signature. It is not part of the interface, because the formula is the same for every driver (see `API-CONTRACT.md` Section 4.1).
 
 **Implementations:**
 ```
@@ -308,16 +378,26 @@ PaymentInterface
   └── CardGatewayService  (Phase 2+ — Visa/Mastercard)
 ```
 
+**Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `BakongDriver` is a stub: creating an order returns 503 `PAYMENT_UNAVAILABLE`, and every payment check fails with an error.
+
+**Mock payment check:** `MockBakongDriver::checkTransactionByMd5()` reports every pending or failed mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
+
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
 **Same pattern for suppliers:**
 ```php
 // app/Interfaces/SupplierInterface.php
 interface SupplierInterface {
-    public function lookupPlayer(string $gameSlug, array $input): array;
     public function fulfill(Order $order): array;        // returns { success, supplier_ref }
 }
 ```
+- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock` or `smileone`, default `mock`). The real `smileone` driver is not implemented yet.
+- `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
+- A real driver must send `order_number` as its idempotency key. `FulfillOrderJob` retries after a timeout, and the first call may already have been delivered.
+- Player lookup is separate: see `GameLookupInterface`.
+
+**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `telegram`). The default is `telegram` in production and `log` elsewhere. An empty token only logs a warning.
+
 ```
 SupplierInterface
   ├── SmileOneService     (Phase 1 — primary)
@@ -351,25 +431,29 @@ REDIS_PORT=6379
 QUEUE_CONNECTION=redis
 
 # Bakong Payment
+BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
+BAKONG_MOCK_PAID=true            # mock only: true = polling reports every unpaid order as paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
-BAKONG_WEBHOOK_SECRET=
+BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is rejected
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
+SUPPLIER_DRIVER=mock             # mock | smileone; mock delivers nothing
 SUPPLIER_PRIMARY=smileone
 SMILEONE_API_URL=
 SMILEONE_API_KEY=
 SUPPLIER_MARKUP_PERCENT=10
 
 # Telegram
+TG_DRIVER=log                    # log | telegram; use telegram in production
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
 
-# Frontend
-VITE_API_BASE_URL=https://topupkh.example.com/api
-VITE_APP_NAME=TopUpKH
+# Frontend (frontend/.env, read when Vite starts or builds)
+VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development
+VITE_SUPPORT_URL=                # link to customer support, for example https://t.me/your_support
 ```
 
 **Rules:**
@@ -383,7 +467,7 @@ VITE_APP_NAME=TopUpKH
 
 ### Local development
 ```bash
-# Start all containers
+# Start all 7 containers, including the queue worker and the scheduler
 docker compose up -d
 
 # Install dependencies
@@ -394,11 +478,26 @@ docker compose exec node npm install
 docker compose exec php php artisan migrate
 docker compose exec php php artisan db:seed
 
-# Start queue worker
-docker compose exec php php artisan queue:work --queue=high,default,low
+# Queue worker and scheduler already run in their own containers. After a code or .env change:
+docker compose restart queue scheduler
+
+# See the payment polling
+docker compose logs -f scheduler
 
 # Frontend dev server (already running via node container on :5173)
 # Access: http://localhost:5173
+
+# Admin panel (same dev server)
+# Access: http://localhost:5173/admin
+# Login after db:seed: admin@topupkh.com / password (development only)
+
+# Frontend checks
+docker compose exec node npm run lint
+docker compose exec node npm test
+docker compose exec node npm run build
+
+# Pay all open test orders once (mock driver, when BAKONG_MOCK_PAID=false)
+docker compose exec -e BAKONG_MOCK_PAID=true php php artisan payments:poll-pending
 ```
 
 ### Production deploy
@@ -420,10 +519,23 @@ docker compose exec php php artisan route:cache
 php artisan queue:restart             # reload workers after deploy
 php artisan queue:failed              # list failed jobs
 php artisan queue:retry all           # retry failed jobs
-php artisan schedule:work             # daily report scheduler
+php artisan schedule:work             # payment polling every 10 seconds, daily report
+php artisan payments:poll-pending     # check pending payments once
 ```
 
 **Production notes:**
+- **Launch blocker:** Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. `MlbbService` logs a critical error and returns 503 when production uses the mock.
+- **Launch blocker:** Production requires `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. `POST /api/orders` returns 503 `PAYMENT_UNAVAILABLE` when production uses the mock.
+- **Launch blocker:** Production requires `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. Paid orders go to `manual_review` when production uses the mock.
+- **Launch blocker:** The hash for `check_transaction_by_md5` is unconfirmed. We send the MD5 of the full QR string. If NBC expects another value, every paid order looks unpaid. Confirm it with real credentials and the official document (see `API-CONTRACT.md` Section 4.2).
+- **Launch blocker:** Double payments of the same QR are not detected by polling (see Section 7).
+- **Launch blocker:** Production requires a running `scheduler` container and the `pcntl` extension (see Section 7).
+- **Launch blocker:** `AdminUserSeeder` creates `admin@topupkh.com` with the password `password`, and every `db:seed` sets that password again. Change the password before launch, and do not run `AdminUserSeeder` in production after that.
+- **Launch blocker:** The daily report and the order filter use UTC days, not Cambodian days (see `API-CONTRACT.md` Section 5.7). Decide whether the business needs Cambodian days.
+- **Launch blocker:** The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`). Production needs `LOG_LEVEL=info` or `debug`, and the log files must be kept. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.
+- The web server must send the `index.html` of the frontend for page addresses like `/admin/orders/5`. Only `/api/*` and `/webhook/*` go to Laravel.
+- Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
+- The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
 - HTTPS via Let's Encrypt (certbot) or Cloudflare.
 - Daily MySQL backup → `mysqldump` to S3.
 - Queue workers run as supervisor-managed processes.
@@ -448,6 +560,7 @@ php artisan schedule:work             # daily report scheduler
 | Delivery time | 1–5s | 1–5s | 1–5s or instant PIN |
 
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
+**Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
 **Phase 3 addition:** `pin_stocks` only
 
 ---
@@ -472,11 +585,30 @@ php artisan schedule:work             # daily report scheduler
 ### Admin (auth required)
 | Method | Endpoint | Purpose |
 |---|---|---|
-| `GET` | `/admin/orders` | List + filter orders |
-| `PATCH` | `/admin/orders/{id}/status` | Change order status |
-| `GET` | `/admin/reports/daily` | Daily profit report |
-| `POST` | `/admin/packages/{id}` | Edit package pricing |
-| `POST` | `/admin/pin-stocks/upload` | Upload Roblox PINs (Phase 3) |
+| `POST` | `/api/admin/login` | Get a Bearer token (no auth) |
+| `POST` | `/api/admin/logout` | Revoke the token |
+| `GET` | `/api/admin/orders` | List + filter orders, with cost and profit |
+| `GET` | `/api/admin/orders/{id}` | One order with its payments |
+| `PATCH` | `/api/admin/orders/{id}/status` | Settle an order in manual review as completed or failed |
+| `GET` | `/api/admin/packages?game={slug}` | List all packages with cost price, inactive included |
+| `POST` | `/api/admin/packages` | Create a package |
+| `PATCH` | `/api/admin/packages/{id}` | Edit a package |
+| `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
+| `POST` | `/api/admin/pin-stocks/upload` | Upload Roblox PINs (Phase 3) |
+
+### Admin pages (React)
+| Page | Purpose |
+|---|---|
+| `/admin/login` | Log in |
+| `/admin` | Goes to `/admin/orders` |
+| `/admin/orders` | List and filter orders |
+| `/admin/orders/:id` | One order with its payments, and the two buttons for an order in manual review |
+| `/admin/packages` | List, create and edit packages |
+| `/admin/reports` | Daily profit report |
+
+- Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
+- When the API answers 401, the frontend deletes the token and shows the login page.
+- The admin pages are a separate JavaScript file, so customers never download them.
 
 ---
 
@@ -490,7 +622,7 @@ php artisan schedule:work             # daily report scheduler
 - Webhook signature verification failure (potential attack)
 
 **Logs:**
-- Application: `storage/logs/laravel.log`
+- Application: `storage/logs/laravel.log`, also has every order that an admin settled by hand (`admin.order.status_changed`)
 - Queue: `storage/logs/queue.log`
 - Nginx: `/var/log/nginx/`
 - All external API calls logged with request ID for debugging

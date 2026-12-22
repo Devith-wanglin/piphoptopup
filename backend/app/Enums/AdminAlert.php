@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Enums;
+
+enum AdminAlert: string
+{
+    case ManualReview = 'manual_review';
+    case LatePayment = 'late_payment';
+    case DuplicatePayment = 'duplicate_payment';
+    case AmountMismatch = 'amount_mismatch';
+    case InvalidSignature = 'invalid_signature';
+    case UnknownOrder = 'unknown_order';
+
+    public function title(): string
+    {
+        return match ($this) {
+            self::ManualReview => 'Order needs manual review',
+            self::LatePayment => 'Late payment received, order needs manual review',
+            self::DuplicatePayment => 'Possible duplicate payment',
+            self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',
+            self::InvalidSignature => 'Payment webhook with an invalid signature',
+            self::UnknownOrder => 'Payment received for an unknown order',
+        };
+    }
+}

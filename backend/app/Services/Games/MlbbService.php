@@ -39,6 +39,13 @@ class MlbbService
     {
         $driver = (string) config('services.mlbb.lookup_driver');
 
+        // The mock accepts almost any ID, so in production customers could pay for a player that does not exist.
+        if ($driver === 'mock' && app()->environment('production')) {
+            Log::critical('mlbb.lookup.mock_driver_in_production');
+
+            throw new LookupUnavailableException;
+        }
+
         try {
             // The driver name is part of the key so that mock results are never served after switching drivers.
             $result = Cache::remember(

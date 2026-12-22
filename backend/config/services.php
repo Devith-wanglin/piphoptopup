@@ -39,7 +39,20 @@ return [
         'lookup_driver' => env('MLBB_LOOKUP_DRIVER', 'mock'),
     ],
 
+    'supplier' => [
+        'driver' => env('SUPPLIER_DRIVER', 'mock'),
+    ],
+
+    'telegram' => [
+        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'telegram' : 'log'),
+        'bot_token' => env('TELEGRAM_BOT_TOKEN'),
+        'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
+    ],
+
     'bakong' => [
+        'driver' => env('BAKONG_DRIVER', 'mock'),
+        'mock_paid' => env('BAKONG_MOCK_PAID', true),
+        'webhook_secret' => env('BAKONG_WEBHOOK_SECRET'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
 

@@ -1,0 +1,100 @@
+import { useState } from 'react';
+import { createPackage, updatePackage } from '../../api/admin/packages';
+import Alert from '../../components/Alert';
+import Button from '../../components/Button';
+import Field from '../../components/Field';
+import Modal from '../../components/Modal';
+import { getErrorMessage } from '../../utils/errorMessages';
+import ProfitText from './ProfitText';
+
+const toFormValues = (pkg) => ({
+  name: pkg.name ?? '',
+  primary_sku: pkg.primary_sku ?? '',
+  backup_sku: pkg.backup_sku ?? '',
+  cost_price: pkg.cost_price ?? '',
+  sell_price_usd: pkg.sell_price_usd ?? '',
+  badge_note: pkg.badge_note ?? '',
+  is_active: pkg.is_active ?? true,
+});
+
+/**
+ * Creates a package, or edits `pkg` when it has an ID.
+ */
+export default function PackageFormModal({ pkg, gameId, onSaved, onClose }) {
+  const [values, setValues] = useState(() => toFormValues(pkg));
+  const [error, setError] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const setValue = (name) => (value) => setValues((previous) => ({ ...previous, [name]: value }));
+
+  const save = () => {
+    if (!pkg.id) {
+      return createPackage({ game_id: gameId, ...values });
+    }
+
+    // Only the changes are sent, so that an old page cannot undo what someone else has changed since.
+    const before = toFormValues(pkg);
+
+    return updatePackage(pkg.id, Object.fromEntries(Object.entries(values).filter(([name, value]) => value !== before[name])));
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setIsSaving(true);
+    setError(null);
+    try {
+      onSaved(await save());
+    } catch (saveError) {
+      setError(saveError);
+      setIsSaving(false);
+    }
+  };
+
+  const fieldProps = (name) => ({
+    id: name,
+    value: values[name],
+    error: error?.details[name]?.[0],
+    disabled: isSaving,
+    autoComplete: 'off',
+    onChange: setValue(name),
+  });
+
+  return (
+    <Modal title={pkg.id ? `Edit ${pkg.name}` : 'New package'} isLocked={isSaving} onClose={onClose}>
+      <form noValidate onSubmit={handleSubmit} className="space-y-4">
+        <Field label="Name" {...fieldProps('name')} />
+        <div className="grid grid-cols-2 items-start gap-3">
+          <Field label="Cost (USD)" inputMode="decimal" placeholder="0.80" {...fieldProps('cost_price')} />
+          <Field label="Price (USD)" inputMode="decimal" placeholder="0.99" {...fieldProps('sell_price_usd')} />
+        </div>
+        <p className="text-sm text-slate-600">
+          Profit per sale: <ProfitText price={values.sell_price_usd} cost={values.cost_price} />
+        </p>
+        <div className="grid grid-cols-2 items-start gap-3">
+          <Field label="Primary SKU" {...fieldProps('primary_sku')} />
+          <Field label="Backup SKU (optional)" {...fieldProps('backup_sku')} />
+        </div>
+        <Field label="Badge note (optional)" placeholder="1x per account" {...fieldProps('badge_note')} />
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input
+            type="checkbox"
+            checked={values.is_active}
+            disabled={isSaving}
+            onChange={(event) => setValue('is_active')(event.target.checked)}
+            className="h-5 w-5 accent-indigo-600"
+          />
+          Active: customers can buy this package
+        </label>
+        {error && <Alert>{getErrorMessage(error)}</Alert>}
+        <div className="flex justify-end gap-3">
+          <Button size="small" variant="secondary" disabled={isSaving} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" size="small" isLoading={isSaving}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\TransactionStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -30,6 +31,7 @@ class Transaction extends Model
     {
         return [
             'amount' => 'decimal:2',
+            'status' => TransactionStatus::class,
             'raw_payload' => 'array',
         ];
     }

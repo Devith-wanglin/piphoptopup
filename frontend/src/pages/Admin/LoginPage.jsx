@@ -1,0 +1,68 @@
+import { useState } from 'react';
+import { Navigate, useLocation } from 'react-router-dom';
+import { login } from '../../api/admin/auth';
+import Alert from '../../components/Alert';
+import Button from '../../components/Button';
+import Card from '../../components/Card';
+import Field from '../../components/Field';
+import useAdminSession from '../../hooks/useAdminSession';
+import { saveAdminSession } from '../../utils/adminSession';
+import { getErrorMessage } from '../../utils/errorMessages';
+
+export default function LoginPage() {
+  const session = useAdminSession();
+  const { state } = useLocation();
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Also runs after a successful login, because saving the session renders this page again.
+  if (session) {
+    return <Navigate to={state?.from ?? '/admin/orders'} replace />;
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setIsLoggingIn(true);
+    setError(null);
+    try {
+      saveAdminSession(await login({ email, password }));
+    } catch (loginError) {
+      setError(loginError);
+      setIsLoggingIn(false);
+    }
+  };
+
+  return (
+    <main className="mx-auto max-w-sm px-4 py-12">
+      <Card>
+        <h1 className="text-xl font-bold">TopUpKH Admin</h1>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Field
+            id="email"
+            label="Email"
+            type="email"
+            autoComplete="username"
+            required
+            value={email}
+            onChange={setEmail}
+          />
+          <Field
+            id="password"
+            label="Password"
+            type="password"
+            autoComplete="current-password"
+            required
+            value={password}
+            onChange={setPassword}
+          />
+          {error && <Alert>{getErrorMessage(error)}</Alert>}
+          <Button type="submit" isLoading={isLoggingIn}>
+            {isLoggingIn ? 'Logging in...' : 'Log in'}
+          </Button>
+        </form>
+      </Card>
+    </main>
+  );
+}
