@@ -16,7 +16,7 @@
 **Content-Type:** `application/json`
 **Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** 2026-12-22, Phase 1 admin API
+**Last updated:** 2026-12-22, Phase 1 release candidate
 
 ---
 
@@ -57,15 +57,17 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
 | `ORDER_NOT_FOUND` | 404 | order_number not found, or order `id` not found in the admin API |
-| `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt |
-| `ORDER_EXPIRED` | 410 | KHQR expired, need new order |
+| `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
+| `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
 | `PIN_OUT_OF_STOCK` | 422 | Phase 3: no PIN available |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Phase 3: Roblox <16 / Kids / Select |
 | `RATE_LIMITED` | 429 | too many requests |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
-| `SERVER_ERROR` | 500 | unexpected error |
+| `SERVER_ERROR` | 500 | unexpected error (set by the frontend, see below) |
+
+**Exception to the error shape:** an unexpected error (500), an unknown address (404) and a wrong method (405) return Laravel's own JSON, `{ "message": "..." }`, without `error`. The frontend gives every answer without `error.code` the code `SERVER_ERROR`.
 
 ### Rate limiting
 - All `/api/*` public endpoints: `60 requests / minute / IP`. The endpoints share one counter, and so do all customers behind one IP address, for example on the same Wi-Fi.
@@ -717,11 +719,8 @@ POST {BAKONG_API_URL}/v1/check_transaction_by_md5
 - The hash is `md5(orders.qr_string)`. It is **not** the webhook signature from Section 4.1: that one contains our secret, which Bakong does not know.
 - `transactions.md5_hash` holds the QR hash for polled payments and the signature for webhook payments. `raw_payload.source` is `polling` for polled payments.
 
-**Launch blockers**
-- [ ] Confirm the `check_transaction_by_md5` request with NBC. The official document could not be read, and third-party packages only suggest that the hash is made from the QR string. Confirm the hash, the response fields, the limits and the token lifetime.
-- [ ] Implement `BakongDriver` with real credentials.
-- [ ] Implement the real Smile.one driver. It must send `order_number` as its idempotency key.
-- [ ] Double payments of the same QR are not detected by polling. Confirm with NBC whether they are possible, and reconcile by hand until Phase 2 if they are.
+- **Unconfirmed:** the official NBC document could not be read, and third-party packages only suggest that the hash is made from the QR string.
+- This and all other launch blockers are in `PRD-Phase1-MLBB.md`.
 
 **Driver result** (`PaymentInterface::checkTransactionByMd5`)
 ```json
@@ -793,6 +792,7 @@ POST /admin/login
 { "error": { "code": "UNAUTHENTICATED", "message": "Invalid credentials" } }
 ```
 A wrong password, an unknown email and a user who is not an admin all get this same answer.
+The first admin comes from `AdminUserSeeder` (see `ARCHITECTURE.md` Section 11). No endpoint creates admins or changes a password.
 **Other errors:** 400 `VALIDATION_FAILED`, 429 `RATE_LIMITED`.
 
 ```
@@ -1282,6 +1282,7 @@ sequenceDiagram
 |---|---|---|---|
 | v1.0 | Phase 1 kickoff | 1 | Initial contract: MLBB endpoints + Bakong webhook + admin |
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
+| v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | Phase 2 | 2 | Add Free Fire lookup + game-aware order validation |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
