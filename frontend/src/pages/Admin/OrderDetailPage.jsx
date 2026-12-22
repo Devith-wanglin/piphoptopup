@@ -1,0 +1,90 @@
+import { useCallback, useState } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { getOrder } from '../../api/admin/orders';
+import Alert from '../../components/Alert';
+import Button from '../../components/Button';
+import Card from '../../components/Card';
+import DetailList from '../../components/DetailList';
+import FetchStatus from '../../components/FetchStatus';
+import useFetch from '../../hooks/useFetch';
+import { formatPrice, formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import ReviewActions from './ReviewActions';
+import StatusBadge from './StatusBadge';
+import TransactionTable from './TransactionTable';
+
+export default function OrderDetailPage() {
+  const { id } = useParams();
+  const { state } = useLocation();
+  const load = useCallback(() => getOrder(id), [id]);
+  const { data: order, error, isLoading, reload } = useFetch(load);
+  const [message, setMessage] = useState(null);
+
+  const handleSettled = (status) => {
+    setMessage(`The order is now ${status}.`);
+    reload();
+  };
+
+  return (
+    <>
+      <Link
+        to={`/admin/orders${state?.query ? `?${state.query}` : ''}`}
+        className="inline-block text-sm font-semibold text-indigo-700 hover:underline"
+      >
+        Back to orders
+      </Link>
+      {message && <Alert tone="success">{message}</Alert>}
+      {order ? (
+        <>
+          <div className="flex flex-wrap items-center gap-3">
+            <h1 className="text-2xl font-bold">{order.order_number}</h1>
+            <StatusBadge status={order.status} />
+            <div className="ml-auto">
+              <Button size="small" variant="secondary" onClick={reload}>
+                Refresh
+              </Button>
+            </div>
+          </div>
+          {order.status === 'manual_review' && <ReviewActions order={order} onSettled={handleSettled} />}
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <Card>
+              <h2 className="font-bold">Order</h2>
+              <DetailList
+                rows={[
+                  ['Game', order.game],
+                  ['Package', order.package_name],
+                  ['Player name', order.player_name],
+                  ['User ID', order.player_id],
+                  ['Zone ID', order.zone_id],
+                  ['Supplier reference', order.supplier_ref],
+                  ['Reason', order.failure_reason && formatStatus(order.failure_reason)],
+                ]}
+              />
+            </Card>
+            <Card>
+              <h2 className="font-bold">Money and time</h2>
+              <DetailList
+                rows={[
+                  ['Amount', formatPrice(order.amount_usd, order.amount_khr)],
+                  ['Cost', formatUsd(order.cost_usd)],
+                  [order.status === 'completed' ? 'Profit' : 'Profit if completed', formatUsd(order.profit_usd)],
+                  ['Created (UTC)', formatUtc(order.created_at)],
+                  ['Expires (UTC)', formatUtc(order.expires_at)],
+                  ['Paid (UTC)', formatUtc(order.paid_at)],
+                  ['Completed (UTC)', formatUtc(order.completed_at)],
+                ]}
+              />
+            </Card>
+          </div>
+          <h2 className="font-bold">Payments</h2>
+          {order.transactions.length === 0 ? (
+            <p className="text-slate-600">No payment was received for this order.</p>
+          ) : (
+            <TransactionTable transactions={order.transactions} />
+          )}
+        </>
+      ) : (
+        <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />
+      )}
+    </>
+  );
+}

@@ -1,0 +1,115 @@
+import { screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { ORDER } from '../../testing/adminData';
+import { fail, ok } from '../../testing/fakeApi';
+import { openAdmin } from '../../testing/openAdmin';
+
+const PAYMENT = {
+  id: 3,
+  gateway: 'bakong',
+  external_ref: 'TKH-20250101-0007',
+  md5_hash: 'd41d8cd98f00b204e9800998ecf8427e',
+  amount: '4000.00',
+  currency: 'KHR',
+  status: 'late_payment',
+  raw_payload: { transaction_hash: 'abc123' },
+  created_at: '2025-01-01T12:40:00Z',
+};
+const REVIEW = ok({ data: { ...ORDER, failure_reason: 'late_payment', transactions: [PAYMENT] } });
+const COMPLETED = ok({
+  data: { ...ORDER, status: 'completed', completed_at: '2025-01-01T13:00:00Z', transactions: [PAYMENT] },
+});
+const CHANGED = ok({ data: { order_number: ORDER.order_number, status: 'completed', updated_at: '2025-01-01T13:00:00Z' } });
+
+const openOrder = async (answers) => {
+  const page = openAdmin('/admin/orders/7', answers);
+  await screen.findByRole('heading', { name: 'TKH-20250101-0007' });
+
+  return page;
+};
+
+describe('order', () => {
+  it('shows the order, its profit and its payments', async () => {
+    await openOrder({ 'GET /orders/7': [COMPLETED] });
+
+    expect(screen.getByText('Profit').nextSibling.textContent).toBe('$0.19');
+    expect(screen.getByText('Cost').nextSibling.textContent).toBe('$0.80');
+    expect(screen.getByText('User ID').nextSibling.textContent).toBe('123456789');
+    const [, payment] = within(screen.getByRole('table', { name: 'Payments' })).getAllByRole('row');
+    within(payment).getByText('Late payment');
+    within(payment).getByText('4000.00 KHR');
+    within(payment).getByText(/"transaction_hash": "abc123"/);
+    expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+  });
+
+  it('completes an order in manual review', async () => {
+    const { user, requestsTo } = await openOrder({
+      'GET /orders/7': [REVIEW, COMPLETED],
+      'PATCH /orders/7/status': [CHANGED],
+    });
+    screen.getByText('The customer paid after the QR had expired.');
+    screen.getByText('Profit if completed');
+
+    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
+    const dialog = screen.getByRole('dialog', { name: 'Mark this order as completed?' });
+    within(dialog).getByText('You cannot undo this.');
+    expect(requestsTo('PATCH /orders/7/status')).toHaveLength(0);
+
+    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Sent through the portal ');
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, mark completed' }));
+
+    await screen.findByText('The order is now completed.');
+    await screen.findByText('Profit');
+    expect(requestsTo('PATCH /orders/7/status').map(({ body }) => body)).toEqual([
+      { status: 'completed', note: 'Sent through the portal' },
+    ]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+  });
+
+  it('fails an order without a note, but not when the admin cancels', async () => {
+    const { user, requestsTo } = await openOrder({
+      'GET /orders/7': [REVIEW],
+      'PATCH /orders/7/status': [CHANGED],
+    });
+    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(requestsTo('PATCH /orders/7/status')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, mark failed' }));
+    await screen.findByText('The order is now failed.');
+    expect(requestsTo('PATCH /orders/7/status')[0].body).toEqual({ status: 'failed', note: null });
+  });
+
+  it('sends one change for a double click', async () => {
+    const { user, requestsTo } = await openOrder({
+      'GET /orders/7': [REVIEW, COMPLETED],
+      'PATCH /orders/7/status': [CHANGED],
+    });
+    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
+    await user.dblClick(screen.getByRole('button', { name: 'Yes, mark completed' }));
+
+    await screen.findByText('The order is now completed.');
+    expect(requestsTo('PATCH /orders/7/status')).toHaveLength(1);
+  });
+
+  it('says so when someone else has settled the order', async () => {
+    const { user } = await openOrder({
+      'GET /orders/7': [REVIEW],
+      'PATCH /orders/7/status': [fail(422, 'VALIDATION_FAILED')],
+    });
+    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, mark failed' }));
+
+    await within(screen.getByRole('dialog')).findByText(/no longer in manual review/);
+    expect(screen.queryByText('The order is now failed.')).toBeNull();
+  });
+
+  it('reports an unknown order', async () => {
+    openAdmin('/admin/orders/999', { 'GET /orders/999': [fail(404, 'ORDER_NOT_FOUND')] });
+
+    await screen.findByText('We could not find this order.');
+  });
+});

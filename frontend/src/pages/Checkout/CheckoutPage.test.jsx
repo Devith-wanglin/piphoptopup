@@ -1,8 +1,8 @@
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { AxiosError } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../api/client';
+import { createFakeApi, fail, OFFLINE, ok } from '../../testing/fakeApi';
 import CheckoutPage from './CheckoutPage';
 
 const ORDER_NUMBER = 'TKH-20250101-0001';
@@ -30,17 +30,12 @@ const ORDER = {
   created_at: '2025-01-01T12:00:00Z',
 };
 
-const ok = (data, status = 200) => ({ status, data, headers: {} });
-const fail = (status, code, headers = {}) => ({ status, data: { error: { code, message: code } }, headers });
-const OFFLINE = null;
-
 const PENDING = ok({ data: ORDER });
 const PAID = ok({ data: { ...ORDER, status: 'paid', payment: undefined } });
 const COMPLETED = ok({ data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1' } });
 const MANUAL_REVIEW = ok({ data: { order_number: ORDER_NUMBER, status: 'manual_review' } });
 const EXPIRED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'payment_expired' } });
 
-/** Answers per request. Each request takes the next answer, and the last answer repeats. */
 let answers;
 let requests;
 let user;
@@ -80,7 +75,6 @@ beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   localStorage.clear();
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-  requests = [];
   answers = {
     'GET /games': [ok(GAMES)],
     'POST /mlbb/lookup': [ok(PLAYER)],
@@ -88,21 +82,7 @@ beforeEach(() => {
     'POST /orders': [ok(ORDER, 201)],
     [ORDER_URL]: [PENDING],
   };
-  client.defaults.adapter = async (config) => {
-    const url = `${config.method.toUpperCase()} ${config.url}`;
-    const queue = answers[url];
-    const answer = queue.length > 1 ? queue.shift() : queue[0];
-
-    requests.push({ url, params: config.params, body: config.data && JSON.parse(config.data) });
-    if (answer === OFFLINE) {
-      throw new AxiosError('Network Error', 'ERR_NETWORK', config);
-    }
-    if (answer.status >= 400) {
-      throw new AxiosError('Request failed', 'ERR_BAD_REQUEST', config, null, { ...answer, config });
-    }
-
-    return { ...answer, config };
-  };
+  ({ adapter: client.defaults.adapter, requests } = createFakeApi(answers));
 });
 
 afterEach(() => {
@@ -319,7 +299,7 @@ describe('payment', () => {
   });
 
   it('waits as long as the server asks when there are too many requests', async () => {
-    answers[ORDER_URL] = [fail(429, 'RATE_LIMITED', { 'retry-after': '20' }), PENDING];
+    answers[ORDER_URL] = [fail(429, 'RATE_LIMITED', { headers: { 'retry-after': '20' } }), PENDING];
     await openSavedOrder();
     await wait(19);
     expect(requestsTo(ORDER_URL)).toHaveLength(1);

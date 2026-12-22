@@ -1,0 +1,36 @@
+import Button from '../../components/Button';
+import Table from '../../components/Table';
+import { formatPrice, formatUsd } from '../../utils/format';
+import ProfitText from './ProfitText';
+
+const COLUMNS = ['Package', 'SKU', 'Cost', 'Price', 'Profit', 'State', 'Action'];
+
+export default function PackageTable({ packages, onEdit }) {
+  return (
+    <Table label="Packages" columns={COLUMNS}>
+      {packages.map((pkg) => (
+        <tr key={pkg.id} className={pkg.is_active ? '' : 'bg-slate-50 text-slate-600'}>
+          <td className="px-4 py-3">
+            <span className="block font-semibold">{pkg.name}</span>
+            {pkg.badge_note && <span className="text-slate-600">{pkg.badge_note}</span>}
+          </td>
+          <td className="px-4 py-3">
+            <span className="block whitespace-nowrap">{pkg.primary_sku}</span>
+            {pkg.backup_sku && <span className="whitespace-nowrap text-slate-600">Backup: {pkg.backup_sku}</span>}
+          </td>
+          <td className="px-4 py-3">{formatUsd(pkg.cost_price)}</td>
+          <td className="whitespace-nowrap px-4 py-3">{formatPrice(pkg.sell_price_usd, pkg.sell_price_khr)}</td>
+          <td className="whitespace-nowrap px-4 py-3">
+            <ProfitText price={pkg.sell_price_usd} cost={pkg.cost_price} />
+          </td>
+          <td className="px-4 py-3">{pkg.is_active ? 'Active' : 'Inactive'}</td>
+          <td className="px-4 py-3">
+            <Button size="small" variant="secondary" onClick={() => onEdit(pkg)}>
+              Edit <span className="sr-only">{pkg.name}</span>
+            </Button>
+          </td>
+        </tr>
+      ))}
+    </Table>
+  );
+}

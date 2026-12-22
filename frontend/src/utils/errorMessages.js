@@ -6,6 +6,8 @@ const MESSAGES = {
   PACKAGE_NOT_FOUND: 'This package is no longer available. Please choose another one.',
   PAYMENT_UNAVAILABLE: 'Payment is not available right now. Nothing was charged. Please try again in a few minutes.',
   ORDER_NOT_FOUND: 'We could not find this order.',
+  UNAUTHENTICATED: 'Wrong email or password.',
+  FORBIDDEN: 'This account has no access to the admin panel.',
   RATE_LIMITED: 'Too many requests. Please wait a minute and try again.',
   NETWORK_ERROR: 'We cannot reach the server. Please check your internet connection.',
   SERVER_ERROR: 'Something went wrong on our side. Please try again.',
