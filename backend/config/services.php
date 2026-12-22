@@ -35,4 +35,8 @@ return [
         ],
     ],
 
+    'bakong' => [
+        'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
+    ],
+
 ];
