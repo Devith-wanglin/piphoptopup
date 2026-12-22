@@ -30,6 +30,13 @@ class BakongService implements PaymentInterface
     {
         $driver = (string) config('services.bakong.driver');
 
+        // A mock QR cannot be paid, so in production customers would be stuck at checkout.
+        if ($driver === 'mock' && app()->environment('production')) {
+            Log::critical('bakong.generate_qr.mock_driver_in_production');
+
+            throw new PaymentUnavailableException;
+        }
+
         try {
             $class = self::DRIVERS[$driver]
                 ?? throw new RuntimeException("Bakong driver [{$driver}] is not implemented.");

@@ -7,9 +7,11 @@ namespace Tests\Feature\Api;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Games\MlbbService;
 use App\Services\Payment\MockBakongDriver;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
@@ -178,6 +180,29 @@ class CreateOrderTest extends TestCase
             ->assertStatus(503)
             ->assertJsonPath('error.code', 'LOOKUP_UNAVAILABLE');
 
+        $this->assertDatabaseCount('orders', 0);
+    }
+
+    public function test_it_returns_503_without_saving_when_production_uses_the_mock_bakong(): void
+    {
+        $this->mock(MlbbService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('lookupPlayer')->once()->andReturn([
+                'valid' => true,
+                'ign' => 'Player6789',
+                'user_id' => '123456789',
+                'zone_id' => '1234',
+                'region' => 'KH',
+            ]);
+        });
+        $payload = $this->payload();
+        $this->app->detectEnvironment(fn (): string => 'production');
+        Log::spy();
+
+        $this->post('/api/orders', $payload)
+            ->assertStatus(503)
+            ->assertJsonPath('error.code', 'PAYMENT_UNAVAILABLE');
+
+        Log::shouldHaveReceived('critical')->once();
         $this->assertDatabaseCount('orders', 0);
     }
 
