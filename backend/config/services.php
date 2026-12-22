@@ -35,6 +35,10 @@ return [
         ],
     ],
 
+    'mlbb' => [
+        'lookup_driver' => env('MLBB_LOOKUP_DRIVER', 'mock'),
+    ],
+
     'bakong' => [
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
