@@ -1,15 +1,48 @@
-Phase 1 (MLBB)    → Weeks 1–3   → Live + 10 paid orders
-Phase 2 (FreeFire)→ Weeks 4–5   → Reuse Phase 1, add game
-Phase 3 (Roblox)  → Weeks 6–8   → PIN stock + eligibility + load test
+# ROADMAP.md — Top-Up Game Web App
 
-Post-MVP (Phase 4+)
-- ABA PayWay / Visa / Mastercard (Payment Interface pattern)
-- Multi-supplier auto failover (MooGold / SEAGM)
-- Customer accounts + wallet
-- Telegram Bot full admin (approve manual_review)
+> Week-by-week plan. Each phase must be LIVE before next starts.
 
+## Phase 1 — MLBB (Weeks 1–3)
 
-work 1: Docker + Laravel skeleton + React skeleton + DB migrate
-work 1: MLBB lookup + packages + checkout UI
-work 2: Bakong KHQR + webhook + supplier job
-work 2: Admin panel + testing + launch Phase 1
+### Week 1 — Setup
+- [ ] Docker stack up (6 containers)
+- [ ] Laravel skeleton + migrations (base 5 tables)
+- [ ] React + Vite skeleton + Tailwind
+- [ ] Seed: admin user + mlbb game row
+
+### Week 2 — Core features
+- [ ] POST /api/mlbb/lookup (with cache + auto-strip)
+- [ ] GET /api/packages?game=mlbb + seed real packages
+- [ ] POST /api/orders + Bakong KHQR (sandbox)
+- [ ] GET /api/orders/{order_number} (poll)
+
+### Week 3 — Fulfillment + Launch
+- [ ] POST /webhook/bakong + md5 verify + idempotency
+- [ ] FulfillOrderJob + SmileOneService
+- [ ] Telegram alert on manual_review
+- [ ] Admin panel (orders, packages, daily report)
+- [ ] 3-step checkout UI wired to API
+- [ ] Testing + 10 real successful transactions
+- [ ] Deploy to production
+
+## Phase 2 — Free Fire (Weeks 4–5)
+- [ ] FreeFireService::lookupPlayer()
+- [ ] Seed Free Fire packages
+- [ ] Add FF to game selector
+- [ ] Region notice (KH/SG/MY/PH)
+- [ ] (Optional) Backup supplier MooGold
+
+## Phase 3 — Roblox (Weeks 6–8)
+- [ ] RobloxService::lookupPlayer() + eligibility
+- [ ] pin_stocks migration + encryption
+- [ ] AssignPinJob with lockForUpdate
+- [ ] Gift Card method (PIN delivery)
+- [ ] Send method (16+ eligibility)
+- [ ] Concurrency test (20 parallel → 0 duplicate PIN)
+- [ ] PIN stock admin upload
+
+## Post-MVP (Phase 4+)
+- [ ] ABA PayWay / Visa / Mastercard
+- [ ] Multi-supplier auto failover
+- [ ] Customer accounts + wallet
+- [ ] Telegram Bot full admin
