@@ -127,12 +127,13 @@ class ListPackagesTest extends TestCase
     {
         $this->seed(PackageSeeder::class);
         $this->getJson('/api/packages?game=mlbb')->assertStatus(200)->assertJsonCount(10, 'packages');
+        $this->getJson('/api/packages?game=freefire')->assertStatus(200)->assertJsonCount(13, 'packages');
         $this->assertSame(0, Package::where('cost_price', '<=', 0)->orWhereColumn('sell_price', '<=', 'cost_price')->count());
 
         Package::where('primary_sku', 'MLBB-DIA-56')->update(['sell_price' => '1.29']);
         $this->seed(PackageSeeder::class);
 
-        $this->assertDatabaseCount('packages', 10);
+        $this->assertDatabaseCount('packages', 23);
         $this->assertSame('1.29', Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail()->sell_price);
     }
 
