@@ -40,6 +40,7 @@ return [
     ],
 
     'bakong' => [
+        'driver' => env('BAKONG_DRIVER', 'mock'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
 
