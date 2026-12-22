@@ -5,7 +5,7 @@
 ## Phase 1 — MLBB (Weeks 1–3)
 
 ### Week 1 — Setup
-- [ ] Docker stack up (6 containers)
+- [ ] Docker stack up (7 containers)
 - [ ] Laravel skeleton + migrations (base 5 tables)
 - [ ] React + Vite skeleton + Tailwind
 - [ ] Seed: admin user + mlbb game row
@@ -42,6 +42,7 @@
 - [ ] PIN stock admin upload
 
 ## Post-MVP (Phase 4+)
+- [ ] Store the note of a manual order decision in the database (MVP: application log only)
 - [ ] ABA PayWay / Visa / Mastercard
 - [ ] Multi-supplier auto failover
 - [ ] Customer accounts + wallet

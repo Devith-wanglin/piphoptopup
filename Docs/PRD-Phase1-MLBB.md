@@ -60,20 +60,33 @@ GET   /api/admin/reports/daily?date=YYYY-MM-DD
 - [ ] The admin API rejects a request without a token (401) and a user who is not an admin (403)
 
 ## Launch Blockers
-- [ ] Production requires `MLBB_LOOKUP_DRIVER=smileone` + real credentials; mock is dev/test only. With the mock driver, production lookups and orders return 503.
-- [ ] Production requires a real `BakongDriver` (currently a stub), `BAKONG_DRIVER=bakong` + real credentials; mock is dev/test only. With the mock driver, production orders return 503.
-- [ ] Production requires a real Smile.one driver, `SUPPLIER_DRIVER=smileone` + real credentials; mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
-- [ ] Confirm the NBC Bakong API method with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, and whether a webhook exists.
-- [ ] Production requires the `scheduler` container (`php artisan schedule:work`). Without it, payments are not polled.
-- [ ] Double payment detection: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
-- [ ] If webhooks are used, production requires `BAKONG_WEBHOOK_SECRET`. Without it, every payment webhook is rejected.
-- [ ] Production requires `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about late or duplicate payments.
-- [ ] Set `VITE_SUPPORT_URL` before the production build. The checkout tells customers to contact support, but shows no link without it.
-- [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
-- [ ] Change the password of `admin@topupkh.com`. The seeder sets it to `password`, and every `db:seed` sets it back. Do not run `AdminUserSeeder` in production after the change.
+This is the complete list. The other documents link here and only explain the technical details.
+
+**Real services**
+- [ ] MLBB player lookup: write the Smile.one lookup driver, then set `MLBB_LOOKUP_DRIVER=smileone` + real credentials. Mock is dev/test only. With the mock driver, production lookups and orders return 503.
+- [ ] Bakong: write the real `BakongDriver` (currently a stub), then set `BAKONG_DRIVER=bakong` + real credentials. Mock is dev/test only. With the mock driver, production orders return 503.
+- [ ] Bakong: confirm the NBC API with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, the token lifetime, and whether a webhook exists. If NBC expects another hash, every paid order looks unpaid.
+- [ ] Smile.one delivery: write the real driver, then set `SUPPLIER_DRIVER=smileone` + real credentials. Mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
+- [ ] Telegram: set `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about orders in manual review, late payments or duplicate payments.
+- [ ] If webhooks are used, set `BAKONG_WEBHOOK_SECRET`, and check our signature formula against the real gateway. Without the secret, every payment webhook is rejected.
+
+**Security**
+- [ ] Set `APP_ENV=production` and `APP_DEBUG=false`. With `APP_ENV=local`, the mock drivers work, so unpaid orders are reported as paid, and `db:seed` sets the public default password.
+- [ ] Change the admin password before launch. Do not run `AdminUserSeeder` with the default password in production. `ADMIN_INITIAL_PASSWORD` is required there: at least 12 characters, no default. The seeder only creates the first admin and never changes an existing one (see `ARCHITECTURE.md` Section 11).
+- [ ] Set up HTTPS. It is not configured yet. If a proxy such as Cloudflare handles it, Nginx must restore the real client IP address. Otherwise all customers share one rate limit.
+
+**Business decisions**
+- [ ] Double payments: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 - [ ] Decide whether the business needs Cambodian days. The daily report and the order filter use UTC days, so a day starts at 07:00 in Cambodia.
-- [ ] Keep the application log with level `info` (`LOG_LEVEL=info` or `debug`). It is the only record of who settled an order by hand and why.
-- [ ] The production web server must send the `index.html` of the frontend for `/admin/*`. Without it, reloading an admin page returns 404.
+- [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
+
+**Hosting**
+- [ ] Write the production Docker setup. `docker-compose.yml` is for development: it runs the Vite dev server, publishes the MySQL and Redis ports, and has a default database password.
+- [ ] Run the `queue` container and the `scheduler` container (`php artisan schedule:work`), with the `pcntl` extension. Without the scheduler, payments are not polled.
+- [ ] Serve the frontend with `docker/nginx/production.conf`. It sends the `index.html` for `/admin/*`. Without it, reloading an admin page returns 404.
+- [ ] Run on a Linux disk. On a Windows drive such as `D:\`, starting PHP took about 34 seconds, so payments are found late. For a fast demo on Windows, move the project into the WSL2 file system.
+- [ ] Set `VITE_SUPPORT_URL` before the production build. The checkout tells customers to contact support, but shows no link without it.
+- [ ] Keep the application log with level `info` (`LOG_LEVEL=info` or `debug`). It is the only record of who settled an order by hand and why. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.
 
 ## Definition of Done
 Live URL + 10 real successful transactions + Postman collection saved
