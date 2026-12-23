@@ -79,17 +79,17 @@ $answer"
     || problem 'MySQL does not run. For a new server see Docs/DEPLOYMENT.md, section 6, otherwise Docs/RUNBOOK.md.'
 }
 
-# After a failed deploy, the folder has another version than the one that worked. So the history counts first.
-find_previous() {
-  if [[ -f $HISTORY ]]; then
-    previous=$(awk '$3 == "ok" { commit = $4 } END { print commit }' "$HISTORY")
-  fi
-  previous=${previous:-$(project rev-parse --short HEAD)}
-}
-
 # remember <ok or failed>
 remember() {
   printf '%s  %-6s  %s\n' "$(TZ=ICT-7 date '+%Y-%m-%d %H:%M')" "$1" "$(project log -1 --format='%h  %s')" >> "$HISTORY"
+}
+
+# After a failed deploy, the folder has another version than the one that worked. So the history counts, not the folder.
+find_previous() {
+  # The first line is the version from before the first deploy. It was started by hand, see Docs/DEPLOYMENT.md, section 6.
+  [[ -s $HISTORY ]] || remember ok
+  previous=$(awk '$3 == "ok" { commit = $4 } END { print commit }' "$HISTORY")
+  previous=${previous:-$(project rev-parse --short HEAD)}
 }
 
 # Runs when a step fails or when somebody stops the script.
