@@ -7,6 +7,7 @@ namespace App\Enums;
 enum AdminAlert: string
 {
     case ManualReview = 'manual_review';
+    case DeliveryUnclear = 'delivery_unclear';
     case LatePayment = 'late_payment';
     case DuplicatePayment = 'duplicate_payment';
     case AmountMismatch = 'amount_mismatch';
@@ -20,6 +21,7 @@ enum AdminAlert: string
     {
         return match ($this) {
             self::ManualReview => 'Order needs manual review',
+            self::DeliveryUnclear => 'Order may already be delivered. Look for it in our account at the supplier before you deliver it or pay the money back',
             self::LatePayment => 'Late payment received, order needs manual review',
             self::DuplicatePayment => 'Order was paid more than once, check if the customer needs a refund',
             self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',

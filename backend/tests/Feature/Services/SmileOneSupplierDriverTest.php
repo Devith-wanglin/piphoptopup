@@ -116,8 +116,7 @@ class SmileOneSupplierDriverTest extends TestCase
         $this->assertSame(0, $this->deliver($order));
 
         $this->assertCount(1, $this->requestsTo('/createorder'));
-        $this->assertManualReview($order, 'delivery_unclear');
-        $this->assertSame('smileone', $order->fulfillment_supplier);
+        $this->assertManualReview($order, 'delivery_unclear', 'smileone');
         $this->assertNull($order->supplier_ref);
         $this->assertSame($error, $order->fulfillmentAttempts()->sole()->error_message);
         $this->assertNoSecretsIn(implode("\n", (array) $logs));
@@ -176,7 +175,7 @@ class SmileOneSupplierDriverTest extends TestCase
         $this->deliver($order);
 
         Http::assertNothingSent();
-        $this->assertManualReview($order, 'delivery_unclear');
+        $this->assertManualReview($order, 'delivery_unclear', 'smileone');
     }
 
     /**
@@ -225,7 +224,6 @@ class SmileOneSupplierDriverTest extends TestCase
 
         Http::assertNothingSent();
         $this->assertManualReview($order, 'supplier_failed');
-        $this->assertNull($order->fulfillment_supplier);
     }
 
     /**
@@ -237,14 +235,6 @@ class SmileOneSupplierDriverTest extends TestCase
             ['status' => OrderStatus::Paid, 'paid_at' => now(), ...$attributes],
             Package::where('primary_sku', '13')->firstOrFail(),
         );
-    }
-
-    private function assertManualReview(Order $order, string $reason): void
-    {
-        $this->assertSame(OrderStatus::ManualReview, $order->status);
-        $this->assertSame($reason, $order->failure_reason);
-        Bus::assertDispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
-            && $job->details === ['order_number' => $order->order_number, 'reason' => $reason]);
     }
 
     private function assertNoSecretsIn(string $logs): void

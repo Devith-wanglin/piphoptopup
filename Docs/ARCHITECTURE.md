@@ -724,6 +724,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 **Telegram alerts fired on:**
 - Order enters `manual_review` (supplier failed)
+- Order enters `manual_review`, and the supplier may already have delivered it (`delivery_unclear`). This alert names the supplier and its reference, so that an admin looks there first
 - A supplier key is missing or rejected, at most one per hour and supplier
 - Late payment, possible duplicate payment, or a paid amount that does not match the order
 - Payment for an unknown order

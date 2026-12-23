@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
-use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
 use App\Jobs\NotifyAdminJob;
@@ -205,7 +204,6 @@ class FazerCardsPinSupplierTest extends TestCase
 
         $this->assertCount(1, $this->requestsTo('/giftcards/order'));
         $this->assertManualReview($order, 'supplier_failed');
-        $this->assertNull($order->fulfillment_supplier);
         $this->assertSame(
             "{$error}: fazercards answered with status {$status} (Sorry).",
             $order->fulfillmentAttempts()->sole()->error_message,
@@ -249,7 +247,6 @@ class FazerCardsPinSupplierTest extends TestCase
         $this->deliver($order);
 
         $this->assertManualReview($order, 'supplier_failed');
-        $this->assertNull($order->fulfillment_supplier);
         $this->assertSame(
             "UNKNOWN: FazerCards could not deliver ord-437891 ({$status}).",
             $order->fulfillmentAttempts()->sole()->error_message,
@@ -272,9 +269,7 @@ class FazerCardsPinSupplierTest extends TestCase
 
         $this->assertSame(1200, $this->deliver($order));
 
-        $this->assertManualReview($order, 'delivery_unclear');
-        $this->assertSame('fazercards', $order->fulfillment_supplier);
-        $this->assertSame('ord-437891', $order->fulfillment_ref);
+        $this->assertManualReview($order, 'delivery_unclear', 'fazercards', 'ord-437891');
         $this->assertDatabaseCount('pin_codes', 0);
     }
 
@@ -300,7 +295,7 @@ class FazerCardsPinSupplierTest extends TestCase
 
         $this->deliver($order);
 
-        $this->assertManualReview($order, 'delivery_unclear');
+        $this->assertManualReview($order, 'delivery_unclear', 'fazercards', 'ord-437891');
         $this->assertNull($order->pinCode);
         $this->assertStringNotContainsString(self::CODE, $order->fulfillmentAttempts()->sole()->error_message);
         $trace = DB::table('failed_jobs')->sole()->exception;
@@ -337,7 +332,7 @@ class FazerCardsPinSupplierTest extends TestCase
         $this->fakeFazerCards([$this->purchase('processing')], array_fill(0, 7, $this->purchase('processing')));
         $order = $this->createRobloxOrder();
         $this->deliver($order);
-        $this->assertManualReview($order, 'delivery_unclear');
+        $this->assertManualReview($order, 'delivery_unclear', 'fazercards', 'ord-437891');
         Http::assertSentCount(9);
         Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
         $settle = fn (): TestResponse => $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'completed']);
@@ -499,13 +494,5 @@ class FazerCardsPinSupplierTest extends TestCase
             'player_id' => 'Builder_KH',
             'age_verified' => true,
         ]);
-    }
-
-    private function assertManualReview(Order $order, string $reason): void
-    {
-        $this->assertSame(OrderStatus::ManualReview, $order->status);
-        $this->assertSame($reason, $order->failure_reason);
-        Bus::assertDispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
-            && $job->details === ['order_number' => $order->order_number, 'reason' => $reason]);
     }
 }

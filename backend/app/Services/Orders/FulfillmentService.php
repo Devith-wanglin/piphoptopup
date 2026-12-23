@@ -91,7 +91,7 @@ class FulfillmentService
 
     public function markSupplierFailed(Order $order, ?Throwable $exception = null): void
     {
-        $reason = DB::transaction(function () use ($order, $exception): ?string {
+        $flagged = DB::transaction(function () use ($order, $exception): ?Order {
             $fresh = $this->lock($order);
 
             if (! $this->isInProgress($fresh)) {
@@ -101,19 +101,38 @@ class FulfillmentService
                 $this->recordFailure($fresh, $exception);
             }
 
-            $reason = $this->failureReason($fresh, $exception);
-            $fresh->update(['status' => OrderStatus::ManualReview, 'failure_reason' => $reason]);
+            $fresh->update([
+                'status' => OrderStatus::ManualReview,
+                'failure_reason' => $this->failureReason($fresh, $exception),
+            ]);
 
-            return $reason;
+            return $fresh;
         });
 
         // Sent after the commit, so that a queue problem cannot undo the status change.
-        if ($reason !== null) {
-            NotifyAdminJob::dispatch(AdminAlert::ManualReview, [
-                'order_number' => $order->order_number,
-                'reason' => $reason,
-            ]);
+        if ($flagged !== null) {
+            $this->alertAdmin($flagged);
         }
+    }
+
+    /**
+     * The admin must not deliver an order that the supplier may have, so that alert says where to look first.
+     */
+    private function alertAdmin(Order $order): void
+    {
+        $details = ['order_number' => $order->order_number, 'reason' => $order->failure_reason];
+
+        if ($order->failure_reason === self::REASON_DELIVERY_UNCLEAR) {
+            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, [
+                ...$details,
+                'supplier' => $order->fulfillment_supplier,
+                'supplier_ref' => $order->fulfillment_ref,
+            ]);
+
+            return;
+        }
+
+        NotifyAdminJob::dispatch(AdminAlert::ManualReview, $details);
     }
 
     private function failureReason(Order $order, ?Throwable $exception): string

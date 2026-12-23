@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
-use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
@@ -135,8 +134,7 @@ class TheNexusSupplierDriverTest extends TestCase
         $this->deliver($order);
 
         $this->assertCount(3, $this->requestsTo('/batches'));
-        $this->assertManualReview($order, 'delivery_unclear');
-        $this->assertSame('nexus', $order->fulfillment_supplier);
+        $this->assertManualReview($order, 'delivery_unclear', 'nexus');
     }
 
     /**
@@ -163,7 +161,6 @@ class TheNexusSupplierDriverTest extends TestCase
 
         $this->assertCount(1, $this->requestsTo('/batches'));
         $this->assertManualReview($order, $reason);
-        $this->assertNull($order->fulfillment_supplier);
         $this->assertSame(
             "{$error}: nexus answered with status {$status} ({$code}: Sorry).",
             $order->fulfillmentAttempts()->sole()->error_message,
@@ -195,7 +192,7 @@ class TheNexusSupplierDriverTest extends TestCase
 
         $this->deliver($order);
 
-        $this->assertManualReview($order, 'delivery_unclear');
+        $this->assertManualReview($order, 'delivery_unclear', 'nexus');
     }
 
     public function test_a_key_that_was_used_for_something_else_is_unclear(): void
@@ -205,7 +202,7 @@ class TheNexusSupplierDriverTest extends TestCase
 
         $this->deliver($order);
 
-        $this->assertManualReview($order, 'delivery_unclear');
+        $this->assertManualReview($order, 'delivery_unclear', 'nexus');
     }
 
     #[DataProvider('temporaryRefusals')]
@@ -242,7 +239,6 @@ class TheNexusSupplierDriverTest extends TestCase
         $this->deliver($order);
 
         $this->assertManualReview($order, $reason);
-        $this->assertNull($order->fulfillment_supplier);
         $this->assertStringContainsString('NXB-A1B2C3D4E5', $order->fulfillmentAttempts()->sole()->error_message);
     }
 
@@ -294,9 +290,7 @@ class TheNexusSupplierDriverTest extends TestCase
 
         $this->assertSame(1200, $this->deliver($order));
 
-        $this->assertManualReview($order, 'delivery_unclear');
-        $this->assertSame('nexus', $order->fulfillment_supplier);
-        $this->assertSame('NXB-A1B2C3D4E5', $order->fulfillment_ref);
+        $this->assertManualReview($order, 'delivery_unclear', 'nexus', 'NXB-A1B2C3D4E5');
         $this->assertSame(
             'TIMEOUT: The Nexus has not delivered NXB-A1B2C3D4E5 yet (state processing).',
             $order->fulfillmentAttempts()->sole()->error_message,
@@ -520,13 +514,5 @@ class TheNexusSupplierDriverTest extends TestCase
             'player_id' => '123456789',
             'zone_id' => '1234',
         ]);
-    }
-
-    private function assertManualReview(Order $order, string $reason): void
-    {
-        $this->assertSame(OrderStatus::ManualReview, $order->status);
-        $this->assertSame($reason, $order->failure_reason);
-        Bus::assertDispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
-            && $job->details === ['order_number' => $order->order_number, 'reason' => $reason]);
     }
 }

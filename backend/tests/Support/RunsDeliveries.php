@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Enums\AdminAlert;
+use App\Enums\OrderStatus;
 use App\Jobs\FulfillOrderJob;
+use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
@@ -40,6 +44,24 @@ trait RunsDeliveries
         $order->refresh();
 
         return $waited;
+    }
+
+    /**
+     * The order waits for an admin. When the supplier may have it, the alert says so and names the place to look at.
+     */
+    private function assertManualReview(Order $order, string $reason, ?string $supplier = null, ?string $reference = null): void
+    {
+        $this->assertSame(OrderStatus::ManualReview, $order->status);
+        $this->assertSame($reason, $order->failure_reason);
+        $this->assertSame([$supplier, $reference], [$order->fulfillment_supplier, $order->fulfillment_ref]);
+
+        $details = ['order_number' => $order->order_number, 'reason' => $reason];
+        $expected = $supplier === null
+            ? [AdminAlert::ManualReview, $details]
+            : [AdminAlert::DeliveryUnclear, [...$details, 'supplier' => $supplier, 'supplier_ref' => $reference]];
+        $alerts = Bus::dispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => [$job->alert, $job->details] === $expected);
+
+        $this->assertCount(1, $alerts, 'The admin did not get the right alert.');
     }
 
     /**

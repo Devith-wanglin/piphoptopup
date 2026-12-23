@@ -213,10 +213,7 @@ class SupplierGuardsTest extends TestCase
         $this->deliver($order);
 
         Http::assertNothingSent();
-        $this->assertSame(OrderStatus::ManualReview, $order->status);
-        $this->assertSame('delivery_unclear', $order->failure_reason);
-        $this->assertSame($supplier, $order->fulfillment_supplier);
-        $this->assertSame('REF-1', $order->fulfillment_ref);
+        $this->assertManualReview($order, 'delivery_unclear', $supplier, 'REF-1');
         $this->assertDatabaseHas('pin_codes', ['status' => 'available']);
     }
 
