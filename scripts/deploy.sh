@@ -58,7 +58,12 @@ $answer"
     problem "$answer"
   fi
   if [[ -n $version ]]; then
-    project merge-base --is-ancestor "$version" origin/main 2> /dev/null || problem "'$version' is not a version of main."
+    if ! project merge-base --is-ancestor "$version" origin/main 2> /dev/null; then
+      problem "'$version' is not a version of main."
+    elif ! project cat-file -e "$version:scripts/healthcheck.sh" 2> /dev/null; then
+      # Step 1 would delete the scripts that the later steps need.
+      problem "'$version' is older than these scripts. Start it by hand: git checkout $version, then dc build and dc up -d."
+    fi
   else
     answer=$(project branch --show-current 2>&1) || true
     [[ $answer == main ]] || problem "The project folder is on '${answer:-an older version}', not on main. Run: git checkout main"
