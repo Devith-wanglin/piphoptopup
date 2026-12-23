@@ -149,11 +149,12 @@ class MlbbLookupDriversTest extends TestCase
     }
 
     /**
-     * Another supplier can deliver the packages. Then `backup_sku` can hold a product id for the lookup.
+     * Another supplier can deliver the packages. Then `backup_sku` can hold a product id for the lookup. The id of a
+     * package that is switched off is not used, because Smile.one may not sell that product any more.
      */
     public function test_the_product_id_can_come_from_the_backup_sku(): void
     {
-        Package::where('primary_sku', '13')->update(['primary_sku' => 'MLBB-DIA-56']);
+        Package::where('primary_sku', '13')->update(['is_active' => false]);
         Exceptions::fake();
         Http::fake([self::URL => Http::response(['status' => 200, 'username' => 'ProGamerKH'])]);
 
