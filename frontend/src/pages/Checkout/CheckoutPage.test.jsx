@@ -578,6 +578,7 @@ describe('copy buttons', () => {
   const copy = async (name) => {
     const button = screen.getByRole('button', { name });
     await user.click(button);
+    await wait(0);
 
     return within(button.parentElement).getByRole('status').textContent;
   };
