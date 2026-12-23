@@ -11,7 +11,6 @@ use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PinCode;
-use App\Services\Supplier\FazerCardsPinSupplier;
 use App\Services\Supplier\RobloxPinDriver;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -114,13 +113,6 @@ class RobloxPinDriverTest extends TestCase
         $this->travel(25)->hours();
         $this->driver()->fulfill($this->createRobloxOrder());
         Queue::assertPushed(NotifyAdminJob::class, 2);
-    }
-
-    public function test_the_fazercards_supplier_is_only_a_stub(): void
-    {
-        $this->expectException(PermanentSupplierException::class);
-
-        (new FazerCardsPinSupplier)->buy(10, 'REFILL-1');
     }
 
     private function driver(): RobloxPinDriver

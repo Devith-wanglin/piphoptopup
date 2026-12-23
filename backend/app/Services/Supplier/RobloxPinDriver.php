@@ -8,29 +8,49 @@ use App\Enums\AdminAlert;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
+use App\Exceptions\SupplierException;
+use App\Interfaces\PinSupplierInterface;
 use App\Interfaces\SupplierInterface;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Models\PinCode;
 use App\Services\Roblox\PinStockService;
+use App\Services\Roblox\Suppliers\FazerCardsPinSupplier;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Delivers a Roblox gift card code from our own stock.
  *
  * `stock` and `mock` both read the table pin_codes. `mock` says that it holds the invented codes of the local seeder,
  * so production refuses it until someone has added real codes and set `stock`.
+ *
+ * With ROBLOX_PIN_SUPPLIER=fazercards, a code that our own stock does not have is bought for the order. The mock never
+ * buys one, because its orders are not paid with real money.
  */
 class RobloxPinDriver implements SupplierInterface
 {
-    public const string OUT_OF_STOCK = 'out_of_stock';
-
     public const string UNSUPPORTED_VALUE = 'unsupported_value';
 
     private const array DRIVERS = ['stock', 'mock'];
 
-    public function __construct(private readonly PinStockService $pins) {}
+    /**
+     * Where missing PINs are bought. `stock` means nowhere: an admin adds every code by hand.
+     *
+     * @var array<string, class-string<PinSupplierInterface>|null>
+     */
+    private const array PIN_SUPPLIERS = [
+        'stock' => null,
+        'fazercards' => FazerCardsPinSupplier::class,
+    ];
+
+    public function __construct(
+        private readonly PinStockService $pins,
+        private readonly Container $container,
+    ) {}
 
     /**
      * Checked before the customer pays. Another customer can still take the last PIN before the payment arrives.
@@ -42,27 +62,63 @@ class RobloxPinDriver implements SupplierInterface
     {
         try {
             $value = $this->valueOf($package);
-        } catch (PermanentSupplierException $e) {
+            $supplier = $this->pinSupplier();
+            $supplier?->assertConfigured();
+
+            if ($this->pins->countAvailable($value) === 0) {
+                ($supplier ?? throw $this->outOfStock($value))->assertCanBuy($package);
+            }
+        } catch (Throwable $e) {
+            if ($e instanceof PermanentSupplierException && $e->reason === PermanentSupplierException::OUT_OF_STOCK) {
+                throw new PinOutOfStockException;
+            }
             report($e);
 
             throw new DeliveryUnavailableException($e);
         }
-
-        if ($this->pins->countAvailable($value) === 0) {
-            throw new PinOutOfStockException;
-        }
     }
 
     /**
-     * Reserves the PIN. FulfillmentService marks it as used together with the order.
+     * Reserves the PIN, or buys one. FulfillmentService marks it as used together with the order.
      *
-     * @throws PermanentSupplierException
+     * @throws SupplierException
      */
     public function fulfill(Order $order): array
     {
         $value = $this->valueOf($order->package);
-        $pin = $this->pins->reserve($value, $order)
-            ?? throw new PermanentSupplierException("OUT_OF_STOCK: there is no \${$value} PIN.", self::OUT_OF_STOCK);
+        // A purchase that was started must be finished, even when someone has refilled our stock since.
+        $pin = $order->fulfillment_supplier === null
+            ? $this->pins->reserve($value, $order)
+            : $order->pinCode()->first();
+
+        if ($pin !== null) {
+            return $this->delivered($order, $pin);
+        }
+
+        $supplier = $this->pinSupplier() ?? throw $this->outOfStock($value);
+        $purchase = $supplier->buyPin($order);
+        $pin = $this->pins->addBought($value, $purchase['code'], $order);
+
+        return [...$this->delivered($order, $pin), 'cost_usd' => $purchase['cost_usd']];
+    }
+
+    /**
+     * For an admin who completes an order by hand. This runs inside a database transaction, so it never buys a PIN.
+     *
+     * @throws PermanentSupplierException
+     */
+    public function fulfillFromStock(Order $order): array
+    {
+        $value = $this->valueOf($order->package);
+
+        return $this->delivered($order, $this->pins->reserve($value, $order) ?? throw $this->outOfStock($value));
+    }
+
+    /**
+     * @return array{success: true, supplier_ref: string}
+     */
+    private function delivered(Order $order, PinCode $pin): array
+    {
         $reference = "PIN-{$pin->id}";
 
         Log::info('supplier.fulfill', [
@@ -71,7 +127,7 @@ class RobloxPinDriver implements SupplierInterface
             'pin' => $pin->maskedCode(),
             'supplier_ref' => $reference,
         ]);
-        $this->warnAboutLowStock($value);
+        $this->warnAboutLowStock((int) $pin->value_usd);
 
         return ['success' => true, 'supplier_ref' => $reference];
     }
@@ -99,10 +155,40 @@ class RobloxPinDriver implements SupplierInterface
     }
 
     /**
-     * At most one alert per value and day.
+     * Returns null when missing PINs are not bought.
+     *
+     * @throws PermanentSupplierException
+     */
+    private function pinSupplier(): ?PinSupplierInterface
+    {
+        $supplier = (string) config('services.roblox.pin_supplier');
+
+        if (! array_key_exists($supplier, self::PIN_SUPPLIERS)) {
+            throw new PermanentSupplierException("PIN supplier [{$supplier}] is not implemented.");
+        }
+
+        $class = self::PIN_SUPPLIERS[$supplier];
+
+        return $class === null || config('services.roblox.pin_driver') === 'mock' ? null : $this->container->make($class);
+    }
+
+    private function outOfStock(int $value): PermanentSupplierException
+    {
+        return new PermanentSupplierException(
+            "OUT_OF_STOCK: there is no \${$value} PIN.",
+            PermanentSupplierException::OUT_OF_STOCK,
+        );
+    }
+
+    /**
+     * At most one alert per value and day. A shop that buys missing PINs does not need a stock.
      */
     private function warnAboutLowStock(int $value): void
     {
+        if (config('services.roblox.pin_supplier') !== 'stock') {
+            return;
+        }
+
         $available = $this->pins->countAvailable($value);
 
         if ($available < PinStockService::LOW_STOCK_THRESHOLD && Cache::add("roblox.pin.low_stock.{$value}", true, now()->addDay())) {

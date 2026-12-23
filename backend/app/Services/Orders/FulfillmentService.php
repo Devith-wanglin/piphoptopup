@@ -7,6 +7,7 @@ namespace App\Services\Orders;
 use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
+use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
@@ -25,6 +26,11 @@ use Throwable;
 class FulfillmentService
 {
     private const string REASON_SUPPLIER_FAILED = 'supplier_failed';
+
+    /**
+     * The supplier has the order or may have it. An admin must ask the supplier before delivering it by hand.
+     */
+    private const string REASON_DELIVERY_UNCLEAR = 'delivery_unclear';
 
     public function __construct(
         private readonly SmileOneService $supplier,
@@ -66,10 +72,15 @@ class FulfillmentService
             return [];
         }
 
+        // Without a PIN of its own, the order gets one from our stock, whatever supplier has tried it before.
+        if ($order->pinCode === null) {
+            $order->fill(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
+        }
+
         try {
-            $columns = $this->deliver($order);
+            $columns = $this->deliver($order, byHand: true);
         } catch (PermanentSupplierException $e) {
-            throw $e->reason === RobloxPinDriver::OUT_OF_STOCK
+            throw $e->reason === PermanentSupplierException::OUT_OF_STOCK
                 ? new PinOutOfStockException
                 : new DeliveryUnavailableException($e);
         }
@@ -80,30 +91,38 @@ class FulfillmentService
 
     public function markSupplierFailed(Order $order, ?Throwable $exception = null): void
     {
-        $reason = $exception instanceof PermanentSupplierException && $exception->reason !== null
-            ? $exception->reason
-            : self::REASON_SUPPLIER_FAILED;
-
-        $flagged = DB::transaction(function () use ($order, $reason): bool {
+        $reason = DB::transaction(function () use ($order, $exception): ?string {
             $fresh = $this->lock($order);
 
             if (! $this->isInProgress($fresh)) {
-                return false;
+                return null;
+            }
+            if ($exception instanceof DeliveryPendingException) {
+                $this->recordFailure($fresh, $exception);
             }
 
-            return $fresh->update([
-                'status' => OrderStatus::ManualReview,
-                'failure_reason' => $reason,
-            ]);
+            $reason = $this->failureReason($fresh, $exception);
+            $fresh->update(['status' => OrderStatus::ManualReview, 'failure_reason' => $reason]);
+
+            return $reason;
         });
 
         // Sent after the commit, so that a queue problem cannot undo the status change.
-        if ($flagged) {
+        if ($reason !== null) {
             NotifyAdminJob::dispatch(AdminAlert::ManualReview, [
                 'order_number' => $order->order_number,
                 'reason' => $reason,
             ]);
         }
+    }
+
+    private function failureReason(Order $order, ?Throwable $exception): string
+    {
+        return match (true) {
+            $order->fulfillment_supplier !== null => self::REASON_DELIVERY_UNCLEAR,
+            $exception instanceof PermanentSupplierException => $exception->reason ?? self::REASON_SUPPLIER_FAILED,
+            default => self::REASON_SUPPLIER_FAILED,
+        };
     }
 
     private function start(Order $order): ?Order
@@ -122,46 +141,59 @@ class FulfillmentService
     }
 
     /**
-     * Every call is recorded in fulfillment_attempts, also when it fails.
+     * Every call is recorded in fulfillment_attempts, also when it fails. Only waiting for a supplier is not a result
+     * yet: markSupplierFailed() records it when the supplier takes too long.
      *
      * @return array<string, string|null> the columns to save with the order
      *
      * @throws SupplierException
      */
-    private function deliver(Order $order): array
+    private function deliver(Order $order, bool $byHand = false): array
     {
         $isRoblox = $order->game->slug === Game::ROBLOX;
-        $attempt = ['method' => $order->package->delivery_type];
 
         try {
-            $result = ($isRoblox ? $this->robloxPins : $this->supplier)->fulfill($order);
+            $result = match (true) {
+                ! $isRoblox => $this->supplier->fulfill($order),
+                $byHand => $this->robloxPins->fulfillFromStock($order),
+                default => $this->robloxPins->fulfill($order),
+            };
 
             if (! $result['success']) {
                 throw new SupplierException("The supplier rejected order {$order->order_number}.");
             }
+        } catch (DeliveryPendingException $e) {
+            throw $e;
         } catch (Throwable $e) {
-            $order->fulfillmentAttempts()->create([
-                ...$attempt,
-                'status' => FulfillmentAttemptStatus::Failed,
-                'error_message' => Str::limit($e->getMessage(), 500),
-            ]);
+            $this->recordFailure($order, $e);
 
             throw $e;
         }
 
         $order->fulfillmentAttempts()->create([
-            ...$attempt,
+            'method' => $order->package->delivery_type,
             'status' => FulfillmentAttemptStatus::Success,
-            'cost_usd' => $order->cost_price_snapshot,
+            'cost_usd' => $result['cost_usd'] ?? $order->cost_price_snapshot,
             'supplier_ref' => $result['supplier_ref'],
         ]);
 
+        // A real supplier has already saved its name and its reference with the order.
         return [
             'supplier_ref' => $result['supplier_ref'],
-            'fulfillment_method' => $attempt['method'],
-            'fulfillment_supplier' => (string) config($isRoblox ? 'services.roblox.pin_driver' : 'services.supplier.driver'),
-            'fulfillment_ref' => $result['supplier_ref'],
+            'fulfillment_method' => $order->package->delivery_type,
+            'fulfillment_supplier' => $order->fulfillment_supplier
+                ?? (string) config($isRoblox ? 'services.roblox.pin_driver' : 'services.supplier.driver'),
+            'fulfillment_ref' => $order->fulfillment_ref ?? $result['supplier_ref'],
         ];
+    }
+
+    private function recordFailure(Order $order, Throwable $exception): void
+    {
+        $order->fulfillmentAttempts()->create([
+            'method' => $order->package->delivery_type,
+            'status' => FulfillmentAttemptStatus::Failed,
+            'error_message' => Str::limit($exception->getMessage(), 500),
+        ]);
     }
 
     /**
