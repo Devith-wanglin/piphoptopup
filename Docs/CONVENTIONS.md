@@ -15,7 +15,7 @@
 ## 1. Language
 
 - **Code, comments, identifiers, commits, branches:** English ONLY.
-- **UI text:** English (Phase 1). Khmer optional later.
+- **UI text:** simple Khmer, only in `frontend/src/locales/`. `Docs/UI-TEXT.md` says which words to use. Technical field names in the admin panel stay English.
 - **Docs (PRD, ARCHITECTURE):** English.
 - Never mix Khmer in code identifiers or variable names.
 

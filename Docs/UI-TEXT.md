@@ -1,0 +1,115 @@
+# UI-TEXT.md — Khmer Text of the User Interface
+
+Everything that customers and admins read is in simple Khmer. This file says which words to use, so that the same thing always has the same name.
+
+---
+
+## 1. Where the Texts Are
+
+| File | Content |
+|---|---|
+| `frontend/src/locales/km.js` | The checkout, the error messages, and the words that the checkout and the admin panel share |
+| `frontend/src/locales/kmAdmin.js` | The other texts of the admin panel. Customers do not download this file. |
+| `frontend/src/locales/km.test.js` | Checks both files (Section 7) |
+
+No component contains Khmer words of its own.
+
+---
+
+## 2. How to Write
+
+- Write short sentences with one idea each. The reader may know little about computers.
+- Say what to do next, not only what went wrong. Start a request with `សូម`. The shop is `យើង`, the customer is `អ្នក`.
+- When something about the payment is unclear, always say not to pay again: `សូមកុំបង់ប្រាក់ម្ដងទៀត។`
+- Sentences end with `។` and a space. Buttons, labels and headings have no `។`. The colon is `៖`, without a space before it.
+- Use the digits 0-9, not ០-៩, so that numbers look the same as in the game and in the bank app. The input fields accept both.
+- Write `ម្ដង` and `ប្ដូរ` with `្ដ` (U+17D2 U+178A). With `្ត` (U+17D2 U+178F) they look the same on the screen, but a search does not find them.
+- Do not add zero-width spaces. The browser finds the line breaks itself, because `index.html` says `lang="km"`.
+
+---
+
+## 3. Glossary
+
+### Checkout
+
+| Thing | Write | Do not write | Why |
+|---|---|---|---|
+| to pay, payment | `បង់ប្រាក់`, `ការបង់ប្រាក់` | `ទូទាត់` | Everyone says it this way |
+| to order, order | `បញ្ជាទិញ`, `ការបញ្ជាទិញ` | `កុម្ម៉ង់` | |
+| order number | `លេខបញ្ជាទិញ` | | |
+| package | `កញ្ចប់` | | |
+| 56 Diamonds | `ពេជ្រ 56 គ្រាប់` | | |
+| player | `អ្នកលេង` | | |
+| to top up | `បញ្ចូល` | | |
+| to fill in a form | `បំពេញ` | `បញ្ចូល` | That word means "to top up" here |
+| to deliver | `ផ្ញើ` | | |
+| gift card | `កាត Roblox` | | |
+| code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
+| KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
+| bank app | `App ធនាគារ` | | |
+| to take a screenshot | `ថតអេក្រង់` | | |
+| expired | `ផុតកំណត់` | | |
+| to choose, to check | `ជ្រើសរើស`, `ពិនិត្យ` | | |
+| to copy, copied | `ចម្លង`, `បានចម្លង` | | |
+| to try again | `ព្យាយាមម្ដងទៀត` | | |
+| to contact support | `ទាក់ទងមកយើង` | | |
+
+### Admin Panel
+
+| Thing | Write |
+|---|---|
+| customer, supplier | `អតិថិជន`, `អ្នកផ្គត់ផ្គង់` |
+| cost, price, profit, loss, revenue | `ថ្លៃដើម`, `តម្លៃលក់`, `ប្រាក់ចំណេញ`, `ខាត`, `ចំណូល` |
+| code of a gift card | `PIN`, because this is its technical name |
+| value of a gift card | `តម្លៃកាត` |
+| stock | `ស្តុក` |
+| to mark as ... | `កំណត់ថា...` |
+| payment problem, settled | `បញ្ហាការបង់ប្រាក់`, `ដោះស្រាយរួច` |
+| optional field | `(បើមាន)` after the label |
+| Cambodian time | `(ម៉ោងកម្ពុជា)` after the label |
+
+---
+
+## 4. Order Status
+
+| `status` | Customers read | Admins read |
+|---|---|---|
+| `pending_payment` | `ស្កេន KHQR ដើម្បីបង់ប្រាក់` | `រង់ចាំបង់ប្រាក់` |
+| `paid` | `បានទទួលប្រាក់ហើយ។ កំពុងផ្ញើជូនអ្នក...` | `បានបង់ប្រាក់` |
+| `processing` | the same as for `paid` | `កំពុងផ្ញើ` |
+| `completed` | `បញ្ចូលបានជោគជ័យ`, for Roblox `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
+| `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
+| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
+| `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
+
+The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `kmAdmin.js`.
+
+---
+
+## 5. What Stays English
+
+- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong and KHQR.
+- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there.
+- Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.
+- What the server writes down for admins: error messages of suppliers and notes about payment problems.
+
+---
+
+## 6. How to Change a Text
+
+1. **A text:** change it in `km.js` or `kmAdmin.js`. When a word of Section 3 or 4 changes, change it everywhere and also in this file.
+2. **A new text:** add it to one of the two files and write its whole path in the component, for example `km.player.check`.
+3. **An error:** the frontend chooses the text by `error.code` (`errors` in `km.js`) and never shows the English `message` of the server. A code without a text gets the one of `SERVER_ERROR`, so add new codes to `errors` and to `km.test.js`.
+4. **A status, reason or delivery method:** add its code to `codes` in `kmAdmin.js`. Until then the admin panel shows the code in English.
+5. **A package name or note:** the text that an admin types in the panel is shown as it is, so type it in Khmer. Only the English texts that the seeders and the API send are translated, by the patterns in `serverTexts` of `km.js`.
+
+---
+
+## 7. What the Tests Check
+
+`npm run test -- --run` fails when a text
+
+- has no Khmer letter,
+- contains a word or a spelling that this file rules out (`ទូទាត់`, `កុម្ម៉ង់`, `ម្តង`, `ប្តូរ`),
+- contains an invisible character,
+- is used in the code but missing in the files, or is in the files but no longer used.
