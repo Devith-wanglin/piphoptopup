@@ -1,0 +1,23 @@
+# For the production images, which are built from this folder. Secrets and local files must never get into an image.
+**
+!backend
+!frontend
+!docker/nginx
+!docker/php
+
+**/.env
+**/.env.*
+**/node_modules
+**/*.log
+backend/vendor
+backend/tests
+backend/bootstrap/cache/*
+backend/database/*.sqlite
+backend/public/hot
+backend/public/storage
+backend/storage/app/*
+backend/storage/framework/cache/*
+backend/storage/framework/sessions/*
+backend/storage/framework/views/*
+backend/storage/logs/*
+frontend/dist

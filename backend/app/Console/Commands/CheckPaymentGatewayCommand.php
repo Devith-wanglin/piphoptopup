@@ -1,0 +1,47 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Console\Commands;
+
+use App\Models\Order;
+use App\Services\Payment\BakongService;
+use Illuminate\Console\Command;
+use Throwable;
+
+/**
+ * For a new token or a new server: shows whether payments could be found, without an order and without a payment.
+ */
+class CheckPaymentGatewayCommand extends Command
+{
+    protected $signature = 'payments:check-gateway';
+
+    protected $description = 'Build a payment QR and ask the payment gateway about it, without saving or paying anything';
+
+    public function handle(BakongService $bakong): int
+    {
+        $order = new Order([
+            'order_number' => 'TKH-GATEWAY-CHECK',
+            'amount_khr' => 100,
+            'expires_at' => now()->addMinute(),
+        ]);
+
+        try {
+            $order->qr_string = $bakong->generateQr($order)['qr_string'];
+            $result = $bakong->checkTransactionByMd5($bakong->transactionMd5($order));
+        } catch (Throwable $e) {
+            $this->error('Failed: '.($e->getPrevious() ?? $e)->getMessage());
+
+            return self::FAILURE;
+        }
+
+        $this->info(sprintf(
+            'OK: driver %s built a QR of %d characters, and the gateway answered "%s".',
+            config('services.bakong.driver'),
+            strlen($order->qr_string),
+            $result['found'] ? 'paid' : 'not paid',
+        ));
+
+        return self::SUCCESS;
+    }
+}

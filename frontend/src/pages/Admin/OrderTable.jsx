@@ -1,11 +1,11 @@
 import { Link, useNavigate } from 'react-router-dom';
 import Table from '../../components/Table';
-import { formatPrice, formatUsd, formatUtc } from '../../utils/format';
+import { formatKhTime, formatPrice, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import { formatPlayerId } from '../../utils/playerId';
 import StatusBadge from './StatusBadge';
 
-const COLUMNS = ['Order number', 'Status', 'Package', 'Player', 'Amount', 'Profit', 'Created (UTC)'];
+const COLUMNS = ['Order number', 'Status', 'Package', 'Player', 'Amount', 'Profit', 'Created (KH time)'];
 
 export default function OrderTable({ orders, query }) {
   const navigate = useNavigate();
@@ -32,6 +32,9 @@ export default function OrderTable({ orders, query }) {
           </td>
           <td className="px-4 py-3">
             <StatusBadge status={order.status} />
+            {order.payment_mismatch_flag && (
+              <span className="mt-1 block whitespace-nowrap text-xs font-semibold text-red-700">Payment problem</span>
+            )}
           </td>
           <td className="px-4 py-3">
             <span className="block">{order.package_name}</span>
@@ -47,7 +50,7 @@ export default function OrderTable({ orders, query }) {
           >
             {formatUsd(order.profit_usd)}
           </td>
-          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatUtc(order.created_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatKhTime(order.created_at)}</td>
         </tr>
       ))}
     </Table>

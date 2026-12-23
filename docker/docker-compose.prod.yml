@@ -1,0 +1,171 @@
+# Production. The steps are in Docs/DEPLOYMENT.md. Run every command from the docker/ folder, with both options:
+#   docker compose --env-file ../.env.production -f docker-compose.prod.yml up -d --build
+#
+# The code is inside the images, so a new version needs a new build. Nothing here is mounted from the project folder.
+# The memory limits add up to about 3 GB, for a server with 4 GB.
+
+name: topupkh
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-app: &app
+  image: topupkh-app
+  env_file: ../.env.production
+  volumes:
+    - app_logs:/var/www/backend/storage/logs
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - app_net
+  restart: unless-stopped
+  logging: *logging
+
+services:
+
+  # The only service with open ports. It has the built React app, so there is no node container.
+  nginx:
+    image: topupkh-nginx
+    build:
+      context: ..
+      dockerfile: docker/nginx/Dockerfile.prod
+      args:
+        VITE_SUPPORT_URL: ${VITE_SUPPORT_URL:-}
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env.production and use --env-file ../.env.production}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - certbot_www:/var/www/certbot:ro
+    depends_on:
+      php:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsk -o /dev/null https://127.0.0.1/index.html"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - app_net
+    restart: unless-stopped
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 128M }
+
+  php:
+    <<: *app
+    build:
+      context: ..
+      dockerfile: docker/php/Dockerfile.prod
+    healthcheck:
+      test: ["CMD", "php", "-r", "exit(@fsockopen('127.0.0.1', 9000) ? 0 : 1);"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    deploy:
+      resources:
+        limits: { cpus: "1.50", memory: 768M }
+
+  # Delivers paid orders and sends alerts. It stops by itself every hour to free memory, and Docker starts it again.
+  queue:
+    <<: *app
+    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --max-time=3600
+    # A running delivery gets the time to finish when the container is stopped.
+    stop_grace_period: 70s
+    deploy:
+      resources:
+        limits: { cpus: "0.75", memory: 384M }
+
+  # Finds payments every 10 seconds. Without it, no order is ever paid. Never run it twice.
+  scheduler:
+    <<: *app
+    command: php artisan schedule:work
+    stop_grace_period: 60s
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+
+  mysql:
+    image: mysql:8.0
+    command: --innodb-buffer-pool-size=512M
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:?Set DB_DATABASE in .env.production}
+      MYSQL_USER: ${DB_USERNAME:?Set DB_USERNAME in .env.production}
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.production}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env.production}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      # TCP instead of the socket, because the first start runs a temporary server without TCP.
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysqladmin ping -h 127.0.0.1 -u $$MYSQL_USER --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+    networks:
+      - app_net
+    restart: unless-stopped
+    stop_grace_period: 60s
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: "1.00", memory: 1G }
+
+  # Holds the queue, so it saves to disk and never throws keys away when it is full.
+  redis:
+    image: redis:7-alpine
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --maxmemory
+      - 192mb
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env.production}
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - app_net
+    restart: unless-stopped
+    logging: *logging
+    deploy:
+      resources:
+        limits: { cpus: "0.50", memory: 256M }
+
+  # Not started by "up". Docs/DEPLOYMENT.md shows how to get and renew the certificate with it.
+  certbot:
+    image: certbot/certbot
+    profiles: ["certbot"]
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - certbot_www:/var/www/certbot
+
+networks:
+  app_net:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+  app_logs:
+  letsencrypt:
+  certbot_www:

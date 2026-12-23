@@ -14,6 +14,7 @@ export const ORDER = {
   cost_usd: '0.80',
   profit_usd: '0.19',
   supplier_ref: null,
+  payment_mismatch_flag: false,
   created_at: '2025-01-01T12:00:00Z',
   completed_at: null,
   fulfillment_attempts: [],

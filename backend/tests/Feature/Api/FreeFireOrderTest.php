@@ -56,9 +56,11 @@ class FreeFireOrderTest extends TestCase
 
     public function test_it_creates_an_order_without_a_zone(): void
     {
-        $this->postJson('/api/orders', $this->payload())
-            ->assertStatus(201)
+        $response = $this->postJson('/api/orders', $this->payload());
+
+        $response->assertStatus(201)
             ->assertExactJson([
+                'public_token' => Order::sole()->public_token,
                 ...self::SUMMARY,
                 'payment' => [...self::PAYMENT, 'reference' => 'TKH-20250101-0001'],
                 'created_at' => '2025-01-01T12:00:00Z',

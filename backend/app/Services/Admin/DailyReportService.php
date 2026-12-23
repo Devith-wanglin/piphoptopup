@@ -7,6 +7,7 @@ namespace App\Services\Admin;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use App\Services\Orders\OrderProfitService;
+use App\Support\BusinessDay;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
@@ -17,14 +18,13 @@ class DailyReportService
 
     /**
      * Completed orders count on the day they were completed, the other two states on the day the order was created.
-     * A day runs from 00:00 to 23:59 UTC. The exact rules are in API-CONTRACT.md, Section 5.7.
+     * A day runs from midnight to midnight in Cambodia. The exact rules are in API-CONTRACT.md, Section 5.7.
      *
      * @return array<string, mixed>
      */
     public function forDate(string $date): array
     {
-        $day = CarbonImmutable::parse($date, 'UTC');
-        $range = [$day->startOfDay(), $day->endOfDay()];
+        $range = BusinessDay::range($date);
 
         $completed = Order::with(['game', 'package'])
             ->where('status', OrderStatus::Completed)

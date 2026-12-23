@@ -73,6 +73,8 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 
 ## 3. Docker Containers
 
+This is the development setup (`docker-compose.yml`). For production, see "Production deploy" in Section 11.
+
 | Service | Image | Port | Volume | Purpose |
 |---|---|---|---|---|
 | `nginx` | nginx:1.25-alpine | 80 | `./docker/nginx/default.conf` | Laravel API. It does not serve the React pages in development |
@@ -104,13 +106,21 @@ project/
 │   │   │   │   └── EnsureAdminRole.php   # role:admin, runs after auth:sanctum
 │   │   │   └── Requests/             # Form validation
 │   │   ├── Models/                   # Eloquent models
+│   │   ├── Support/
+│   │   │   └── BusinessDay.php       # What "a day" is: midnight to midnight in Cambodia
 │   │   ├── Services/                 # Business logic
 │   │   │   ├── Admin/
 │   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
 │   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
+<<<<<<< HEAD
+│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one day in Cambodia
+│   │   │   ├── Health/
+│   │   │   │   └── HealthCheckService.php   # Database and Redis check for GET /healthz
+=======
 │   │   │   │   ├── AdminPinService.php      # Lists the Roblox PINs with masked codes, and adds new ones
 │   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
+>>>>>>> origin/main
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -125,6 +135,7 @@ project/
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
 │   │   │   │   ├── BakongDriver.php         # Real gateway, stub until Bakong credentials exist
 │   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
+│   │   │   │   ├── PaymentMismatchService.php # Flags orders with a wrong payment, and settles them
 │   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
 │   │   │   │   ├── BakongWebhookService.php # Checks the webhook signature, then confirms the payment
 │   │   │   │   ├── PaymentAlertService.php  # Admin alerts about payments
@@ -140,7 +151,7 @@ project/
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
 │   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
-│   │   │   │   └── TelegramDriver.php       # Sends alerts with the Telegram Bot API
+│   │   │   │   └── RealTelegramDriver.php   # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
 │   │   │       ├── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
@@ -188,10 +199,19 @@ project/
 ├── docker/
 │   ├── nginx/
 │   │   ├── default.conf              # Development: API only
-│   │   └── production.conf           # Production: React pages and API
+│   │   ├── production.conf           # Production: HTTPS, React pages and API
+│   │   ├── security-headers.conf     # Production: headers for every answer
+│   │   └── Dockerfile.prod           # Production: builds the React app into Nginx
 │   ├── php/
-│   │   └── Dockerfile
-│   └── docker-compose.yml
+│   │   ├── Dockerfile                # Development
+│   │   ├── Dockerfile.prod           # Production: Laravel with its packages
+│   │   ├── entrypoint.prod.sh        # Production: caches the settings at the start
+│   │   ├── production.ini            # Production: PHP settings
+│   │   └── production-fpm.conf       # Production: number of PHP processes
+│   ├── docker-compose.yml            # Development
+│   └── docker-compose.prod.yml       # Production
+│
+├── .env.production.example           # Every production setting, without secrets
 │
 ├── docs/
 │   ├── PRD.md                        # Master PRD
@@ -199,6 +219,7 @@ project/
 │   ├── PRD-Phase2-FreeFire.md
 │   ├── PRD-Phase3-Roblox.md
 │   ├── ARCHITECTURE.md               # THIS FILE
+│   ├── DEPLOYMENT.md                 # How to put the app on a server
 │   └── ROADMAP.md
 │
 ├── postman/
@@ -285,12 +306,15 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
-- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
+- `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
+- **Time zone:** the database, the application (`app.timezone`) and the API use UTC. Only `BusinessDay` knows the time zone of the business, `Asia/Phnom_Penh`. Order numbers, the order filter and the daily report get their days from it, so never compare a date with a timestamp column directly.
 - `personal_access_tokens` belongs to Laravel Sanctum. It holds the admin tokens as SHA-256 hashes, with their expiry time.
 - `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 
 **Indexes:**
 - `orders.order_number` (unique)
+- `orders.public_token` (unique)
 - `orders.status` (for admin filtering + queue scans)
 - `transactions.external_ref` (unique — idempotency guard)
 - `pin_codes.status` + `pin_codes.value_usd` (find an available code), `pin_codes.code_hash` (unique)
@@ -304,7 +328,12 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
+<<<<<<< HEAD
+| `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
+| `NotifyAdminJob` | default | 40s | 2, waits 10s | Admin alert through `TG_DRIVER` |
+=======
 | `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
+>>>>>>> origin/main
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
 **Scheduled command:**
@@ -314,7 +343,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 | `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of unpaid orders |
 
 **`payments:poll-pending` steps:**
-1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. `GET /api/orders/{order_number}` does this too, but nobody calls it after the customer has closed the page.
+1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. Reading an order does this too, but nobody reads it after the customer has closed the page.
 2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose `expires_at` is less than 15 minutes ago. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
 3. Ask the gateway about each order with `md5(qr_string)`.
 4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
@@ -323,7 +352,8 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - **Slow on Windows bind mounts:** when the project folder is on a Windows drive, starting PHP took about 34 seconds in our test, so polls run far less often than every 10 seconds. On the container's own disk, a poll took under 1 second.
 - The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
 - **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
-- **Known limitation, launch blocker:** polling cannot detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+- **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
+- **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
 **`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
@@ -355,11 +385,15 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | Duplicate fulfillment | Idempotency check on `transactions.external_ref` + `DB::transaction()` + `lockForUpdate()` |
 | Race condition on PIN | Phase 3: `lockForUpdate()` inside transaction; status `available → reserved → sold` |
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
-| API abuse | `throttle:60,1` middleware on all public routes, `throttle:120,1` per admin on admin routes |
+| API abuse | Own limits per IP for new orders (10 per minute) and lookups (20), per order for the order status (60), 60 for the rest, 120 per admin on admin routes. See `API-CONTRACT.md` Section 1 |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
+| Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
-| HTTPS downgrade | Not configured yet, launch blocker: Nginx redirects 80 → 443; HSTS enabled |
+| HTTPS downgrade | `production.conf` redirects 80 → 443 and sends HSTS |
+| Script from another site, page in a frame | `security-headers.conf`: Content-Security-Policy, X-Frame-Options and others |
+| Debug mode in production | `AppServiceProvider` switches `app.debug` off when `APP_ENV=production`, whatever `APP_DEBUG` says |
+| Mock drivers in production | Lookup and payment answer 503, delivery goes to `manual_review`, alerts fail loudly |
 | Invalid game IDs | Server-side validation on every lookup and order creation |
 | Supplier downtime | Auto-fallback to `manual_review` + Telegram alert |
 
@@ -414,7 +448,10 @@ interface SupplierInterface {
 - `RobloxPinDriver` delivers Roblox gift cards. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder, so production refuses it: new orders answer 503, and paid orders go to `manual_review`.
 - `PinSupplierInterface` is for shops where we can buy codes to refill the stock. `FazerCardsPinSupplier` is a stub that nothing calls yet.
 
-**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `telegram`). The default is `telegram` in production and `log` elsewhere. An empty token only logs a warning.
+**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production and `log` elsewhere.
+- `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection, a 429 and a 5xx are tried two more times. A wrong token or chat ID is not. The error text never contains the token.
+- **Production guard:** with `TG_DRIVER=log`, an empty token or an empty chat ID, every alert fails with `NotificationUnavailableException` (status 503). Alerts run in the queue, so no customer sees the error. The job ends up in `failed_jobs`, and the text of the alert is in the application log as `telegram.not_ready_in_production`.
+- Outside production, an empty token or chat ID only logs a warning.
 
 ```
 SupplierInterface
@@ -467,7 +504,7 @@ SMILEONE_API_KEY=
 SUPPLIER_MARKUP_PERCENT=10
 
 # Telegram
-TG_DRIVER=log                    # log | telegram; use telegram in production
+TG_DRIVER=log                    # log | real; production refuses log
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
 
@@ -478,7 +515,7 @@ VITE_SUPPORT_URL=                # link to customer support, for example https:/
 
 **Rules:**
 - Never commit `.env` — only `.env.example`.
-- Production uses a separate `.env.production` mounted at deploy time.
+- Production uses `.env.production` in the project root. Copy it from `.env.production.example`. Git ignores it, and `.dockerignore` keeps it out of the images.
 - Rotate Bakong token and supplier API key quarterly.
 
 ---
@@ -538,6 +575,7 @@ npx shadcn@latest add dialog
 |---|---|---|
 | React pages (`/`, `/admin/*`) | Vite on port 5173 | Nginx with `docker/nginx/production.conf`, from the files of `npm run build` |
 | Address without a file, for example `/admin/orders/5` | Vite sends `index.html` | `try_files $uri /index.html` |
+| `/healthz`, `/up` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 | `/api/*` | Vite forwards it to `nginx` | The same Nginx sends it to PHP-FPM |
 | `/webhook/*` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 
@@ -546,35 +584,20 @@ npx shadcn@latest add dialog
 - `production.conf` expects the content of `frontend/dist` in `/var/www/frontend`, and the PHP container under the name `php` with the code in `/var/www/backend`.
 - A missing file in `/assets/` is a 404 and never `index.html`. `index.html` is not cached, so customers get a new version at once.
 
-Try the production configuration next to the running development containers (in Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first):
-```bash
-cd docker
-docker compose exec node npm run build
-docker run --rm --network docker_app_net -p 8088:80 \
-  -v "$PWD/nginx/production.conf:/etc/nginx/conf.d/default.conf:ro" \
-  -v "$PWD/../frontend/dist:/var/www/frontend:ro" nginx:1.25-alpine
-# Access: http://localhost:8088/admin/orders
-```
+`production.conf` is a template. The image from `docker/nginx/Dockerfile.prod` fills in the domain when it starts, and it needs a certificate. So it does not run next to the development containers.
 
 ### Production deploy
-`docker-compose.prod.yml` is not written yet (launch blocker). These are the planned steps:
-```bash
-# Build & push images
-docker compose -f docker-compose.prod.yml build
-docker compose -f docker-compose.prod.yml push
+`DEPLOYMENT.md` has every step: server, domain, HTTPS, first start, checks, backups, monitoring and updates.
 
-# On server
-docker compose -f docker-compose.prod.yml pull
-docker compose -f docker-compose.prod.yml up -d
-docker compose exec php php artisan migrate --force
-docker compose exec php php artisan config:cache
-docker compose exec php php artisan route:cache
-```
+- `docker/docker-compose.prod.yml` runs `nginx`, `php`, `queue`, `scheduler`, `mysql` and `redis`. There is no `node` container: the React app is built into the Nginx image. Only ports 80 and 443 are open.
+- The code is copied into the images, and no source folder is mounted. A new version needs `build` and `up -d`.
+- The settings come from `.env.production` in the project root. The containers get them as environment variables. The start script (`docker/php/entrypoint.prod.sh`) then runs `config:cache` and `route:cache`, so a changed setting needs a new start of the containers.
+- Every container has a memory and a CPU limit, together about 3 GB.
 
 **First admin in production:**
-1. Set `ADMIN_INITIAL_PASSWORD` in the production `.env`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
-2. Run `php artisan config:cache`, then `php artisan db:seed --force`. This creates `admin@topupkh.com`, both games and their packages with placeholder prices.
-3. Remove `ADMIN_INITIAL_PASSWORD` from `.env` and run `php artisan config:cache` again, because the cache file contains the password too.
+1. Set `ADMIN_INITIAL_PASSWORD` in `.env.production`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
+2. Run `php artisan db:seed --force` in a new container (`DEPLOYMENT.md`, step 6). This creates `admin@topupkh.com`, both games and their packages with placeholder prices.
+3. Remove the value from `.env.production` and start the containers again, because their settings contain the password too.
 
 - Running `db:seed` again is safe: it skips the admin when any admin exists.
 - To change the password later, open `php artisan tinker` and run the lines below. The password is hashed automatically, and the last line logs out all devices.
@@ -599,9 +622,6 @@ php artisan payments:poll-pending     # check pending payments once
 - The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`).
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
-- HTTPS via Let's Encrypt (certbot) or Cloudflare.
-- Daily MySQL backup → `mysqldump` to S3.
-- Queue workers run as supervisor-managed processes.
 - Monitoring: Telegram alerts for `manual_review` count > threshold.
 
 ---
@@ -638,12 +658,18 @@ php artisan payments:poll-pending     # check pending payments once
 | `POST` | `/api/freefire/lookup` | 2 | Fetch nickname by UID |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
+<<<<<<< HEAD
+| `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
+| `GET` | `/api/orders/{order_number}` | 1 | Same answer, deprecated: order numbers can be guessed |
+=======
 | `GET` | `/api/orders/{order_number}` | 1 | Poll order status |
 | `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `pin_token` |
+>>>>>>> origin/main
 
-### Webhooks
+### Webhooks and monitoring
 | Method | Endpoint | Phase | Purpose |
 |---|---|---|---|
+| `GET` | `/healthz` | 2 | 200 when the database and Redis work, otherwise 503 |
 | `POST` | `/webhook/bakong` | 1 | Payment confirmation (md5 verified) |
 
 ### Admin (auth required)
@@ -654,6 +680,7 @@ php artisan payments:poll-pending     # check pending payments once
 | `GET` | `/api/admin/orders` | List + filter orders, with cost and profit |
 | `GET` | `/api/admin/orders/{id}` | One order with its payments |
 | `PATCH` | `/api/admin/orders/{id}/status` | Settle an order in manual review as completed or failed |
+| `PATCH` | `/api/admin/orders/{id}/payment-mismatch` | Settle a payment problem with a note |
 | `GET` | `/api/admin/packages?game={slug}` | List all packages with cost price, inactive included |
 | `POST` | `/api/admin/packages` | Create a package |
 | `PATCH` | `/api/admin/packages/{id}` | Edit a package |

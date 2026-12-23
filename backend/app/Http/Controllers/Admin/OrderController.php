@@ -7,8 +7,10 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\OrderStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListOrdersRequest;
+use App\Http\Requests\Admin\ResolvePaymentMismatchRequest;
 use App\Http\Requests\Admin\UpdateOrderStatusRequest;
 use App\Services\Admin\AdminOrderService;
+use App\Services\Payment\PaymentMismatchService;
 use Illuminate\Http\JsonResponse;
 
 class OrderController extends Controller
@@ -33,5 +35,15 @@ class OrderController extends Controller
         );
 
         return response()->json(['data' => $order], 200);
+    }
+
+    public function resolvePaymentMismatch(
+        ResolvePaymentMismatchRequest $request,
+        string $id,
+        PaymentMismatchService $service,
+    ): JsonResponse {
+        return response()->json([
+            'data' => $service->resolve($id, $request->validated('note'), $request->user()->id),
+        ], 200);
     }
 }

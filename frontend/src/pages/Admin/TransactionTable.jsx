@@ -1,7 +1,7 @@
 import Table from '../../components/Table';
-import { formatStatus, formatUtc } from '../../utils/format';
+import { formatKhTime, formatStatus } from '../../utils/format';
 
-const COLUMNS = ['ID', 'Status', 'Amount', 'Gateway', 'Reference', 'Received (UTC)', 'Payload'];
+const COLUMNS = ['ID', 'Status', 'Amount', 'Gateway', 'Reference', 'Received (KH time)', 'Payload'];
 
 export default function TransactionTable({ transactions }) {
   return (
@@ -15,7 +15,7 @@ export default function TransactionTable({ transactions }) {
           </td>
           <td className="px-4 py-3">{transaction.gateway}</td>
           <td className="px-4 py-3">{transaction.external_ref}</td>
-          <td className="whitespace-nowrap px-4 py-3">{formatUtc(transaction.created_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3">{formatKhTime(transaction.created_at)}</td>
           <td className="px-4 py-3">
             <details>
               <summary className="cursor-pointer font-semibold text-indigo-700">Show</summary>

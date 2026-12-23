@@ -7,9 +7,13 @@ import Card from '../../components/Card';
 import DetailList from '../../components/DetailList';
 import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
-import { formatPrice, formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import { formatKhTime, formatPrice, formatStatus, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
+<<<<<<< HEAD
+import PaymentMismatch from './PaymentMismatch';
+=======
 import AttemptTable from './AttemptTable';
+>>>>>>> origin/main
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
 import TransactionTable from './TransactionTable';
@@ -21,8 +25,8 @@ export default function OrderDetailPage() {
   const { data: order, error, isLoading, reload } = useFetch(load);
   const [message, setMessage] = useState(null);
 
-  const handleSettled = (status) => {
-    setMessage(`The order is now ${status}.`);
+  const showResult = (text) => {
+    setMessage(text);
     reload();
   };
 
@@ -46,7 +50,12 @@ export default function OrderDetailPage() {
               </Button>
             </div>
           </div>
-          {order.status === 'manual_review' && <ReviewActions order={order} onSettled={handleSettled} />}
+          {order.status === 'manual_review' && (
+            <ReviewActions order={order} onSettled={(status) => showResult(`The order is now ${status}.`)} />
+          )}
+          {order.payment_mismatch_notes && (
+            <PaymentMismatch order={order} onResolved={() => showResult('The payment problem is settled.')} />
+          )}
           <div className="grid items-start gap-4 md:grid-cols-2">
             <Card>
               <h2 className="font-bold">Order</h2>
@@ -73,10 +82,10 @@ export default function OrderDetailPage() {
                   ['Amount', formatPrice(order.amount_usd, order.amount_khr)],
                   ['Cost', formatUsd(order.cost_usd)],
                   [order.status === 'completed' ? 'Profit' : 'Profit if completed', formatUsd(order.profit_usd)],
-                  ['Created (UTC)', formatUtc(order.created_at)],
-                  ['Expires (UTC)', formatUtc(order.expires_at)],
-                  ['Paid (UTC)', formatUtc(order.paid_at)],
-                  ['Completed (UTC)', formatUtc(order.completed_at)],
+                  ['Created (KH time)', formatKhTime(order.created_at)],
+                  ['Expires (KH time)', formatKhTime(order.expires_at)],
+                  ['Paid (KH time)', formatKhTime(order.paid_at)],
+                  ['Completed (KH time)', formatKhTime(order.completed_at)],
                 ]}
               />
             </Card>

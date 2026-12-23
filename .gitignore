@@ -1,6 +1,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 node_modules/
 vendor/
 storage/logs/*
@@ -13,6 +14,7 @@ build/
 .env
 .env.*
 !.env.example
+!.env.production.example
 node_modules/
 vendor/
 storage/logs/*

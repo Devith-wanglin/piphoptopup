@@ -9,7 +9,11 @@ use App\Enums\PinCodeStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+<<<<<<< HEAD
+use Illuminate\Support\Str;
+=======
 use Illuminate\Database\Eloquent\Relations\HasOne;
+>>>>>>> origin/main
 
 class Order extends Model
 {
@@ -40,6 +44,8 @@ class Order extends Model
         'fulfillment_ref',
         'age_verified',
         'paid_at',
+        'payment_mismatch_flag',
+        'payment_mismatch_notes',
         'completed_at',
     ];
 
@@ -48,7 +54,16 @@ class Order extends Model
      */
     protected $hidden = [
         'cost_price_snapshot',
+        'public_token',
     ];
+
+    protected static function booted(): void
+    {
+        // Version 4 is random. Other versions contain the time, which makes a token easier to guess.
+        static::creating(function (Order $order): void {
+            $order->public_token ??= (string) Str::uuid();
+        });
+    }
 
     /**
      * @return array<string, string>
@@ -62,6 +77,7 @@ class Order extends Model
             'expires_at' => 'datetime',
             'status' => OrderStatus::class,
             'paid_at' => 'datetime',
+            'payment_mismatch_flag' => 'boolean',
             'completed_at' => 'datetime',
             'age_verified' => 'boolean',
         ];

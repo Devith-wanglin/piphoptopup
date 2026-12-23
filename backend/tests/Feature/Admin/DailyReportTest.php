@@ -75,12 +75,12 @@ class DailyReportTest extends TestCase
             ->assertJsonPath('data.profit_usd', '0.28');
     }
 
-    public function test_a_day_runs_from_midnight_to_midnight_utc(): void
+    public function test_a_day_runs_from_midnight_to_midnight_in_cambodia(): void
     {
-        $this->createCompletedOrder('1.00', '0.50', '2024-12-31 23:59:59');
-        $this->createCompletedOrder('2.00', '0.50', '2025-01-01 00:00:00');
-        $this->createCompletedOrder('4.00', '0.50', '2025-01-01 23:59:59');
-        $this->createCompletedOrder('8.00', '0.50', '2025-01-02 00:00:00');
+        $this->createCompletedOrder('1.00', '0.50', '2024-12-31 16:59:59');
+        $this->createCompletedOrder('2.00', '0.50', '2024-12-31 17:00:00');
+        $this->createCompletedOrder('4.00', '0.50', '2025-01-01 16:59:59');
+        $this->createCompletedOrder('8.00', '0.50', '2025-01-01 17:00:00');
 
         $this->getReport('2024-12-31')->assertJsonPath('data.revenue_usd', '1.00');
         $this->getReport('2025-01-01')->assertJsonPath('data.revenue_usd', '6.00');
@@ -91,8 +91,8 @@ class DailyReportTest extends TestCase
     {
         $this->createOrder(['status' => OrderStatus::Completed, 'created_at' => '2024-12-31 10:00:00', 'completed_at' => '2025-01-01 10:00:00']);
         $this->createOrder(['status' => OrderStatus::ManualReview, 'created_at' => '2024-12-31 10:00:00', 'paid_at' => '2025-01-01 10:00:00']);
-        $this->createOrder(['status' => OrderStatus::ManualReview, 'created_at' => '2025-01-01 00:00:00']);
-        $this->createOrder(['status' => OrderStatus::Failed, 'created_at' => '2025-01-01 23:59:59']);
+        $this->createOrder(['status' => OrderStatus::ManualReview, 'created_at' => '2024-12-31 17:00:00']);
+        $this->createOrder(['status' => OrderStatus::Failed, 'created_at' => '2025-01-01 16:59:59']);
         $this->createOrder(['status' => OrderStatus::Failed, 'created_at' => '2025-01-01 10:00:00', 'completed_at' => '2025-01-01 10:00:00']);
         $this->createOrder(['status' => OrderStatus::PendingPayment]);
         $this->createOrder(['status' => OrderStatus::Paid]);

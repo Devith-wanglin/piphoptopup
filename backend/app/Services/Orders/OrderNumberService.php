@@ -4,17 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services\Orders;
 
+use App\Support\BusinessDay;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 
 class OrderNumberService
 {
     /**
-     * Reserve the next order number of the given day, such as TKH-20250101-0001.
+     * Reserve the next order number at the given moment, such as TKH-20250101-0001.
+     * The date is the date in Cambodia, and the counter starts again at midnight there.
      */
-    public function nextForDate(CarbonInterface $date): string
+    public function nextFor(CarbonInterface $moment): string
     {
-        $day = $date->format('Y-m-d');
+        $day = BusinessDay::dateOf($moment);
 
         // Runs before the transaction on purpose. MySQL keeps a shared lock after an ignored duplicate insert,
         // so two transactions doing this insert and then locking the row would deadlock.
@@ -27,6 +29,6 @@ class OrderNumberService
             return $next;
         });
 
-        return sprintf('TKH-%s-%04d', $date->format('Ymd'), $number);
+        return sprintf('TKH-%s-%04d', str_replace('-', '', $day), $number);
     }
 }

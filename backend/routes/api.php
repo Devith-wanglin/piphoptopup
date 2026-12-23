@@ -14,20 +14,27 @@ use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
 use Illuminate\Support\Facades\Route;
 
+// Limits are per IP address. The third value gives a limit its own counter. Without it, all of them would share one.
 Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/games', [GameController::class, 'index']);
     Route::get('/packages', [PackageController::class, 'index']);
-    Route::post('/mlbb/lookup', [MlbbController::class, 'lookup']);
-    Route::post('/freefire/lookup', [FreeFireController::class, 'lookup']);
-    Route::post('/orders', [OrderController::class, 'store']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });
 
+<<<<<<< HEAD
+// These call other services or create data, so they allow less.
+Route::post('/mlbb/lookup', [MlbbController::class, 'lookup'])->middleware('throttle:20,1,mlbb-lookup');
+Route::post('/freefire/lookup', [FreeFireController::class, 'lookup'])->middleware('throttle:20,1,freefire-lookup');
+Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:10,1,create-order');
+
+// The limit is per order, see AppServiceProvider.
+Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken'])->middleware('throttle:order-status');
+=======
 // POST, because the token must not be part of an address, and addresses end up in logs.
 Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->middleware('throttle:20,1,order-pin');
+>>>>>>> origin/main
 
 Route::prefix('admin')->group(function (): void {
-    // The third value gives this limit its own counter. Without it, the public API calls of the same IP would count too.
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');
 
     Route::middleware(['auth:sanctum', 'role:admin', 'throttle:120,1,admin'])->whereNumber('id')->group(function (): void {
@@ -35,6 +42,7 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
+        Route::patch('/orders/{id}/payment-mismatch', [AdminOrderController::class, 'resolvePaymentMismatch']);
         Route::get('/packages', [AdminPackageController::class, 'index']);
         Route::post('/packages', [AdminPackageController::class, 'store']);
         Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);

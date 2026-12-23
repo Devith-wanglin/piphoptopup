@@ -1,24 +1,28 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
 {
-    /**
-     * Register any application services.
-     */
-    public function register(): void
-    {
-        //
-    }
-
-    /**
-     * Bootstrap any application services.
-     */
     public function boot(): void
     {
-        //
+        // Error pages with debug mode show settings and code, so a forgotten APP_DEBUG=true must not count here.
+        if ($this->app->environment('production')) {
+            config(['app.debug' => false]);
+        }
+
+        // Every waiting customer asks 20 times per minute, and customers on one Wi-Fi or mobile carrier share an IP
+        // address. So each order has its own limit. The second limit is only there to stop floods from one address.
+        RateLimiter::for('order-status', fn (Request $request): array => [
+            Limit::perMinute(60)->by("order:{$request->ip()}:{$request->route('publicToken')}"),
+            Limit::perMinute(600)->by("ip:{$request->ip()}"),
+        ]);
     }
 }

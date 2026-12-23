@@ -16,12 +16,13 @@ export const saveActiveOrder = (order) => {
 
 /**
  * The saved status may be outdated, so it is left out. A paid order must never show its QR again.
+ * An order can only be read with its token, so an entry without one is of no use.
  */
 export const loadActiveOrder = () => {
   try {
     const order = JSON.parse(localStorage.getItem(STORAGE_KEY));
 
-    return order && Date.now() < order.localExpiresAt + MAX_AGE_MS ? { ...order, status: null } : null;
+    return order?.public_token && Date.now() < order.localExpiresAt + MAX_AGE_MS ? { ...order, status: null } : null;
   } catch {
     return null;
   }

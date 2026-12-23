@@ -14,9 +14,12 @@ use App\Models\Order;
 use App\Models\Transaction;
 use App\Services\Orders\FulfillmentService;
 use App\Services\Orders\OrderProfitService;
+<<<<<<< HEAD
+use App\Support\BusinessDay;
+=======
 use App\Services\Roblox\PinStockService;
+>>>>>>> origin/main
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -31,7 +34,7 @@ class AdminOrderService
     ) {}
 
     /**
-     * List orders, newest first. `from` and `to` are UTC days and compare with created_at.
+     * List orders, newest first. `from` and `to` are days in Cambodia and compare with created_at.
      *
      * @param  array<string, mixed>  $filters
      * @return array{data: list<array<string, mixed>>, meta: array<string, int>}
@@ -42,8 +45,8 @@ class AdminOrderService
             ->when($filters['status'] ?? null, fn (Builder $query, string $status): Builder => $query->where('status', $status))
             ->when($filters['game'] ?? null, fn (Builder $query, string $slug): Builder => $query->whereRelation('game', 'slug', $slug))
             ->when($filters['order_number'] ?? null, fn (Builder $query, string $number): Builder => $query->where('order_number', $number))
-            ->when($filters['from'] ?? null, fn (Builder $query, string $date): Builder => $query->where('created_at', '>=', Carbon::parse($date)->startOfDay()))
-            ->when($filters['to'] ?? null, fn (Builder $query, string $date): Builder => $query->where('created_at', '<=', Carbon::parse($date)->endOfDay()))
+            ->when($filters['from'] ?? null, fn (Builder $query, string $date): Builder => $query->where('created_at', '>=', BusinessDay::range($date)[0]))
+            ->when($filters['to'] ?? null, fn (Builder $query, string $date): Builder => $query->where('created_at', '<=', BusinessDay::range($date)[1]))
             ->orderByDesc('id')
             ->paginate(
                 perPage: (int) ($filters['per_page'] ?? self::DEFAULT_PER_PAGE),
@@ -74,6 +77,7 @@ class AdminOrderService
         return [
             ...$this->summary($order),
             'failure_reason' => $order->failure_reason,
+            'payment_mismatch_notes' => $order->payment_mismatch_notes,
             'payment_method' => $order->payment_method,
             'expires_at' => $order->expires_at?->toIso8601ZuluString(),
             'paid_at' => $order->paid_at?->toIso8601ZuluString(),
@@ -184,6 +188,7 @@ class AdminOrderService
             'cost_usd' => $this->profits->cost($order),
             'profit_usd' => $this->profits->profit($order),
             'supplier_ref' => $order->supplier_ref,
+            'payment_mismatch_flag' => $order->payment_mismatch_flag,
             'created_at' => $order->created_at->toIso8601ZuluString(),
             'completed_at' => $order->completed_at?->toIso8601ZuluString(),
         ];

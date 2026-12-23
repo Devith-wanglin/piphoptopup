@@ -20,7 +20,10 @@ class PaymentConfirmationService
 {
     private const array CURRENCIES = ['USD', 'KHR'];
 
-    public function __construct(private readonly PaymentAlertService $alerts) {}
+    public function __construct(
+        private readonly PaymentAlertService $alerts,
+        private readonly PaymentMismatchService $mismatches,
+    ) {}
 
     /**
      * Record a payment that the gateway confirmed. Every payment for a known order is stored.
@@ -114,7 +117,8 @@ class PaymentConfirmationService
                 'failure_reason' => TransactionStatus::AmountMismatch->value,
                 'paid_at' => now(),
             ]);
-            $this->alerts->send(AdminAlert::AmountMismatch, $payload);
+            $this->mismatches->flag($order, $this->describeWrongAmount($order, $payload));
+            $this->alerts->send(AdminAlert::AmountMismatch, $payload, $this->expected($order, $payload));
 
             return TransactionStatus::AmountMismatch->value;
         }
@@ -140,7 +144,12 @@ class PaymentConfirmationService
             'failure_reason' => $keepsReason ? $order->failure_reason : TransactionStatus::LatePayment->value,
             'paid_at' => $order->paid_at ?? now(),
         ]);
-        $this->alerts->send(AdminAlert::LatePayment, $payload);
+
+        if (! $this->amountMatches($order, $payload)) {
+            $this->mismatches->flag($order, $this->describeWrongAmount($order, $payload));
+        }
+
+        $this->alerts->send(AdminAlert::LatePayment, $payload, $this->expected($order, $payload));
 
         return TransactionStatus::LatePayment->value;
     }
@@ -165,12 +174,18 @@ class PaymentConfirmationService
     }
 
     /**
+     * Nothing was due any more, so the whole amount is too much. The order keeps its status: its delivery goes on.
+     *
      * @param  array<string, mixed>  $payload
      * @param  array<string, mixed>  $raw
      */
     private function recordDuplicatePayment(Order $order, string $reference, array $payload, array $raw): string
     {
         $this->createTransaction($order, $reference, TransactionStatus::DuplicatePayment, $payload, $raw);
+        $this->mismatches->flag(
+            $order,
+            "Received another payment of {$payload['amount']} {$payload['currency']} (transaction {$payload['transaction_hash']}).",
+        );
         $this->alerts->send(AdminAlert::DuplicatePayment, $payload);
 
         return TransactionStatus::DuplicatePayment->value;
@@ -203,8 +218,29 @@ class PaymentConfirmationService
      */
     private function amountMatches(Order $order, array $payload): bool
     {
-        $expected = $payload['currency'] === 'KHR' ? $order->amount_khr : $order->amount_usd;
+        return $payload['amount'] === $this->amountDue($order, $payload['currency']);
+    }
 
-        return $payload['amount'] === number_format((float) $expected, 2, '.', '');
+    private function amountDue(Order $order, string $currency): string
+    {
+        return number_format((float) ($currency === 'KHR' ? $order->amount_khr : $order->amount_usd), 2, '.', '');
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function describeWrongAmount(Order $order, array $payload): string
+    {
+        return "Received {$payload['amount']} {$payload['currency']} instead of "
+            ."{$this->amountDue($order, $payload['currency'])} {$payload['currency']} (transaction {$payload['transaction_hash']}).";
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{expected: string}
+     */
+    private function expected(Order $order, array $payload): array
+    {
+        return ['expected' => "{$this->amountDue($order, $payload['currency'])} {$payload['currency']}"];
     }
 }

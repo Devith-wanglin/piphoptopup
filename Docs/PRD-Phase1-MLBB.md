@@ -42,6 +42,7 @@ POST  /api/admin/logout
 GET   /api/admin/orders               → list + filters, cost and profit
 GET   /api/admin/orders/{id}          → order + payments
 PATCH /api/admin/orders/{id}/status   → manual_review → completed | failed
+PATCH /api/admin/orders/{id}/payment-mismatch → settle a wrong or second payment
 GET   /api/admin/packages?game=mlbb   → all packages with cost price
 POST  /api/admin/packages
 PATCH /api/admin/packages/{id}
@@ -68,24 +69,23 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 - [ ] Bakong: write the real `BakongDriver` (currently a stub), then set `BAKONG_DRIVER=bakong` + real credentials. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Bakong: confirm the NBC API with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, the token lifetime, and whether a webhook exists. If NBC expects another hash, every paid order looks unpaid.
 - [ ] Smile.one delivery: write the real driver, then set `SUPPLIER_DRIVER=smileone` + real credentials. Mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
-- [ ] Telegram: set `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about orders in manual review, late payments or duplicate payments.
+- [ ] Telegram: set `TG_DRIVER=real`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` on the server. The driver is ready and sent a real test message on 2026-12-23. Without these settings, nobody is told about orders in manual review, late payments or duplicate payments.
 - [ ] If webhooks are used, set `BAKONG_WEBHOOK_SECRET`, and check our signature formula against the real gateway. Without the secret, every payment webhook is rejected.
 
 **Security**
-- [ ] Set `APP_ENV=production` and `APP_DEBUG=false`. With `APP_ENV=local`, the mock drivers work, so unpaid orders are reported as paid, and `db:seed` sets the public default password.
+- [ ] Set `APP_ENV=production` and `APP_DEBUG=false`, as in `.env.production.example`. With `APP_ENV=local`, the mock drivers work, so unpaid orders are reported as paid, and `db:seed` sets the public default password.
 - [ ] Change the admin password before launch. Do not run `AdminUserSeeder` with the default password in production. `ADMIN_INITIAL_PASSWORD` is required there: at least 12 characters, no default. The seeder only creates the first admin and never changes an existing one (see `ARCHITECTURE.md` Section 11).
-- [ ] Set up HTTPS. It is not configured yet. If a proxy such as Cloudflare handles it, Nginx must restore the real client IP address. Otherwise all customers share one rate limit.
+- [ ] Set up HTTPS on the server (`DEPLOYMENT.md`, step 5). The configuration is ready. If a proxy such as Cloudflare handles it, Nginx must restore the real client IP address. Otherwise all customers share one rate limit.
 
 **Business decisions**
 - [ ] Replace the placeholder prices and SKUs of all MLBB and Free Fire packages with the real Smile.one list. Edit them in the admin panel, because `db:seed` never changes the price of an existing package.
-- [ ] Double payments: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until an automatic reconciliation is built.
-- [ ] Decide whether the business needs Cambodian days. The daily report and the order filter use UTC days, so a day starts at 07:00 in Cambodia.
-- [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
+- [ ] Double payments: a wrong amount or a second payment that we hear about flags the order and alerts the admin. But polling alone cannot see that the same QR was paid again after the first payment. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until an automatic reconciliation is built.
+- [x] Days are days in Cambodia: order numbers, the daily report and the order filter start a new day at midnight there (2026-12-23).
+- [x] The rate limit for order status checks counts per order, so customers who share an IP address do not block each other (2026-12-23). New orders are limited to 10 per minute and IP address. Raise this in `routes/api.php` when many customers of one mobile carrier get a 429.
 
 **Hosting**
-- [ ] Write the production Docker setup. `docker-compose.yml` is for development: it runs the Vite dev server, publishes the MySQL and Redis ports, and has a default database password.
-- [ ] Run the `queue` container and the `scheduler` container (`php artisan schedule:work`), with the `pcntl` extension. Without the scheduler, payments are not polled.
-- [ ] Serve the frontend with `docker/nginx/production.conf`. It sends the `index.html` for `/admin/*`. Without it, reloading an admin page returns 404.
+- [ ] Deploy with `docker/docker-compose.prod.yml` (`DEPLOYMENT.md`). The files are ready, but never ran on a real server. Do not use `docker-compose.yml` there: it runs the Vite dev server, publishes the MySQL and Redis ports, and has a default database password.
+- [ ] Check that the `queue` container and the `scheduler` container run on the server. Without the scheduler, payments are not polled.
 - [ ] Run on a Linux disk. On a Windows drive such as `D:\`, starting PHP took about 34 seconds, so payments are found late. For a fast demo on Windows, move the project into the WSL2 file system.
 - [ ] Set `VITE_SUPPORT_URL` before the production build. The checkout tells customers to contact support, but shows no link without it.
 - [ ] Keep the application log with level `info` (`LOG_LEVEL=info` or `debug`). It is the only record of who settled an order by hand and why. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.

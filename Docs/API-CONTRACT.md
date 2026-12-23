@@ -31,7 +31,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 
 ### Success response shapes
 - **Flat object** for most endpoints (see per-endpoint spec).
-- **`{ "data": ... }`** for `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
+- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}`, `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
 - **`{ "ok": true }`** for webhooks and `POST /admin/logout`.
 
 ### Error response shape (always this exact structure)
@@ -56,7 +56,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
-| `ORDER_NOT_FOUND` | 404 | order_number not found, or order `id` not found in the admin API |
+| `ORDER_NOT_FOUND` | 404 | `public_token` or `order_number` not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
 | `PIN_OUT_OF_STOCK` | 422 | Roblox: no gift card code of this value is available |
@@ -66,17 +66,29 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
+| `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
 | `SERVER_ERROR` | 500 | unexpected error (set by the frontend, see below) |
 
 **Exception to the error shape:** an unexpected error (500), an unknown address (404) and a wrong method (405) return Laravel's own JSON, `{ "message": "..." }`, without `error`. The frontend gives every answer without `error.code` the code `SERVER_ERROR`.
 
 ### Rate limiting
-- All `/api/*` public endpoints: `60 requests / minute / IP`. The endpoints share one counter, and so do all customers behind one IP address, for example on the same Wi-Fi.
+Every line has its own counter, so a customer who waits for a payment does not use up the limit for new orders.
+
+| Endpoint | Limit |
+|---|---|
+| `POST /api/orders` | 10 / minute / IP |
+| `POST /api/mlbb/lookup` | 20 / minute / IP |
+| `POST /api/freefire/lookup` | 20 / minute / IP |
+| `GET /api/orders/t/{public_token}` | 60 / minute / order and IP, and 600 / minute / IP for all orders together |
+| `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
+
+- Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks 20 times per minute.
 - `POST /webhook/bakong`: `300 requests / minute / IP`, because all payments come from the same gateway.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
 - 429 response includes `Retry-After` header.
+- `GET /healthz` and `GET /up` have no limit.
 
 ### Order status enum (all phases)
 `pending_payment` → `paid` → `processing` → `completed`
@@ -91,15 +103,24 @@ Failure branches: `manual_review`, `failed`
 ### Timestamps
 - ISO 8601 UTC: `2025-01-01T12:00:00Z`
 
+### Days
+- A day is a day in Cambodia (`Asia/Phnom_Penh`, always UTC+7): midnight to midnight there, which is 17:00 UTC of the day before until 16:59:59 UTC.
+- This applies to the date and the counter in the order number, to `from` and `to` of the admin order list, and to `date` of the daily report. An order from 23:59 and one from 00:00 in Cambodia are on two different days.
+- Timestamps stay in UTC. The admin panel shows them in Cambodian time.
+
 ### Amounts
 - USD: **string** with 2 decimals (`"0.99"`)
 - KHR: **integer** (`4000`), rounded to the nearest 100 riel (`0.99 × 4000 = 3960` → `4000`)
 
 ### Order number format
-`TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
+`TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`). The date is the day in Cambodia, and the counter starts again at midnight there.
 
-- UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
-- **Phase 3 launch blocker:** `public_token` required before PIN delivery. Order numbers are sequential, so anyone can guess them and read `GET /api/orders/{order_number}`. Before a PIN is ever returned, orders need a random `public_token` that the guest must send to read them.
+### Public token
+Order numbers are sequential, so anyone can guess them. Every order therefore also has a `public_token`, a random UUID version 4 (122 random bits), for example `3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11`.
+
+- Only the answer to `POST /api/orders` contains it. No other endpoint returns it, not even to an admin.
+- The guest reads the order with `GET /api/orders/t/{public_token}` (Section 2.4). Whoever has the token can read the order, so treat it like a password: do not log it, and do not put it in alerts.
+- Anything secret, such as a PIN, may only be returned to someone who proves that they own the order. Never add it to `GET /api/orders/{order_number}`.
 
 ### Never expose to guest frontend
 `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
@@ -270,6 +291,7 @@ POST /api/orders
 **Success 201**
 ```json
 {
+  "public_token": "3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11",
   "order_number": "TKH-20250101-0001",
   "status": "pending_payment",
   "game": "mlbb",
@@ -339,11 +361,15 @@ For Free Fire, the message is `Player UID not found`.
 
 ### 2.4 Poll Order Status (public)
 ```
-GET /api/orders/{order_number}
+GET /api/orders/t/{public_token}
+GET /api/orders/{order_number}      # deprecated
 ```
 
 **Path params**
+- `public_token`: the UUID from the answer to `POST /api/orders`
 - `order_number`: `TKH-YYYYMMDD-NNNN`
+
+Both addresses return the same answers. The frontend uses the first one. The second one is only kept for older clients: it can be read by anyone who guesses a number, so it must never return anything secret.
 
 **Success 200 — pending_payment**
 ```json
@@ -429,14 +455,28 @@ Same fields as `pending_payment`, without the `payment` block.
 **Backend notes**
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
 - A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
-- Guest access (no auth). `order_number` is the only identifier.
-- Frontend poll interval: 3s after each answer, because of the rate limit. After a 429, the frontend waits for `Retry-After`.
+- Guest access (no auth). A wrong or unknown token gets the same 404 as an unknown order number.
+- The browser keeps the token together with the last order (`localStorage`), so a customer who returns from the bank app finds the order again.
+- Frontend poll interval: 3s after each answer. The rate limit allows 60 requests per minute and order. After a 429, the frontend waits for `Retry-After`.
 - The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
 - The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
 
 ---
 
+<<<<<<< HEAD
+### 2.5 Health Check (for monitoring)
+```
+GET /healthz
+```
+Not under `/api`: the address is `https://<your-domain>/healthz`.
+
+**Success 200**
+```json
+{ "status": "ok", "checks": { "database": "ok", "redis": "ok" } }
+```
+**Failure 503**: the same shape with `"status": "fail"` and `"fail"` at the part that does not work. The reason is only in the application log (`health.failed`).
+=======
 ### 2.6 Read a Roblox PIN (public, with the token of the order)
 ```
 POST /api/orders/{order_number}/pin
@@ -454,6 +494,7 @@ POST /api/orders/{order_number}/pin
 - It is a `POST`, because the token must not be part of an address. Addresses end up in logs.
 - Limit: `20 requests / minute / IP`, with its own counter.
 - The customer can read the PIN again as often as needed. The frontend keeps the token, but never the code, on the device for about 24 hours or until the next order.
+>>>>>>> origin/main
 
 ---
 
@@ -660,11 +701,13 @@ md5_hash = md5(external_ref + "|" + amount + "|" + currency + "|" + BAKONG_WEBHO
 | Case | Transaction `status` | Order | Job |
 |---|---|---|---|
 | Same `external_ref` and same `transaction_hash` already stored | none | unchanged | none |
-| Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+| Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
 | `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob` |
-| `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review` | `NotifyAdminJob` |
-| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review` | `NotifyAdminJob` |
-| `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+| `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review`, flagged | `NotifyAdminJob` |
+| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review`, flagged when the amount is wrong | `NotifyAdminJob` |
+| `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
+
+**Flagged** means `orders.payment_mismatch_flag = true`: we received more or less money than was due, and an admin has to settle the difference (Section 5.4.1). A line in `orders.payment_mismatch_notes` says what was received. An order that is already paid keeps its status, so its delivery goes on.
 
 The first payment is stored with `external_ref = order_number`. A second payment is stored with `external_ref = order_number:transaction_hash`, because the column is unique.
 
@@ -701,7 +744,7 @@ An order already in `manual_review` keeps its first `failure_reason`. Guests do 
 
 ### 4.2 Payment Polling (primary)
 
-We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/{order_number}`.
+We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/t/{public_token}`.
 
 ```
 php artisan payments:poll-pending      # scheduled every 10 seconds
@@ -711,7 +754,8 @@ php artisan payments:poll-pending      # scheduled every 10 seconds
 - A payment found after `expires_at` takes the `late_payment` case. `expires_at` itself does not change.
 - One failed check is logged and does not stop the others.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
-- **Limitation:** a paid order is not checked again, so a second payment of the same QR is only noticed through a webhook.
+- A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
+- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
 
 **Bakong request**
 ```
@@ -815,7 +859,7 @@ GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=
 |---|---|
 | `status` | any of the 6 order statuses |
 | `game` | `mlbb` \| `freefire` \| `roblox` |
-| `from` / `to` | `YYYY-MM-DD`, UTC days of `created_at`, both days included. `to` must not be before `from` |
+| `from` / `to` | `YYYY-MM-DD`, days in Cambodia of `created_at`, both days included. `to` must not be before `from` |
 | `page` / `per_page` | default 1 / 20 (max 100) |
 | `order_number` | exact match |
 
@@ -839,6 +883,7 @@ The newest order comes first. A filter with a wrong format returns 400 `VALIDATI
       "cost_usd": "0.80",
       "profit_usd": "0.19",
       "supplier_ref": "SMLE-XYZ-123",
+      "payment_mismatch_flag": false,
       "created_at": "2025-01-01T12:00:00Z",
       "completed_at": "2025-01-01T12:01:33Z"
     }
@@ -876,9 +921,11 @@ GET /admin/orders/{id}
     "cost_usd": "0.80",
     "profit_usd": "0.19",
     "supplier_ref": null,
+    "payment_mismatch_flag": false,
     "created_at": "2025-01-01T12:00:00Z",
     "completed_at": null,
     "failure_reason": "late_payment",
+    "payment_mismatch_notes": null,
     "payment_method": "bakong",
     "expires_at": "2025-01-01T12:30:00Z",
     "paid_at": "2025-01-01T12:35:10Z",
@@ -911,6 +958,7 @@ GET /admin/orders/{id}
 - `pin` is `null`, or `{ "id": 12, "masked_code": "****5678", "status": "used" }` for a Roblox order.
 - `fulfillment_attempts[]` has every try to deliver: `id`, `method`, `status` (`success` or `failed`), `error_message`, `cost_usd`, `supplier_ref`, `created_at`.
 - `transactions[]` has every payment of the order. `amount` is a string with 2 decimals in the paid currency, KHR included. `status`: `verified`, `late_payment`, `duplicate_payment` or `amount_mismatch`.
+- `payment_mismatch_flag`: the order has an open payment problem. `payment_mismatch_notes`: its history, one entry per line, or `null` when there never was one. The times in the notes are Cambodian time.
 - `md5_hash` and `raw_payload` are only for admins.
 
 **Failure 404** `ORDER_NOT_FOUND`.
@@ -939,12 +987,43 @@ PATCH /admin/orders/{id}/status
 ```
 **Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
+<<<<<<< HEAD
+- This endpoint only records what the admin did. It delivers nothing and refunds nothing.
+- `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
+=======
 - For MLBB and Free Fire, this endpoint only records what the admin did. It delivers nothing and refunds nothing.
 - **Roblox:** `completed` takes a PIN from the stock, and the customer can read it at once. Without one, the answer is 422 `PIN_OUT_OF_STOCK`, or 503 `DELIVERY_UNAVAILABLE` for wrong settings, and the order does not change. `failed` puts a reserved PIN back into the stock.
 - `completed` sets `completed_at` to the current time. The order then counts in the report of that UTC day.
+>>>>>>> origin/main
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
 - The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
+
+#### 5.4.1 Settle a Payment Problem
+```
+PATCH /admin/orders/{id}/payment-mismatch
+```
+**Request**
+```json
+{ "note": "Sent 4000 riel back to the customer" }
+```
+`note` is required, up to 500 characters. It is stored and only shown to admins.
+**Success 200**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0007",
+    "payment_mismatch_flag": false,
+    "payment_mismatch_notes": "[2025-01-01 19:40] Received another payment of 4000.00 KHR (transaction abc123).\n[2025-01-01 20:05] Settled by admin #1: Sent 4000 riel back to the customer",
+    "updated_at": "2025-01-01T13:05:00Z"
+  }
+}
+```
+**Errors:** 422 `VALIDATION_FAILED` when the order has no open payment problem, 400 `VALIDATION_FAILED` without a note, 404 `ORDER_NOT_FOUND`.
+
+- This works for every order status and does not change the status. An order in manual review also needs its decision (5.4).
+- The endpoint only records what the admin did. It moves no money.
+- A further payment opens the problem again.
 
 ### 5.5 List and Edit Packages
 ```
@@ -1064,7 +1143,7 @@ GET /admin/reports/daily?date=2025-01-01
 - `orders_failed` includes orders that expired without a payment.
 - An order that an admin settles as `completed` counts on the day of that decision. It then no longer counts in `orders_manual_review`.
 - `by_game` is `{}` when no order was completed on this day.
-- **UTC days:** a day runs from 00:00 to 23:59 UTC. In Cambodia (UTC+7) that is 07:00 until 06:59 of the next day, so a sale before 07:00 in the morning is in the report of the day before. This is a known limitation, like the order number counter. See the launch blockers in `PRD-Phase1-MLBB.md`.
+- A day runs from midnight to midnight in Cambodia (see Section 1, Days).
 
 ### 5.8 Roblox PIN Stock
 
@@ -1137,6 +1216,7 @@ TopUpKH/
 │   │   ├── MLBB Lookup (invalid)
 │   │   ├── Create Order
 │   │   ├── Poll Order (pending → completed)
+│   │   ├── Poll Order (by order number, deprecated)
 │   │   └── Poll Order (not found)
 │   ├── Webhook/
 │   │   └── Bakong Confirm (valid signature)
@@ -1146,6 +1226,7 @@ TopUpKH/
 │       ├── List Orders
 │       ├── View Order
 │       ├── Update Order Status (manual)
+│       ├── Settle Payment Problem (nothing to settle)
 │       ├── List Packages (mlbb, with inactive)
 │       ├── Create Package
 │       ├── Edit Package
@@ -1180,7 +1261,7 @@ TopUpKH/
 
 Environment variables per collection:
 - `base_url`
-- `order_number` (auto-set from Create Order response)
+- `order_number`, `public_token` (auto-set from Create Order response)
 - `admin_email`, `admin_password`
 - `admin_token` (auto-set from Login response)
 - `package_id`
@@ -1198,7 +1279,8 @@ Environment variables per collection:
 | **Breaking changes** | Bump to `API-CONTRACT-v2.md` OR mark `@deprecated` with 1-phase sunset |
 | **Timestamps** | Always ISO 8601 UTC |
 | **Amounts** | USD = string with 2 decimals, KHR = integer |
-| **Order number** | Public identifier. Never expose internal `id` |
+| **Order number** | For people: support, receipts and the bank app. It can be guessed. Never expose internal `id` |
+| **Public token** | Proof that a guest owns the order. Only in the answer to `POST /api/orders` |
 | **Never leak** | `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
 | **Idempotency** | Webhook handlers MUST be idempotent |
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
@@ -1229,7 +1311,7 @@ sequenceDiagram
     B->>B: re-validate player
     B->>Bak: generate dynamic KHQR
     Bak-->>B: { qr_string, expires_at }
-    B-->>F: { order_number, qr_string, expires_at }
+    B-->>F: { public_token, order_number, qr_string, expires_at }
 
     Note over F: user scans QR & pays
 
@@ -1246,7 +1328,7 @@ sequenceDiagram
     S-->>Q: { success, supplier_ref }
     Q->>B: order → completed
 
-    F->>B: GET /api/orders/{order_number} (poll)
+    F->>B: GET /api/orders/t/{public_token} (poll)
     B-->>F: { status: completed }
     F-->>F: show success screen
 ```
@@ -1295,7 +1377,15 @@ sequenceDiagram
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
+<<<<<<< HEAD
+| v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
+| v1.1.2 | 2026-12-23 | 2 | Days are days in Cambodia instead of UTC days: order numbers, the order filter and the daily report. The shapes do not change |
+| v1.1.3 | 2026-12-23 | 2 | Orders with a wrong payment are flagged: `payment_mismatch_flag` and `payment_mismatch_notes` in the admin API, and `PATCH /admin/orders/{id}/payment-mismatch` |
+| v1.1.4 | 2026-12-23 | 2 | Own rate limits for new orders, lookups and the order status. Add `GET /healthz` |
+| v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
+=======
 | v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` and `pin_token` in orders, `POST /api/orders/{order_number}/pin`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
+>>>>>>> origin/main
 
 ---
 

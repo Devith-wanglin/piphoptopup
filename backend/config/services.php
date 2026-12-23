@@ -52,7 +52,7 @@ return [
     ],
 
     'telegram' => [
-        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'telegram' : 'log'),
+        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'real' : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
     ],
@@ -60,6 +60,11 @@ return [
     'bakong' => [
         'driver' => env('BAKONG_DRIVER', 'mock'),
         'mock_paid' => env('BAKONG_MOCK_PAID', true),
+        'api_url' => env('BAKONG_API_URL', 'https://api-bakong.nbc.gov.kh'),
+        'token' => env('BAKONG_TOKEN'),
+        'account_id' => env('BAKONG_ACCOUNT_ID'),
+        'merchant_name' => env('BAKONG_MERCHANT_NAME'),
+        'merchant_city' => env('BAKONG_MERCHANT_CITY', 'Phnom Penh'),
         'webhook_secret' => env('BAKONG_WEBHOOK_SECRET'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
