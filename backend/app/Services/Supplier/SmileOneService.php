@@ -24,6 +24,7 @@ class SmileOneService implements SupplierInterface
      */
     private const array DRIVERS = [
         'mock' => MockSmileOneDriver::class,
+        'smileone' => SmileOneSupplierDriver::class,
         'nexus' => TheNexusSupplierDriver::class,
     ];
 
