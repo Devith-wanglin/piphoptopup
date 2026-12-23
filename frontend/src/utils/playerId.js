@@ -1,6 +1,11 @@
 import km from '../locales/km';
 
 /**
+ * A Khmer keyboard types "១២៣". The game and the server only know "123".
+ */
+export const toLatinDigits = (text) => text.replace(/[០-៩]/g, (digit) => '០១២៣៤៥៦៧៨៩'.indexOf(digit));
+
+/**
  * Splits an ID copied from the game, such as "123456789 (1234)". Returns null for any other text.
  */
 export const splitPlayerId = (text) => {

@@ -67,6 +67,7 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
     setFieldErrors(errors);
     setLookupError(null);
     if (Object.keys(errors).length > 0) {
+      event.currentTarget.elements[errors.playerId ? 'player-id' : 'zone-id'].focus();
       return;
     }
 

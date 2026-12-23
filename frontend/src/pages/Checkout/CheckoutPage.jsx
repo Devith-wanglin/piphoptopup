@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import StepIndicator from '../../components/StepIndicator';
 import km from '../../locales/km';
 import { clearActiveOrder, loadActiveOrder, saveActiveOrder } from '../../utils/activeOrder';
@@ -12,9 +12,16 @@ export default function CheckoutPage() {
   const [step, setStep] = useState(order ? 3 : 1);
   const [game, setGame] = useState(null);
   const [player, setPlayer] = useState(null);
+  const stepRef = useRef(null);
+  const shownStep = useRef(step);
 
+  // The button that opened the new step is gone. Keyboards and screen readers continue at the start of the step.
   useEffect(() => {
     window.scrollTo(0, 0);
+    if (shownStep.current !== step) {
+      shownStep.current = step;
+      stepRef.current.focus({ preventScroll: true });
+    }
   }, [step]);
 
   const handlePlayerConfirmed = (confirmedGame, confirmedPlayer) => {
@@ -54,18 +61,25 @@ export default function CheckoutPage() {
       </header>
       <main className="mx-auto max-w-lg space-y-4 px-4 py-4">
         <StepIndicator steps={km.checkout.steps} current={step} />
-        {step === 1 && (
-          <PlayerStep initialGameSlug={game?.slug} initialPlayer={player} onConfirm={handlePlayerConfirmed} />
-        )}
-        {step === 2 && (
-          <PackageStep
-            game={game}
-            player={player}
-            onBack={() => setStep(1)}
-            onOrderCreated={handleOrderCreated}
-          />
-        )}
-        {step === 3 && <PaymentStep initialOrder={order} onNewOrder={handleNewOrder} />}
+        <section
+          ref={stepRef}
+          tabIndex={-1}
+          aria-label={km.checkout.steps[step - 1]}
+          className="space-y-4 focus:outline-none"
+        >
+          {step === 1 && (
+            <PlayerStep initialGameSlug={game?.slug} initialPlayer={player} onConfirm={handlePlayerConfirmed} />
+          )}
+          {step === 2 && (
+            <PackageStep
+              game={game}
+              player={player}
+              onBack={() => setStep(1)}
+              onOrderCreated={handleOrderCreated}
+            />
+          )}
+          {step === 3 && <PaymentStep initialOrder={order} onNewOrder={handleNewOrder} />}
+        </section>
         {step !== 3 && <SupportNote />}
       </main>
     </>

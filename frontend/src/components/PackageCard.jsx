@@ -14,7 +14,8 @@ export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {
         checked={isSelected}
         disabled={disabled}
         onChange={() => onSelect(pkg.id)}
-        className="sr-only"
+        // Keeps the card that a keyboard user reaches above the bar with the pay button.
+        className="sr-only scroll-mb-64"
       />
       <span className="font-semibold">{translate(pkg.name)}</span>
       <span className="text-sm font-medium text-indigo-700">

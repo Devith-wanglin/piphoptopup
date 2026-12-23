@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import page from '../../../index.html?raw';
 import client from '../../api/client';
 import km from '../../locales/km';
 import { createFakeApi, fail, OFFLINE, ok } from '../../testing/fakeApi';
@@ -218,7 +219,23 @@ describe('player and package', () => {
 
     screen.getByText(km.player.playerIdRule);
     screen.getByText(km.player.zoneIdRule);
+    expect(document.activeElement).toBe(screen.getByLabelText(km.fields.userId));
+
+    await user.type(screen.getByLabelText(km.fields.userId), '6');
+    await click('button', km.player.check);
+    expect(screen.queryByText(km.player.playerIdRule)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText(km.fields.zoneId));
     expect(requestsTo('POST /mlbb/lookup')).toHaveLength(0);
+  });
+
+  it('understands digits of a Khmer keyboard', async () => {
+    render(<CheckoutPage />);
+    await wait(0);
+    await user.type(screen.getByLabelText(km.fields.userId), '១២៣៤៥៦៧៨៩');
+    await user.type(screen.getByLabelText(km.fields.zoneId), '១២៣៤');
+    await click('button', km.player.check);
+
+    expect(requestsTo('POST /mlbb/lookup')[0].body).toEqual({ user_id: '123456789', zone_id: '1234' });
   });
 
   it('forgets the found player when the ID changes', async () => {
@@ -377,6 +394,27 @@ describe('games', () => {
     expect(requestsTo('GET /packages')).toHaveLength(0);
   });
 
+  it.each([
+    ['the button', () => click('button', km.roblox.chooseCard)],
+    ['the Enter key in the name', () => user.type(screen.getByLabelText(km.roblox.username), '{Enter}')],
+    ['the Enter key on the button', () => user.type(screen.getByRole('button', { name: km.roblox.chooseCard }), '{Enter}', { skipClick: true })],
+  ])('asks for the age when a customer continues with %s', async (_, submit) => {
+    await fillRobloxForm('Builder_KH');
+    await submit();
+    await wait(0);
+
+    expect(screen.getByRole('alert').textContent).toBe(km.roblox.ageRule);
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: AGE }));
+    expect(document.activeElement.getAttribute('aria-invalid')).toBe('true');
+    expect(requestsTo('GET /packages')).toHaveLength(0);
+
+    await click('checkbox', AGE);
+    expect(screen.queryByRole('alert')).toBeNull();
+    await submit();
+    await wait(0);
+    expect(requestsTo('GET /packages')).toHaveLength(1);
+  });
+
   it('shows the code again after a reload and keeps it until the customer has saved it', async () => {
     answers[ORDER_URL] = [COMPLETED];
     answers[PIN_URL] = [OFFLINE, PIN];
@@ -450,6 +488,86 @@ describe('help on every step', () => {
     await wait(0);
     expect(findLink()).toBeNull();
     expect(document.body.textContent).toContain(km.support.sendNumber);
+  });
+
+  it('moves the focus to a new step, so that keyboards and screen readers do not start at the top again', async () => {
+    const findStep = (number) => screen.getByRole('region', { name: km.checkout.steps[number - 1] });
+    await findPlayer();
+    expect(document.activeElement).not.toBe(findStep(1));
+
+    await click('button', km.player.confirm);
+    await wait(0);
+    expect(document.activeElement).toBe(findStep(2));
+
+    await click('radio', /ពេជ្រ 56 គ្រាប់/);
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(document.activeElement).toBe(findStep(3));
+  });
+});
+
+// jsdom has no layout, so nothing here notices a page that is wider than the screen.
+describe('on a phone', () => {
+  const tap = (role, name) => user.pointer({ keys: '[TouchA]', target: screen.getByRole(role, { name }) });
+
+  const fill = async (label, text) => {
+    await tap('textbox', label);
+    await user.keyboard(text);
+  };
+
+  it.each([
+    {
+      game: MLBB,
+      order: ORDER,
+      confirmPlayer: async () => {
+        await fill(km.fields.userId, '123456789');
+        await fill(km.fields.zoneId, '1234');
+        await tap('button', km.player.check);
+        await tap('button', km.player.confirm);
+      },
+    },
+    {
+      game: FREE_FIRE,
+      order: FREE_FIRE_ORDER,
+      confirmPlayer: async () => {
+        await fill(km.player.uid, '1234567890');
+        await tap('button', km.player.check);
+        await tap('button', km.player.confirm);
+      },
+    },
+    {
+      game: ROBLOX,
+      order: ROBLOX_ORDER,
+      confirmPlayer: async () => {
+        await fill(km.roblox.username, 'Builder_KH');
+        await tap('checkbox', AGE);
+        await tap('button', km.roblox.chooseCard);
+      },
+    },
+  ])('$game.name is sold by taps only', async ({ game, order, confirmPlayer }) => {
+    answers['GET /packages'] = [ok({ packages: [...PACKAGES.packages, GIFT_CARD] })];
+    answers['POST /orders'] = [ok(order, 201)];
+    render(<CheckoutPage />);
+    await wait(0);
+
+    await tap('radio', game.name);
+    await confirmPlayer();
+    await wait(0);
+    await tap('radio', game === ROBLOX ? /កាត Roblox \$10/ : /ពេជ្រ 56 គ្រាប់/);
+    await tap('button', /^បង់ប្រាក់/);
+    await wait(0);
+
+    expect(requestsTo('POST /orders')[0].body).toMatchObject({ game: game.slug, player_id: order.player_id });
+    screen.getByTitle(km.payment.qr);
+  });
+
+  it('opens the number keyboard for an ID and fits the page to the screen', async () => {
+    render(<CheckoutPage />);
+    await wait(0);
+
+    expect(screen.getByLabelText(km.fields.userId).getAttribute('inputmode')).toBe('numeric');
+    expect(screen.getByLabelText(km.fields.zoneId).getAttribute('inputmode')).toBe('numeric');
+    expect(page).toContain('<meta name="viewport" content="width=device-width, initial-scale=1.0" />');
   });
 });
 
