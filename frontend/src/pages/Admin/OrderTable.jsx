@@ -1,18 +1,28 @@
 import { Link, useNavigate } from 'react-router-dom';
 import Table from '../../components/Table';
+import km from '../../locales/km';
+import kmAdmin from '../../locales/kmAdmin';
 import { formatKhTime, formatPrice, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import { formatPlayerId } from '../../utils/playerId';
 import StatusBadge from './StatusBadge';
 
-const COLUMNS = ['Order number', 'Status', 'Package', 'Player', 'Amount', 'Profit', 'Created (KH time)'];
+const COLUMNS = [
+  km.fields.orderNumber,
+  kmAdmin.common.status,
+  km.fields.package,
+  km.fields.player,
+  km.fields.amount,
+  kmAdmin.common.profit,
+  kmAdmin.order.createdAt,
+];
 
 export default function OrderTable({ orders, query }) {
   const navigate = useNavigate();
   const state = { query };
 
   return (
-    <Table label="Orders" columns={COLUMNS}>
+    <Table label={kmAdmin.nav.orders} columns={COLUMNS}>
       {orders.map((order) => (
         <tr
           key={order.id}
@@ -33,7 +43,9 @@ export default function OrderTable({ orders, query }) {
           <td className="px-4 py-3">
             <StatusBadge status={order.status} />
             {order.payment_mismatch_flag && (
-              <span className="mt-1 block whitespace-nowrap text-xs font-semibold text-red-700">Payment problem</span>
+              <span className="mt-1 block whitespace-nowrap text-xs font-semibold text-red-700">
+                {kmAdmin.mismatch.label}
+              </span>
             )}
           </td>
           <td className="px-4 py-3">

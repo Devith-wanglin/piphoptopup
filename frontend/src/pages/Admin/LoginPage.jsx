@@ -6,6 +6,7 @@ import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Field from '../../components/Field';
 import useAdminSession from '../../hooks/useAdminSession';
+import kmAdmin from '../../locales/kmAdmin';
 import { saveAdminSession } from '../../utils/adminSession';
 import { getErrorMessage } from '../../utils/errorMessages';
 
@@ -41,7 +42,7 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field
             id="email"
-            label="Email"
+            label={kmAdmin.login.email}
             type="email"
             autoComplete="username"
             required
@@ -50,7 +51,7 @@ export default function LoginPage() {
           />
           <Field
             id="password"
-            label="Password"
+            label={kmAdmin.login.password}
             type="password"
             autoComplete="current-password"
             required
@@ -59,7 +60,7 @@ export default function LoginPage() {
           />
           {error && <Alert>{getErrorMessage(error)}</Alert>}
           <Button type="submit" isLoading={isLoggingIn}>
-            {isLoggingIn ? 'Logging in...' : 'Log in'}
+            {isLoggingIn ? kmAdmin.login.submitting : kmAdmin.login.submit}
           </Button>
         </form>
       </Card>

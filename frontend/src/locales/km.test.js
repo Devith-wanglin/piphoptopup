@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import page from '../../index.html?raw';
+import { formatCode } from '../utils/codes';
 import { getErrorMessage } from '../utils/errorMessages';
 import { translate } from '../utils/translate';
 import km from './km';
+import kmAdmin from './kmAdmin';
 
-const LOCALES = { km };
+const LOCALES = { km, kmAdmin };
 
 const SOURCES = import.meta.glob(['../**/*.{js,jsx}', '!./*'], { query: '?raw', import: 'default', eager: true });
 
@@ -90,6 +92,22 @@ describe('error messages', () => {
 
   it('never show the English text of an unknown error', () => {
     expect(getErrorMessage({ code: 'NEW_CODE', message: 'English text' })).toBe(km.errors.SERVER_ERROR);
+  });
+});
+
+describe('codes in the admin panel', () => {
+  it.each([
+    ['order', ['pending_payment', 'paid', 'processing', 'completed', 'manual_review', 'failed']],
+    ['payment', ['verified', 'late_payment', 'duplicate_payment', 'amount_mismatch']],
+    ['delivery', ['success', 'failed', 'api_direct', 'pin_stock']],
+    ['PIN', ['available', 'reserved', 'used', 'void']],
+    ['failure', ['payment_expired', 'supplier_failed', 'out_of_stock', 'unsupported_value']],
+  ])('have a Khmer text for every %s', (_, codes) => {
+    expect(codes.filter((code) => !/\p{Script=Khmer}/u.test(formatCode(code)))).toEqual([]);
+  });
+
+  it('stay readable when they are new', () => {
+    expect(formatCode('new_status')).toBe('New status');
   });
 });
 

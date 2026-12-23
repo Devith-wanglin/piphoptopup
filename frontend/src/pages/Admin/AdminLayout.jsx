@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { logout } from '../../api/admin/auth';
 import useAdminSession from '../../hooks/useAdminSession';
+import kmAdmin from '../../locales/kmAdmin';
 import { clearAdminSession } from '../../utils/adminSession';
 
 const LINKS = [
-  ['/admin/orders', 'Orders'],
-  ['/admin/packages', 'Packages'],
-  ['/admin/reports', 'Reports'],
-  ['/admin/roblox/pins', 'Roblox PINs'],
+  ['/admin/orders', kmAdmin.nav.orders],
+  ['/admin/packages', kmAdmin.nav.packages],
+  ['/admin/reports', kmAdmin.nav.reports],
+  ['/admin/roblox/pins', 'Roblox PIN'],
 ];
 
 const LINK_CLASS = 'rounded-lg px-3 py-2 text-sm font-semibold hover:bg-indigo-600';
@@ -44,10 +45,10 @@ export default function AdminLayout() {
           <div className="ml-auto flex min-w-0 items-center gap-2 text-sm sm:order-last">
             <span className="truncate text-indigo-100">{session.user.email}</span>
             <button type="button" disabled={isLoggingOut} onClick={handleLogout} className={LINK_CLASS}>
-              Log out
+              {kmAdmin.nav.logOut}
             </button>
           </div>
-          <nav aria-label="Admin" className="-mx-3 flex w-full sm:mx-0 sm:w-auto">
+          <nav aria-label={kmAdmin.nav.label} className="-mx-3 flex w-full sm:mx-0 sm:w-auto">
             {LINKS.map(([to, label]) => (
               <NavLink key={to} to={to} className={({ isActive }) => `${LINK_CLASS} ${isActive ? 'bg-indigo-900' : ''}`}>
                 {label}

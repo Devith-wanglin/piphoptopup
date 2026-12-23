@@ -23,8 +23,3 @@ export const formatKhTime = (timestamp) =>
   timestamp ? toKhIsoString(Date.parse(timestamp)).slice(0, 16).replace('T', ' ') : null;
 
 export const getKhToday = () => toKhIsoString(Date.now()).slice(0, 10);
-
-/**
- * "manual_review" becomes "Manual review".
- */
-export const formatStatus = (status) => status.charAt(0).toUpperCase() + status.slice(1).replaceAll('_', ' ');

@@ -5,6 +5,7 @@ import Button from '../../components/Button';
 import FetchStatus from '../../components/FetchStatus';
 import Pagination from '../../components/Pagination';
 import useFetch from '../../hooks/useFetch';
+import kmAdmin from '../../locales/kmAdmin';
 import OrderTable from './OrderTable';
 
 export default function OrderResults({ query, onPageChange }) {
@@ -28,13 +29,13 @@ export default function OrderResults({ query, onPageChange }) {
   return (
     <>
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{total === 1 ? '1 order' : `${total} orders`}</p>
+        <p className="text-sm text-slate-600">{kmAdmin.orders.count(total)}</p>
         <Button size="small" variant="secondary" onClick={reload}>
-          Refresh
+          {kmAdmin.common.refresh}
         </Button>
       </div>
       {total === 0 ? (
-        <p className="py-6 text-center text-slate-600">No orders match these filters.</p>
+        <p className="py-6 text-center text-slate-600">{kmAdmin.orders.none}</p>
       ) : (
         <OrderTable orders={data.data} query={query} />
       )}
