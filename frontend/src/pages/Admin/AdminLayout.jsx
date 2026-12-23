@@ -8,6 +8,7 @@ const LINKS = [
   ['/admin/orders', 'Orders'],
   ['/admin/packages', 'Packages'],
   ['/admin/reports', 'Reports'],
+  ['/admin/roblox/pins', 'Roblox PINs'],
 ];
 
 const LINK_CLASS = 'rounded-lg px-3 py-2 text-sm font-semibold hover:bg-indigo-600';

@@ -22,6 +22,12 @@ class GameSeeder extends Seeder
             'input_type' => 'uid',
             'region_notice' => 'Supports KH / SG / MY / PH accounts',
         ],
+        [
+            'slug' => Game::ROBLOX,
+            'name' => 'Roblox',
+            'input_type' => 'username',
+            'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
+        ],
     ];
 
     public function run(): void

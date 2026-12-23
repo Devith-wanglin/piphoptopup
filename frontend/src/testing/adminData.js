@@ -16,6 +16,7 @@ export const ORDER = {
   supplier_ref: null,
   created_at: '2025-01-01T12:00:00Z',
   completed_at: null,
+  fulfillment_attempts: [],
 };
 
 export const orderList = (orders, meta = {}) =>

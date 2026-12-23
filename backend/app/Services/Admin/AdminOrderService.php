@@ -5,11 +5,16 @@ declare(strict_types=1);
 namespace App\Services\Admin;
 
 use App\Enums\OrderStatus;
+use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\InvalidStatusTransitionException;
 use App\Exceptions\OrderNotFoundException;
+use App\Exceptions\PinOutOfStockException;
+use App\Models\FulfillmentAttempt;
 use App\Models\Order;
 use App\Models\Transaction;
+use App\Services\Orders\FulfillmentService;
 use App\Services\Orders\OrderProfitService;
+use App\Services\Roblox\PinStockService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -19,7 +24,11 @@ class AdminOrderService
 {
     private const int DEFAULT_PER_PAGE = 20;
 
-    public function __construct(private readonly OrderProfitService $profits) {}
+    public function __construct(
+        private readonly OrderProfitService $profits,
+        private readonly FulfillmentService $fulfillment,
+        private readonly PinStockService $pins,
+    ) {}
 
     /**
      * List orders, newest first. `from` and `to` are UTC days and compare with created_at.
@@ -59,7 +68,7 @@ class AdminOrderService
      */
     public function get(string $id): array
     {
-        $order = Order::with(['game', 'package', 'transactions'])->whereKey($id)->first()
+        $order = Order::with(['game', 'package', 'transactions', 'pinCode', 'fulfillmentAttempts'])->whereKey($id)->first()
             ?? throw new OrderNotFoundException;
 
         return [
@@ -69,6 +78,24 @@ class AdminOrderService
             'expires_at' => $order->expires_at?->toIso8601ZuluString(),
             'paid_at' => $order->paid_at?->toIso8601ZuluString(),
             'updated_at' => $order->updated_at->toIso8601ZuluString(),
+            'age_verified' => $order->age_verified,
+            'fulfillment_method' => $order->fulfillment_method,
+            'fulfillment_supplier' => $order->fulfillment_supplier,
+            'fulfillment_ref' => $order->fulfillment_ref,
+            'pin' => $order->pinCode === null ? null : [
+                'id' => $order->pinCode->id,
+                'masked_code' => $order->pinCode->maskedCode(),
+                'status' => $order->pinCode->status->value,
+            ],
+            'fulfillment_attempts' => $order->fulfillmentAttempts->map(fn (FulfillmentAttempt $attempt): array => [
+                'id' => $attempt->id,
+                'method' => $attempt->method,
+                'status' => $attempt->status->value,
+                'error_message' => $attempt->error_message,
+                'cost_usd' => $attempt->cost_usd,
+                'supplier_ref' => $attempt->supplier_ref,
+                'created_at' => $attempt->created_at->toIso8601ZuluString(),
+            ])->all(),
             'transactions' => $order->transactions->map(fn (Transaction $transaction): array => [
                 'id' => $transaction->id,
                 'gateway' => $transaction->gateway,
@@ -87,22 +114,34 @@ class AdminOrderService
      * Settle an order by hand. The lock makes a second click, a second admin and a late payment wait,
      * and they then see the new status.
      *
+     * A completed Roblox order gets a PIN from the stock. A failed one gives its reserved PIN back.
+     *
      * @return array{order_number: string, status: string, updated_at: string}
      *
      * @throws OrderNotFoundException
      * @throws InvalidStatusTransitionException
+     * @throws PinOutOfStockException
+     * @throws DeliveryUnavailableException
      */
     public function updateStatus(string $id, OrderStatus $status, ?string $note, int $adminId): array
     {
         $order = DB::transaction(function () use ($id, $status): Order {
-            $order = Order::whereKey($id)->lockForUpdate()->first() ?? throw new OrderNotFoundException;
+            $order = Order::with(['game', 'package'])->whereKey($id)->lockForUpdate()->first()
+                ?? throw new OrderNotFoundException;
 
             if ($order->status !== OrderStatus::ManualReview
                 || ! in_array($status, [OrderStatus::Completed, OrderStatus::Failed], true)) {
                 throw new InvalidStatusTransitionException($order->status, $status);
             }
 
+            $delivery = $status === OrderStatus::Completed ? $this->fulfillment->deliverByHand($order) : [];
+
+            if ($status === OrderStatus::Failed) {
+                $this->pins->release($order);
+            }
+
             $order->update([
+                ...$delivery,
                 'status' => $status,
                 'completed_at' => $status === OrderStatus::Completed ? now() : null,
             ]);

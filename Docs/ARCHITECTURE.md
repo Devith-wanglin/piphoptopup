@@ -109,6 +109,7 @@ project/
 │   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
 │   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
+│   │   │   │   ├── AdminPinService.php      # Lists the Roblox PINs with masked codes, and adds new ones
 │   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
@@ -116,7 +117,6 @@ project/
 │   │   │   │   ├── PlayerLookupService.php # Shared by all games: picks the lookup driver, 5-minute cache, no mock in production
 │   │   │   │   ├── MlbbService.php       # MLBB player lookup by User ID and Zone ID
 │   │   │   │   ├── FreeFireService.php   # Free Fire player lookup by UID
-│   │   │   │   ├── RobloxService.php     # Phase 3 only
 │   │   │   │   └── Lookup/
 │   │   │   │       ├── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
 │   │   │   │       └── MockFreeFireDriver.php    # Same for Free Fire
@@ -133,23 +133,28 @@ project/
 │   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
 │   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
 │   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
-│   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier
+│   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the PIN token
+│   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier of the game
+│   │   │   ├── Roblox/
+│   │   │   │   └── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
 │   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
 │   │   │   │   └── TelegramDriver.php       # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
-│   │   │       └── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
+│   │   │       ├── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
+│   │   │       ├── RobloxPinDriver.php      # Delivers a gift card code from our own stock
+│   │   │       └── FazerCardsPinSupplier.php # Stub for buying codes automatically, not used yet
 │   │   ├── Interfaces/               # Contracts
 │   │   │   ├── PaymentInterface.php
 │   │   │   ├── SupplierInterface.php
+│   │   │   ├── PinSupplierInterface.php
 │   │   │   ├── NotifierInterface.php
 │   │   │   └── GameLookupInterface.php
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
-│   │   │   ├── NotifyAdminJob.php
-│   │   │   └── AssignPinJob.php      # Phase 3 only
+│   │   │   └── NotifyAdminJob.php
 │   │   └── Exceptions/
 │   ├── database/
 │   │   ├── migrations/
@@ -245,6 +250,7 @@ project/
       ▼
 [8] Queue worker runs FulfillOrderJob
       │  calls SmileOneService → supplier API
+      │  Roblox: RobloxPinDriver → one code from pin_codes
       ▼
 [9a] Supplier success → order.status = completed
       │  supplier_ref saved
@@ -266,13 +272,15 @@ games (1) ─────< (N) packages
 games (1) ─────< (N) orders
 packages (1) ──< (N) orders
 orders (1) ────< (N) transactions
-packages (1) ──< (N) pin_stocks        [Phase 3 only]
-orders (1) ────< (N) pin_stocks        [Phase 3 only]
+orders (1) ────< (N) fulfillment_attempts
+orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus void ones]
 ```
 
 **Key design decisions:**
 - `orders` vs `transactions` are separate: one order may have multiple payment attempts.
-- `pin_stocks` only exists from Phase 3 (Roblox). Phase 1–2 never touch it.
+- `pin_codes` is the stock of Roblox gift card codes. `code` is encrypted with `APP_KEY`. The encrypted text is different every time, so `code_hash` (HMAC-SHA256 of the code, unique) finds a code that was added twice. A code has a value (`value_usd`) and no package: the SKU of the package (`RBX-PIN-10`) names the value.
+- `fulfillment_attempts` has one row for every try to deliver an order, for all games. `orders.fulfillment_method`, `fulfillment_supplier` and `fulfillment_ref` describe the try that worked.
+- `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. `orders.delivered_pin` is not used, because it is not encrypted.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
@@ -285,7 +293,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `orders.order_number` (unique)
 - `orders.status` (for admin filtering + queue scans)
 - `transactions.external_ref` (unique — idempotency guard)
-- `pin_stocks.status` + `pin_stocks.package_id` (fast PIN assignment)
+- `pin_codes.status` + `pin_codes.value_usd` (find an available code), `pin_codes.code_hash` (unique)
 
 ---
 
@@ -296,7 +304,6 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
-| `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
 | `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
@@ -327,10 +334,10 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 
 **`FulfillOrderJob` steps:**
 1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
-2. Call `SmileOneService::fulfill()` outside the transaction.
-3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`.
-4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, or a driver that does not exist) skips the remaining tries.
-5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed`, and `NotifyAdminJob` is queued.
+2. Call `SmileOneService::fulfill()`, or `RobloxPinDriver::fulfill()` for Roblox, outside the transaction. Record the try in `fulfillment_attempts`.
+3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
+4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, a driver that does not exist, or no PIN left) skips the remaining tries.
+5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed` (Roblox: also `out_of_stock` or `unsupported_value`), and `NotifyAdminJob` is queued.
 
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
@@ -363,7 +370,8 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 - The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
 - The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
-- Roblox eligibility (Phase 3) re-checked server-side before every Send, not trusted from client.
+- **Roblox PINs:** encrypted in the database, never complete in a log or in the admin panel, and never part of the order status. The customer reads the PIN with `POST /api/orders/{order_number}/pin` and the `pin_token` of the order. The token is an HMAC of the order number with `APP_KEY`, so it cannot be guessed and nothing has to be saved. `Order.public_token` can replace it once both branches are merged.
+- **`APP_KEY` protects the stock.** Without it, no code can be read. After a change of the key, put the old one into `APP_PREVIOUS_KEYS`: codes can then still be read, but old PIN tokens stop working, and a code that was added before the change is no longer recognized as a duplicate.
 
 ---
 
@@ -403,6 +411,8 @@ interface SupplierInterface {
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - A real driver must send `order_number` as its idempotency key. `FulfillOrderJob` retries after a timeout, and the first call may already have been delivered.
 - Player lookup is separate: see `GameLookupInterface`.
+- `RobloxPinDriver` delivers Roblox gift cards. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder, so production refuses it: new orders answer 503, and paid orders go to `manual_review`.
+- `PinSupplierInterface` is for shops where we can buy codes to refill the stock. `FazerCardsPinSupplier` is a stub that nothing calls yet.
 
 **Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `telegram`). The default is `telegram` in production and `log` elsewhere. An empty token only logs a warning.
 
@@ -601,20 +611,20 @@ php artisan payments:poll-pending     # check pending payments once
 | Component | Phase 1 (MLBB) | Phase 2 (Free Fire) | Phase 3 (Roblox) |
 |---|---|---|---|
 | Payment | Bakong KHQR | Bakong KHQR | Bakong KHQR |
-| Supplier | Smile.one | Smile.one | Smile.one + PIN stock |
-| Tables | base 5 tables | base (no change) | + `pin_stocks` |
-| Services | `MlbbService` | + `FreeFireService` | + `RobloxService` |
-| Jobs | `FulfillOrderJob` | same | + `AssignPinJob` |
-| Lookup API | `/api/mlbb/lookup` | + `/api/freefire/lookup` | + `/api/roblox/lookup` |
-| Input type | `uid_zone` | `uid` | `username` + method |
-| Eligibility | none | none | 16+ / Kids / Select check |
+| Supplier | Smile.one | Smile.one | Own PIN stock |
+| Tables | base 5 tables | base (no change) | + `pin_codes`, `fulfillment_attempts` |
+| Services | `MlbbService` | + `FreeFireService` | + `PinStockService`, `RobloxPinDriver` |
+| Jobs | `FulfillOrderJob` | same | same |
+| Lookup API | `/api/mlbb/lookup` | + `/api/freefire/lookup` | none |
+| Input type | `uid_zone` | `uid` | `username` |
+| Age | none | none | customer confirms 16+ |
 | PIN handling | none | none | encrypted, locked |
 | Regions | Global / KH | KH / SG / MY / PH | Global |
-| Delivery time | 1–5s | 1–5s | 1–5s or instant PIN |
+| Delivery time | 1–5s | 1–5s | 1–5s |
 
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
 **Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
-**Phase 3 addition:** `pin_stocks` only
+**Phase 3 addition:** `pin_codes`, `fulfillment_attempts`
 
 ---
 
@@ -626,10 +636,10 @@ php artisan payments:poll-pending     # check pending payments once
 | `GET` | `/api/games` | 1 | List active games |
 | `POST` | `/api/mlbb/lookup` | 1 | Fetch IGN by User ID + Zone ID |
 | `POST` | `/api/freefire/lookup` | 2 | Fetch nickname by UID |
-| `POST` | `/api/roblox/lookup` | 3 | Fetch Display Name + Avatar + eligibility |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
 | `GET` | `/api/orders/{order_number}` | 1 | Poll order status |
+| `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `pin_token` |
 
 ### Webhooks
 | Method | Endpoint | Phase | Purpose |
@@ -648,7 +658,8 @@ php artisan payments:poll-pending     # check pending payments once
 | `POST` | `/api/admin/packages` | Create a package |
 | `PATCH` | `/api/admin/packages/{id}` | Edit a package |
 | `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
-| `POST` | `/api/admin/pin-stocks/upload` | Upload Roblox PINs (Phase 3) |
+| `GET` | `/api/admin/roblox/pins` | List Roblox PINs with masked codes, and the stock per value |
+| `POST` | `/api/admin/roblox/pins` | Add Roblox PINs |
 
 ### Admin pages (React)
 | Page | Purpose |
@@ -659,6 +670,7 @@ php artisan payments:poll-pending     # check pending payments once
 | `/admin/orders/:id` | One order with its payments, and the two buttons for an order in manual review |
 | `/admin/packages` | List, create and edit the packages of one game, for example `?game=freefire` |
 | `/admin/reports` | Daily profit report |
+| `/admin/roblox/pins` | Stock of Roblox PINs, low stock warning, form to add codes |
 
 - Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
 - When the API answers 401, the frontend deletes the token and shows the login page.

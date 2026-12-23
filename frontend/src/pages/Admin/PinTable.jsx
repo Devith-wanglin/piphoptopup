@@ -1,0 +1,29 @@
+import { Link } from 'react-router-dom';
+import Table from '../../components/Table';
+import { formatStatus, formatUsd, formatUtc } from '../../utils/format';
+
+const COLUMNS = ['ID', 'Code', 'Value', 'Status', 'Order', 'Used (UTC)', 'Added (UTC)'];
+
+export default function PinTable({ pins }) {
+  return (
+    <Table label="PINs" columns={COLUMNS}>
+      {pins.map((pin) => (
+        <tr key={pin.id}>
+          <td className="px-4 py-3">{pin.id}</td>
+          <td className="px-4 py-3 font-mono">{pin.masked_code}</td>
+          <td className="px-4 py-3">{formatUsd(pin.value_usd)}</td>
+          <td className="px-4 py-3">{formatStatus(pin.status)}</td>
+          <td className="whitespace-nowrap px-4 py-3">
+            {pin.order_id && (
+              <Link to={`/admin/orders/${pin.order_id}`} className="font-semibold text-indigo-700 hover:underline">
+                {pin.order_number}
+              </Link>
+            )}
+          </td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatUtc(pin.used_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatUtc(pin.created_at)}</td>
+        </tr>
+      ))}
+    </Table>
+  );
+}

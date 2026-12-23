@@ -75,6 +75,11 @@ export default function PackageFormModal({ pkg, game, onSaved, onClose }) {
           <Field label="Primary SKU" {...fieldProps('primary_sku')} />
           <Field label="Backup SKU (optional)" {...fieldProps('backup_sku')} />
         </div>
+        {game.slug === 'roblox' && (
+          <p className="text-sm text-slate-600">
+            The SKU decides the value of the gift card: RBX-PIN-10 takes $10 codes from the stock.
+          </p>
+        )}
         <Field label="Badge note (optional)" placeholder="1x per account" {...fieldProps('badge_note')} />
         <label className="flex items-center gap-2 text-sm font-medium">
           <input

@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\OrderStatus;
+use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
 use App\Exceptions\OrderNotFoundException;
 use App\Exceptions\PackageNotFoundException;
 use App\Exceptions\PaymentUnavailableException;
+use App\Exceptions\PinOutOfStockException;
+use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
 use App\Services\Games\FreeFireService;
 use App\Services\Games\MlbbService;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Supplier\RobloxPinDriver;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +35,8 @@ class OrderService
         private readonly BakongService $bakong,
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
+        private readonly RobloxPinDriver $robloxPins,
+        private readonly OrderPinService $orderPins,
     ) {}
 
     /**
@@ -42,10 +48,18 @@ class OrderService
      * @throws InvalidPlayerException
      * @throws LookupUnavailableException
      * @throws PaymentUnavailableException
+     * @throws DeliveryUnavailableException
+     * @throws PinOutOfStockException
      */
-    public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId): array
+    public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId, bool $ageVerified = false): array
     {
         $package = $this->findActivePackage($gameSlug, $packageId);
+        $isRoblox = $gameSlug === Game::ROBLOX;
+
+        if ($isRoblox) {
+            $this->robloxPins->assertCanDeliver($package);
+        }
+
         $player = $this->verifyPlayer($gameSlug, $playerId, $zoneId);
 
         $order = new Order([
@@ -57,6 +71,7 @@ class OrderService
             'payment_method' => 'bakong',
             'expires_at' => now()->addMinutes(self::EXPIRY_MINUTES),
             'status' => OrderStatus::PendingPayment,
+            'age_verified' => $isRoblox && $ageVerified,
         ]);
         $order->game()->associate($package->game);
         $order->package()->associate($package);
@@ -73,6 +88,7 @@ class OrderService
         return [
             ...$this->summary($order),
             'payment' => [...$this->paymentBlock($order), 'reference' => $payment['reference']],
+            ...($isRoblox ? ['pin_token' => $this->orderPins->tokenFor($order)] : []),
             'created_at' => $order->created_at->toIso8601ZuluString(),
         ];
     }
@@ -152,6 +168,11 @@ class OrderService
      */
     private function verifyPlayer(string $gameSlug, string $playerId, ?string $zoneId): array
     {
+        // A gift card works for every account, so the username is only a help for support and is not looked up.
+        if ($gameSlug === Game::ROBLOX) {
+            return ['player_id' => $playerId, 'zone_id' => null, 'player_name' => $playerId];
+        }
+
         if ($gameSlug === 'freefire') {
             $player = $this->freeFire->lookupPlayer($playerId);
 

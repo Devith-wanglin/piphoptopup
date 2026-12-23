@@ -5,6 +5,7 @@
 export const GAMES = [
   { slug: 'mlbb', name: 'Mobile Legends' },
   { slug: 'freefire', name: 'Free Fire' },
+  { slug: 'roblox', name: 'Roblox' },
 ];
 
 export const getGameName = (slug) => GAMES.find((game) => game.slug === slug)?.name ?? slug;

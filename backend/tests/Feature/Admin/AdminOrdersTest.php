@@ -193,6 +193,12 @@ class AdminOrdersTest extends TestCase
                 'paid_at' => '2025-01-01T12:40:00Z',
                 'completed_at' => null,
                 'updated_at' => '2025-01-01T12:00:00Z',
+                'age_verified' => false,
+                'fulfillment_method' => null,
+                'fulfillment_supplier' => null,
+                'fulfillment_ref' => null,
+                'pin' => null,
+                'fulfillment_attempts' => [],
                 'transactions' => [
                     ['id' => $transaction->id, ...self::PAYMENT, 'created_at' => '2025-01-01T12:00:00Z'],
                 ],

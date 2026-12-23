@@ -5,6 +5,7 @@ import LoginPage from './LoginPage';
 import OrderDetailPage from './OrderDetailPage';
 import OrdersPage from './OrdersPage';
 import PackagesPage from './PackagesPage';
+import RobloxPinsPage from './RobloxPinsPage';
 
 export default function AdminRoutes() {
   return (
@@ -15,6 +16,7 @@ export default function AdminRoutes() {
         <Route path="orders/:id" element={<OrderDetailPage />} />
         <Route path="packages" element={<PackagesPage />} />
         <Route path="reports" element={<DailyReportPage />} />
+        <Route path="roblox/pins" element={<RobloxPinsPage />} />
         <Route path="*" element={<Navigate to="/admin/orders" replace />} />
       </Route>
     </Routes>
