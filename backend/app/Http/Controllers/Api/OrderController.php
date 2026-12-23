@@ -31,14 +31,13 @@ class OrderController extends Controller
         return response()->json(['data' => $service->getOrder($orderNumber)], 200);
     }
 
-<<<<<<< HEAD
     public function showByToken(string $publicToken, OrderService $service): JsonResponse
     {
         return response()->json(['data' => $service->getOrderByToken($publicToken)], 200);
-=======
+    }
+
     public function showPin(ShowOrderPinRequest $request, string $orderNumber, OrderPinService $service): JsonResponse
     {
-        return response()->json(['data' => $service->reveal($orderNumber, $request->validated('pin_token'))], 200);
->>>>>>> origin/main
+        return response()->json(['data' => $service->reveal($orderNumber, $request->validated('public_token'))], 200);
     }
 }

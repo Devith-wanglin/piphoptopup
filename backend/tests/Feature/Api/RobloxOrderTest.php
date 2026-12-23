@@ -49,7 +49,7 @@ class RobloxOrderTest extends TestCase
                 'amount_usd' => '10.79',
             ]);
         $number = $created->json('order_number');
-        $pinRequest = ['pin_token' => $created->json('pin_token')];
+        $pinRequest = ['public_token' => $created->json('public_token')];
         $this->assertTrue(Order::sole()->age_verified);
         // Not before the payment
         $this->postJson("/api/orders/{$number}/pin", $pinRequest)->assertStatus(404);
@@ -58,7 +58,7 @@ class RobloxOrderTest extends TestCase
 
         $status = $this->getJson("/api/orders/{$number}")->assertStatus(200)->assertJsonPath('data.status', 'completed');
         $this->assertStringNotContainsString('5678', $status->getContent());
-        $this->assertStringNotContainsString('pin_token', $status->getContent());
+        $this->assertStringNotContainsString('public_token', $status->getContent());
         $this->postJson("/api/orders/{$number}/pin", $pinRequest)
             ->assertStatus(200)
             ->assertExactJson(['data' => ['order_number' => $number, 'code' => 'ABCD-1234-5678', 'value_usd' => '10.00']]);
@@ -72,13 +72,13 @@ class RobloxOrderTest extends TestCase
         $this->artisan('payments:poll-pending')->assertSuccessful();
         $notFound = ['error' => ['code' => 'ORDER_NOT_FOUND', 'message' => 'Order not found']];
 
-        $this->assertNotSame($first['pin_token'], $second['pin_token']);
-        foreach ([$second['pin_token'], 'guess', $first['order_number']] as $token) {
-            $this->postJson("/api/orders/{$first['order_number']}/pin", ['pin_token' => $token])
+        $this->assertNotSame($first['public_token'], $second['public_token']);
+        foreach ([$second['public_token'], 'guess', $first['order_number']] as $token) {
+            $this->postJson("/api/orders/{$first['order_number']}/pin", ['public_token' => $token])
                 ->assertStatus(404)
                 ->assertExactJson($notFound);
         }
-        $this->postJson('/api/orders/TKH-20250101-9999/pin', ['pin_token' => $first['pin_token']])
+        $this->postJson('/api/orders/TKH-20250101-9999/pin', ['public_token' => $first['public_token']])
             ->assertStatus(404)
             ->assertExactJson($notFound);
         $this->postJson("/api/orders/{$first['order_number']}/pin")->assertStatus(400);
@@ -87,10 +87,10 @@ class RobloxOrderTest extends TestCase
     public function test_reading_a_pin_is_rate_limited(): void
     {
         for ($i = 0; $i < 20; $i++) {
-            $this->postJson('/api/orders/TKH-20250101-0001/pin', ['pin_token' => 'guess'])->assertStatus(404);
+            $this->postJson('/api/orders/TKH-20250101-0001/pin', ['public_token' => 'guess'])->assertStatus(404);
         }
 
-        $this->postJson('/api/orders/TKH-20250101-0001/pin', ['pin_token' => 'guess'])->assertStatus(429);
+        $this->postJson('/api/orders/TKH-20250101-0001/pin', ['public_token' => 'guess'])->assertStatus(429);
     }
 
     /**
@@ -129,14 +129,13 @@ class RobloxOrderTest extends TestCase
     {
         config(['services.mlbb.lookup_driver' => 'mock']);
 
-        $created = $this->postJson('/api/orders', [
+        $this->postJson('/api/orders', [
             'game' => 'mlbb',
             'package_id' => Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail()->id,
             'player_id' => '123456789',
             'zone_id' => '1234',
         ])->assertStatus(201);
 
-        $this->assertArrayNotHasKey('pin_token', $created->json());
         $this->assertFalse(Order::sole()->age_verified);
     }
 

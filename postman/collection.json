@@ -63,10 +63,6 @@
     {
       "key": "roblox_package_id",
       "value": ""
-    },
-    {
-      "key": "pin_token",
-      "value": ""
     }
   ],
   "item": [
@@ -1626,9 +1622,9 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
-                  "pm.test('has a PIN token', () => pm.expect(pm.response.json().pin_token).to.have.lengthOf(64));",
+                  "pm.test('has a public token', () => pm.expect(pm.response.json().public_token).to.have.lengthOf(36));",
                   "pm.collectionVariables.set('order_number', pm.response.json().order_number);",
-                  "pm.collectionVariables.set('pin_token', pm.response.json().pin_token);"
+                  "pm.collectionVariables.set('public_token', pm.response.json().public_token);"
                 ]
               }
             }
@@ -1720,7 +1716,7 @@
                 "type": "text/javascript",
                 "exec": [
                   "pm.test('status 200', () => pm.response.to.have.status(200));",
-                  "pm.test('no PIN token', () => pm.expect(pm.response.text()).to.not.include('pin_token'));"
+                  "pm.test('does not give away the token', () => pm.expect(pm.response.text()).to.not.include('public_token'));"
                 ]
               }
             }
@@ -1734,13 +1730,14 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/orders/{{order_number}}",
+              "raw": "{{base_url}}/orders/t/{{public_token}}",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "orders",
-                "{{order_number}}"
+                "t",
+                "{{public_token}}"
               ]
             }
           }
@@ -1784,7 +1781,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pin_token\": \"guess\"\n}",
+              "raw": "{\n  \"public_token\": \"guess\"\n}",
               "options": {
                 "raw": {
                   "language": "json"
@@ -1832,7 +1829,7 @@
             },
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"pin_token\": \"{{pin_token}}\"\n}",
+              "raw": "{\n  \"public_token\": \"{{public_token}}\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

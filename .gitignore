@@ -11,22 +11,11 @@ dist/
 build/
 .idea/
 .vscode/
-.env
-.env.*
-!.env.example
-!.env.production.example
-node_modules/
-vendor/
-storage/logs/*
-*.log
-.DS_Store
-dist/
-build/
-.idea/
-.vscode/
 /package.json
 /package-lock.json
 /node_modules/
 /.agents/
 /.claude/
 /skills-lock.json
+# A Windows path (C:/...) that ended up in a container as the name of a folder
+/backend/[A-Za-z][!A-Za-z]*/

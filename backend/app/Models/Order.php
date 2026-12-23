@@ -9,11 +9,8 @@ use App\Enums\PinCodeStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
-<<<<<<< HEAD
-use Illuminate\Support\Str;
-=======
 use Illuminate\Database\Eloquent\Relations\HasOne;
->>>>>>> origin/main
+use Illuminate\Support\Str;
 
 class Order extends Model
 {

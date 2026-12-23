@@ -36,7 +36,6 @@ class OrderService
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
         private readonly RobloxPinDriver $robloxPins,
-        private readonly OrderPinService $orderPins,
     ) {}
 
     /**
@@ -85,12 +84,12 @@ class OrderService
         ]);
         DB::transaction(fn (): bool => $order->save());
 
-        // The only answer with the token. Whoever reads an order by its guessable number must not get it.
+        // The only answer with the token, which also opens the PIN of a gift card.
+        // Whoever reads an order by its guessable number must not get it.
         return [
             'public_token' => $order->public_token,
             ...$this->summary($order),
             'payment' => [...$this->paymentBlock($order), 'reference' => $payment['reference']],
-            ...($isRoblox ? ['pin_token' => $this->orderPins->tokenFor($order)] : []),
             'created_at' => $order->created_at->toIso8601ZuluString(),
         ];
     }

@@ -11,8 +11,8 @@ const REDEEM_URL = 'https://www.roblox.com/redeem';
  * So the customer has to confirm first that the code is saved.
  */
 export default function GiftCardPin({ order, onNewOrder }) {
-  const { order_number: orderNumber, pin_token: pinToken } = order;
-  const load = useCallback(() => showPin(orderNumber, pinToken), [orderNumber, pinToken]);
+  const { order_number: orderNumber, public_token: publicToken } = order;
+  const load = useCallback(() => showPin(orderNumber, publicToken), [orderNumber, publicToken]);
   const { data: pin, error, isLoading, reload } = useFetch(load);
   const [isCopied, setIsCopied] = useState(false);
   const [isSaved, setIsSaved] = useState(false);

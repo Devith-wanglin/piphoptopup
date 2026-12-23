@@ -119,7 +119,7 @@ Failure branches: `manual_review`, `failed`
 Order numbers are sequential, so anyone can guess them. Every order therefore also has a `public_token`, a random UUID version 4 (122 random bits), for example `3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11`.
 
 - Only the answer to `POST /api/orders` contains it. No other endpoint returns it, not even to an admin.
-- The guest reads the order with `GET /api/orders/t/{public_token}` (Section 2.4). Whoever has the token can read the order, so treat it like a password: do not log it, and do not put it in alerts.
+- The guest reads the order with `GET /api/orders/t/{public_token}` (Section 2.4). Whoever has the token can read the order and the PIN of a Roblox order (Section 2.6), so treat it like a password: do not log it, and do not put it in alerts.
 - Anything secret, such as a PIN, may only be returned to someone who proves that they own the order. Never add it to `GET /api/orders/{order_number}`.
 
 ### Never expose to guest frontend
@@ -347,7 +347,7 @@ For Free Fire, the message is `Player UID not found`.
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
 - Free Fire: `player_name` is the nickname from the lookup, and `zone_id` is `null` in every response.
 - Roblox: a gift card works for every account, so the username is not looked up. `player_name` is the username too, and it only helps support.
-- Roblox: the answer has one more field, `pin_token`. It is the only proof that the customer owns the order, and only this answer contains it. Keep it on the device, and send it to read the PIN (2.6).
+- Roblox: the customer reads the PIN with the `public_token` of this answer (2.6), so keep it on the device.
 - Roblox: an order needs at least one available code of its value. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
@@ -464,7 +464,6 @@ Same fields as `pending_payment`, without the `payment` block.
 
 ---
 
-<<<<<<< HEAD
 ### 2.5 Health Check (for monitoring)
 ```
 GET /healthz
@@ -476,14 +475,16 @@ Not under `/api`: the address is `https://<your-domain>/healthz`.
 { "status": "ok", "checks": { "database": "ok", "redis": "ok" } }
 ```
 **Failure 503**: the same shape with `"status": "fail"` and `"fail"` at the part that does not work. The reason is only in the application log (`health.failed`).
-=======
+
+---
+
 ### 2.6 Read a Roblox PIN (public, with the token of the order)
 ```
 POST /api/orders/{order_number}/pin
 ```
 **Request**
 ```json
-{ "pin_token": "<pin_token from the answer to POST /api/orders>" }
+{ "public_token": "<public_token from the answer to POST /api/orders>" }
 ```
 **Success 200**
 ```json
@@ -491,10 +492,9 @@ POST /api/orders/{order_number}/pin
 ```
 **Failure 404** `ORDER_NOT_FOUND`: wrong token, unknown order, or an order without a PIN yet. The answer is always the same, so it tells a stranger nothing.
 
-- It is a `POST`, because the token must not be part of an address. Addresses end up in logs.
+- It is a `POST` with the token in the body, because addresses end up in logs. The status address (2.4) does contain the token, so the production Nginx masks it in its log.
 - Limit: `20 requests / minute / IP`, with its own counter.
 - The customer can read the PIN again as often as needed. The frontend keeps the token, but never the code, on the device for about 24 hours or until the next order.
->>>>>>> origin/main
 
 ---
 
@@ -987,14 +987,9 @@ PATCH /admin/orders/{id}/status
 ```
 **Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
-<<<<<<< HEAD
-- This endpoint only records what the admin did. It delivers nothing and refunds nothing.
-- `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
-=======
 - For MLBB and Free Fire, this endpoint only records what the admin did. It delivers nothing and refunds nothing.
 - **Roblox:** `completed` takes a PIN from the stock, and the customer can read it at once. Without one, the answer is 422 `PIN_OUT_OF_STOCK`, or 503 `DELIVERY_UNAVAILABLE` for wrong settings, and the order does not change. `failed` puts a reserved PIN back into the stock.
-- `completed` sets `completed_at` to the current time. The order then counts in the report of that UTC day.
->>>>>>> origin/main
+- `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
 - The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
@@ -1266,7 +1261,7 @@ Environment variables per collection:
 - `admin_token` (auto-set from Login response)
 - `package_id`
 - `freefire_package_id` (auto-set from List Packages (freefire))
-- `roblox_package_id` (auto-set from List Packages (roblox)), `pin_token` (auto-set from Create Order (roblox))
+- `roblox_package_id` (auto-set from List Packages (roblox))
 
 ---
 
@@ -1349,7 +1344,7 @@ sequenceDiagram
     F->>B: POST /api/orders {game: roblox, package_id, player_id, age_verified: true}
     B->>DB: is a code of this value available?
     B->>Bak: generate KHQR
-    B-->>F: { order_number, payment, pin_token }
+    B-->>F: { public_token, order_number, payment }
 
     Note over F: user scans QR & pays
 
@@ -1360,9 +1355,9 @@ sequenceDiagram
     Q->>DB: lock the order, lock one available code, set it to reserved
     Q->>DB: order → completed and code → used, in one transaction
 
-    F->>B: GET /api/orders/{order_number} (poll)
+    F->>B: GET /api/orders/t/{public_token} (poll)
     B-->>F: { status: completed }
-    F->>B: POST /api/orders/{order_number}/pin { pin_token }
+    F->>B: POST /api/orders/{order_number}/pin { public_token }
     B-->>F: { code, value_usd }
     F-->>F: show the code + "I saved my code"
 ```
@@ -1377,15 +1372,11 @@ sequenceDiagram
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
-<<<<<<< HEAD
 | v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
 | v1.1.2 | 2026-12-23 | 2 | Days are days in Cambodia instead of UTC days: order numbers, the order filter and the daily report. The shapes do not change |
 | v1.1.3 | 2026-12-23 | 2 | Orders with a wrong payment are flagged: `payment_mismatch_flag` and `payment_mismatch_notes` in the admin API, and `PATCH /admin/orders/{id}/payment-mismatch` |
 | v1.1.4 | 2026-12-23 | 2 | Own rate limits for new orders, lookups and the order status. Add `GET /healthz` |
-| v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
-=======
-| v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` and `pin_token` in orders, `POST /api/orders/{order_number}/pin`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
->>>>>>> origin/main
+| v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` in orders, `POST /api/orders/{order_number}/pin` with the `public_token`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
 
 ---
 
@@ -1402,7 +1393,7 @@ sequenceDiagram
 | **Section 2.1** | `GET /api/games` — endpoint ថ្មីសម្រាប់ list games |
 | **Section 2.3** | Request body សម្រាប់ **Phase 2 + Phase 3** ទាំងអស់ |
 | **Section 2.4** | Response សម្រាប់ **completed / manual_review / failed** |
-| **Section 2.6** | អាន PIN របស់ Roblox ដោយប្រើ `pin_token` |
+| **Section 2.6** | អាន PIN របស់ Roblox ដោយប្រើ `public_token` |
 | **Section 3** | Lookup endpoints ទាំង **៣ games** (MLBB + FF + Roblox) |
 | **Section 3.3** | Roblox lookup (គម្រោងប៉ុណ្ណោះ មិនទាន់ធ្វើ) |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
@@ -1417,7 +1408,7 @@ sequenceDiagram
 
 1. **Phase 1 only** → Agent អាន Sections 1, 2, 3.1, 4, 5.1–5.7 តែប៉ុណ្ណោះ
 2. **Phase 2** → បន្ថែម 3.2 និង Free Fire request body ក្នុង 2.3
-3. **Phase 3** → បន្ថែម 2.6, 5.8, age_verified និង pin_token
+3. **Phase 3** → បន្ថែម 2.6, 5.8 និង age_verified
 4. **Errors** → ប្រើ `error.code` enum តែប៉ុណ្ណោះ (កុំបង្កើតថ្មីដោយគ្មានការកែ file នេះ)
 
 តើអ្នកចង់ឱ្យខ្ញុំសរសេរ **`ROADMAP.md`** (week-by-week schedule) ឬ **`.gitignore`** ពេញលេញបន្ថែមទេ?

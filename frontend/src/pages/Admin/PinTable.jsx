@@ -1,8 +1,8 @@
 import { Link } from 'react-router-dom';
 import Table from '../../components/Table';
-import { formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import { formatStatus, formatUsd, formatKhTime } from '../../utils/format';
 
-const COLUMNS = ['ID', 'Code', 'Value', 'Status', 'Order', 'Used (UTC)', 'Added (UTC)'];
+const COLUMNS = ['ID', 'Code', 'Value', 'Status', 'Order', 'Used (KH time)', 'Added (KH time)'];
 
 export default function PinTable({ pins }) {
   return (
@@ -20,8 +20,8 @@ export default function PinTable({ pins }) {
               </Link>
             )}
           </td>
-          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatUtc(pin.used_at)}</td>
-          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatUtc(pin.created_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatKhTime(pin.used_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3 text-slate-600">{formatKhTime(pin.created_at)}</td>
         </tr>
       ))}
     </Table>

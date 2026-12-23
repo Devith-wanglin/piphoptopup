@@ -54,11 +54,6 @@ const FREE_FIRE_ORDER = {
   player_name: 'FFPlayer7890',
 };
 
-<<<<<<< HEAD
-// The token is only in the answer to POST /orders.
-const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
-const PAID = ok({ data: { ...ORDER, public_token: undefined, status: 'paid', payment: undefined } });
-=======
 const GIFT_CARD = { id: 25, name: '$10 Gift Card', sell_price_usd: '10.79', sell_price_khr: 43200, badge_note: null, delivery_time: '1-5 seconds' };
 const ROBLOX_ORDER = {
   ...ORDER,
@@ -67,14 +62,13 @@ const ROBLOX_ORDER = {
   player_id: 'Builder_KH',
   zone_id: null,
   player_name: 'Builder_KH',
-  pin_token: 'token-1',
 };
 const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
 const PIN = ok({ data: { order_number: ORDER_NUMBER, code: 'ABCD-1234-5678', value_usd: '10.00' } });
 
-const PENDING = ok({ data: ORDER });
-const PAID = ok({ data: { ...ORDER, status: 'paid', payment: undefined } });
->>>>>>> origin/main
+// The token is only in the answer to POST /orders.
+const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
+const PAID = ok({ data: { ...ORDER, public_token: undefined, status: 'paid', payment: undefined } });
 const COMPLETED = ok({ data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1' } });
 const MANUAL_REVIEW = ok({ data: { order_number: ORDER_NUMBER, status: 'manual_review' } });
 const EXPIRED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'payment_expired' } });
@@ -351,7 +345,7 @@ describe('games', () => {
 
     screen.getByText('Your gift card is ready');
     expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
-    expect(requestsTo(PIN_URL)[0].body).toEqual({ pin_token: 'token-1' });
+    expect(requestsTo(PIN_URL)[0].body).toEqual({ public_token: PUBLIC_TOKEN });
     expect(localStorage.getItem('topupkh.active_order')).not.toContain('ABCD-1234-5678');
   });
 

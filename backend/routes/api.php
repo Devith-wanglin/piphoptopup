@@ -21,7 +21,6 @@ Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });
 
-<<<<<<< HEAD
 // These call other services or create data, so they allow less.
 Route::post('/mlbb/lookup', [MlbbController::class, 'lookup'])->middleware('throttle:20,1,mlbb-lookup');
 Route::post('/freefire/lookup', [FreeFireController::class, 'lookup'])->middleware('throttle:20,1,freefire-lookup');
@@ -29,10 +28,9 @@ Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:
 
 // The limit is per order, see AppServiceProvider.
 Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken'])->middleware('throttle:order-status');
-=======
-// POST, because the token must not be part of an address, and addresses end up in logs.
+
+// POST, because the token that opens a PIN must not be part of the address. Addresses end up in logs.
 Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->middleware('throttle:20,1,order-pin');
->>>>>>> origin/main
 
 Route::prefix('admin')->group(function (): void {
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');
