@@ -21,6 +21,10 @@
       "value": ""
     },
     {
+      "key": "public_token",
+      "value": ""
+    },
+    {
       "key": "root_url",
       "value": "http://localhost"
     },
@@ -290,6 +294,7 @@
                     "exec": [
                       "pm.test('status 201', () => pm.response.to.have.status(201));",
                       "pm.collectionVariables.set('order_number', pm.response.json().order_number);",
+                      "pm.collectionVariables.set('public_token', pm.response.json().public_token);",
                       "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));"
                     ]
                   }
@@ -384,6 +389,43 @@
                       "pm.test('status 200', () => pm.response.to.have.status(200));",
                       "pm.test('has payment block', () => pm.expect(pm.response.json().data.payment.qr_string).to.be.a('string'));",
                       "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/orders/t/{{public_token}}",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "orders",
+                    "t",
+                    "{{public_token}}"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Poll Order (by order number, deprecated)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('has payment block', () => pm.expect(pm.response.json().data.payment.qr_string).to.be.a('string'));",
+                      "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));",
+                      "pm.test('does not give away the token', () => pm.expect(pm.response.text()).to.not.include('public_token'));"
                     ]
                   }
                 }
@@ -1233,7 +1275,8 @@
                   "pm.test('status 201', () => pm.response.to.have.status(201));",
                   "pm.test('freefire order without a zone', () => { const o = pm.response.json(); pm.expect([o.game, o.zone_id]).to.eql(['freefire', null]); });",
                   "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));",
-                  "pm.collectionVariables.set('order_number', pm.response.json().order_number);"
+                  "pm.collectionVariables.set('order_number', pm.response.json().order_number);",
+                  "pm.collectionVariables.set('public_token', pm.response.json().public_token);"
                 ]
               }
             }
@@ -1294,13 +1337,14 @@
               }
             ],
             "url": {
-              "raw": "{{base_url}}/orders/{{order_number}}",
+              "raw": "{{base_url}}/orders/t/{{public_token}}",
               "host": [
                 "{{base_url}}"
               ],
               "path": [
                 "orders",
-                "{{order_number}}"
+                "t",
+                "{{public_token}}"
               ]
             }
           }

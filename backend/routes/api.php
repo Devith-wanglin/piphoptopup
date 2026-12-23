@@ -19,6 +19,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
     Route::post('/mlbb/lookup', [MlbbController::class, 'lookup']);
     Route::post('/freefire/lookup', [FreeFireController::class, 'lookup']);
     Route::post('/orders', [OrderController::class, 'store']);
+    Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });
 

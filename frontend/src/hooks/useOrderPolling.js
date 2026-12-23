@@ -19,7 +19,7 @@ const canStillChange = (order) =>
  * or 5 minutes after it was first seen as paid. `checkAgain` starts it again.
  */
 export default function useOrderPolling(initialOrder) {
-  const { order_number: orderNumber, localExpiresAt } = initialOrder;
+  const { public_token: publicToken, localExpiresAt } = initialOrder;
   const [order, setOrder] = useState(initialOrder);
   const [error, setError] = useState(null);
   const [isPolling, setIsPolling] = useState(true);
@@ -35,7 +35,7 @@ export default function useOrderPolling(initialOrder) {
       let waitMs = POLL_INTERVAL_MS;
 
       try {
-        const { data } = await pollOrder(orderNumber, controller.signal);
+        const { data } = await pollOrder(publicToken, controller.signal);
         isDone = !canStillChange(data);
         paidSeenAt ??= isPaid(data) ? Date.now() : null;
         // Some answers only contain the status, so the details from earlier answers are kept.
@@ -63,7 +63,7 @@ export default function useOrderPolling(initialOrder) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [orderNumber, localExpiresAt, round]);
+  }, [publicToken, localExpiresAt, round]);
 
   const checkAgain = () => {
     setIsPolling(true);

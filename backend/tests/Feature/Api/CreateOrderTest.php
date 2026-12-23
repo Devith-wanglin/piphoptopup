@@ -36,9 +36,12 @@ class CreateOrderTest extends TestCase
 
     public function test_it_creates_an_order_in_the_contract_shape(): void
     {
-        $this->postJson('/api/orders', $this->payload())
-            ->assertStatus(201)
+        $response = $this->postJson('/api/orders', $this->payload());
+        $order = Order::sole();
+
+        $response->assertStatus(201)
             ->assertExactJson([
+                'public_token' => $order->public_token,
                 'order_number' => 'TKH-20250101-0001',
                 'status' => 'pending_payment',
                 'game' => 'mlbb',
@@ -57,8 +60,6 @@ class CreateOrderTest extends TestCase
                 ],
                 'created_at' => '2025-01-01T12:00:00Z',
             ]);
-
-        $order = Order::sole();
         $this->assertSame('0.80', $order->cost_price_snapshot);
         $this->assertSame('MOCK-KHQR|TKH-20250101-0001|4000|KHR', $order->qr_string);
         $this->assertSame('2025-01-01T12:30:00Z', $order->expires_at->toIso8601ZuluString());

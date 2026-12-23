@@ -31,7 +31,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 
 ### Success response shapes
 - **Flat object** for most endpoints (see per-endpoint spec).
-- **`{ "data": ... }`** for `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
+- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}`, `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
 - **`{ "ok": true }`** for webhooks and `POST /admin/logout`.
 
 ### Error response shape (always this exact structure)
@@ -56,7 +56,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
-| `ORDER_NOT_FOUND` | 404 | order_number not found, or order `id` not found in the admin API |
+| `ORDER_NOT_FOUND` | 404 | `public_token` or `order_number` not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
 | `PIN_OUT_OF_STOCK` | 422 | Phase 3: no PIN available |
@@ -100,7 +100,13 @@ Failure branches: `manual_review`, `failed`
 `TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
 
 - UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
-- **Phase 3 launch blocker:** `public_token` required before PIN delivery. Order numbers are sequential, so anyone can guess them and read `GET /api/orders/{order_number}`. Before a PIN is ever returned, orders need a random `public_token` that the guest must send to read them.
+
+### Public token
+Order numbers are sequential, so anyone can guess them. Every order therefore also has a `public_token`, a random UUID version 4 (122 random bits), for example `3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11`.
+
+- Only the answer to `POST /api/orders` contains it. No other endpoint returns it, not even to an admin.
+- The guest reads the order with `GET /api/orders/t/{public_token}` (Section 2.4). Whoever has the token can read the order, so treat it like a password: do not log it, and do not put it in alerts.
+- Anything secret, such as a PIN, may only be returned to someone who proves that they own the order. Never add it to `GET /api/orders/{order_number}`.
 
 ### Never expose to guest frontend
 `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
@@ -282,6 +288,7 @@ POST /api/orders
 **Success 201**
 ```json
 {
+  "public_token": "3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11",
   "order_number": "TKH-20250101-0001",
   "status": "pending_payment",
   "game": "mlbb",
@@ -360,11 +367,15 @@ For Free Fire, the message is `Player UID not found`.
 
 ### 2.4 Poll Order Status (public)
 ```
-GET /api/orders/{order_number}
+GET /api/orders/t/{public_token}
+GET /api/orders/{order_number}      # deprecated
 ```
 
 **Path params**
+- `public_token`: the UUID from the answer to `POST /api/orders`
 - `order_number`: `TKH-YYYYMMDD-NNNN`
+
+Both addresses return the same answers. The frontend uses the first one. The second one is only kept for older clients: it can be read by anyone who guesses a number, so it must never return anything secret.
 
 **Success 200 — pending_payment**
 ```json
@@ -463,7 +474,8 @@ Same fields as `pending_payment`, without the `payment` block.
 **Backend notes**
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
 - A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
-- Guest access (no auth). `order_number` is the only identifier.
+- Guest access (no auth). A wrong or unknown token gets the same 404 as an unknown order number.
+- The browser keeps the token together with the last order (`localStorage`), so a customer who returns from the bank app finds the order again.
 - Frontend poll interval: 3s after each answer, because of the rate limit. After a 429, the frontend waits for `Retry-After`.
 - The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
 - The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
@@ -712,7 +724,7 @@ An order already in `manual_review` keeps its first `failure_reason`. Guests do 
 
 ### 4.2 Payment Polling (primary)
 
-We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/{order_number}`.
+We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/t/{public_token}`.
 
 ```
 php artisan payments:poll-pending      # scheduled every 10 seconds
@@ -1138,6 +1150,7 @@ TopUpKH/
 │   │   ├── MLBB Lookup (invalid)
 │   │   ├── Create Order
 │   │   ├── Poll Order (pending → completed)
+│   │   ├── Poll Order (by order number, deprecated)
 │   │   └── Poll Order (not found)
 │   ├── Webhook/
 │   │   └── Bakong Confirm (valid signature)
@@ -1181,7 +1194,7 @@ TopUpKH/
 
 Environment variables per collection:
 - `base_url`
-- `order_number` (auto-set from Create Order response)
+- `order_number`, `public_token` (auto-set from Create Order response)
 - `admin_email`, `admin_password`
 - `admin_token` (auto-set from Login response)
 - `package_id`
@@ -1198,7 +1211,8 @@ Environment variables per collection:
 | **Breaking changes** | Bump to `API-CONTRACT-v2.md` OR mark `@deprecated` with 1-phase sunset |
 | **Timestamps** | Always ISO 8601 UTC |
 | **Amounts** | USD = string with 2 decimals, KHR = integer |
-| **Order number** | Public identifier. Never expose internal `id` |
+| **Order number** | For people: support, receipts and the bank app. It can be guessed. Never expose internal `id` |
+| **Public token** | Proof that a guest owns the order. Only in the answer to `POST /api/orders` |
 | **Never leak** | `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
 | **Idempotency** | Webhook handlers MUST be idempotent |
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
@@ -1229,7 +1243,7 @@ sequenceDiagram
     B->>B: re-validate player
     B->>Bak: generate dynamic KHQR
     Bak-->>B: { qr_string, expires_at }
-    B-->>F: { order_number, qr_string, expires_at }
+    B-->>F: { public_token, order_number, qr_string, expires_at }
 
     Note over F: user scans QR & pays
 
@@ -1246,7 +1260,7 @@ sequenceDiagram
     S-->>Q: { success, supplier_ref }
     Q->>B: order → completed
 
-    F->>B: GET /api/orders/{order_number} (poll)
+    F->>B: GET /api/orders/t/{public_token} (poll)
     B-->>F: { status: completed }
     F-->>F: show success screen
 ```
@@ -1300,6 +1314,7 @@ sequenceDiagram
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
+| v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
 ---

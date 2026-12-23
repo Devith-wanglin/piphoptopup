@@ -8,6 +8,7 @@ use App\Enums\OrderStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Str;
 
 class Order extends Model
 {
@@ -42,7 +43,16 @@ class Order extends Model
      */
     protected $hidden = [
         'cost_price_snapshot',
+        'public_token',
     ];
+
+    protected static function booted(): void
+    {
+        // Version 4 is random. Other versions contain the time, which makes a token easier to guess.
+        static::creating(function (Order $order): void {
+            $order->public_token ??= (string) Str::uuid();
+        });
+    }
 
     /**
      * @return array<string, string>

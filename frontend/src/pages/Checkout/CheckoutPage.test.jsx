@@ -6,7 +6,8 @@ import { createFakeApi, fail, OFFLINE, ok } from '../../testing/fakeApi';
 import CheckoutPage from './CheckoutPage';
 
 const ORDER_NUMBER = 'TKH-20250101-0001';
-const ORDER_URL = `GET /orders/${ORDER_NUMBER}`;
+const PUBLIC_TOKEN = '3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11';
+const ORDER_URL = `GET /orders/t/${PUBLIC_TOKEN}`;
 
 const MLBB = {
   slug: 'mlbb',
@@ -29,6 +30,7 @@ const PACKAGES = {
   ],
 };
 const ORDER = {
+  public_token: PUBLIC_TOKEN,
   order_number: ORDER_NUMBER,
   status: 'pending_payment',
   game: 'mlbb',
@@ -51,8 +53,9 @@ const FREE_FIRE_ORDER = {
   player_name: 'FFPlayer7890',
 };
 
-const PENDING = ok({ data: ORDER });
-const PAID = ok({ data: { ...ORDER, status: 'paid', payment: undefined } });
+// The token is only in the answer to POST /orders.
+const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
+const PAID = ok({ data: { ...ORDER, public_token: undefined, status: 'paid', payment: undefined } });
 const COMPLETED = ok({ data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1' } });
 const MANUAL_REVIEW = ok({ data: { order_number: ORDER_NUMBER, status: 'manual_review' } });
 const EXPIRED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'payment_expired' } });
@@ -329,6 +332,13 @@ describe('payment', () => {
     await act(async () => answerPoll());
     screen.getByText('Payment received. Delivering...');
     expect(screen.queryByTitle('Payment QR')).toBeNull();
+  });
+
+  it('starts over when the saved order has no token', async () => {
+    await openSavedOrder({ ...ORDER, public_token: undefined });
+
+    screen.getByLabelText('User ID');
+    expect(requests.map(({ url }) => url)).toEqual(['GET /games']);
   });
 
   it('warns against paying twice before it offers a new order', async () => {

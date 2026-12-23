@@ -278,11 +278,13 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
 - `personal_access_tokens` belongs to Laravel Sanctum. It holds the admin tokens as SHA-256 hashes, with their expiry time.
 - `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 
 **Indexes:**
 - `orders.order_number` (unique)
+- `orders.public_token` (unique)
 - `orders.status` (for admin filtering + queue scans)
 - `transactions.external_ref` (unique — idempotency guard)
 - `pin_stocks.status` + `pin_stocks.package_id` (fast PIN assignment)
@@ -307,7 +309,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 | `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of unpaid orders |
 
 **`payments:poll-pending` steps:**
-1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. `GET /api/orders/{order_number}` does this too, but nobody calls it after the customer has closed the page.
+1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. Reading an order does this too, but nobody reads it after the customer has closed the page.
 2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose `expires_at` is less than 15 minutes ago. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
 3. Ask the gateway about each order with `md5(qr_string)`.
 4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
@@ -350,6 +352,7 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
 | API abuse | `throttle:60,1` middleware on all public routes, `throttle:120,1` per admin on admin routes |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
+| Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
 | HTTPS downgrade | Not configured yet, launch blocker: Nginx redirects 80 → 443; HSTS enabled |
@@ -632,7 +635,8 @@ php artisan payments:poll-pending     # check pending payments once
 | `POST` | `/api/roblox/lookup` | 3 | Fetch Display Name + Avatar + eligibility |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
-| `GET` | `/api/orders/{order_number}` | 1 | Poll order status |
+| `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
+| `GET` | `/api/orders/{order_number}` | 1 | Same answer, deprecated: order numbers can be guessed |
 
 ### Webhooks
 | Method | Endpoint | Phase | Purpose |
