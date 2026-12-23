@@ -14,7 +14,7 @@ class ShowOrderPinRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'pin_token' => ['required', 'string'],
+            'public_token' => ['required', 'string'],
         ];
     }
 }

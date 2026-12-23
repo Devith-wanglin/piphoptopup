@@ -9,11 +9,8 @@ import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
 import { formatKhTime, formatPrice, formatStatus, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
-<<<<<<< HEAD
-import PaymentMismatch from './PaymentMismatch';
-=======
 import AttemptTable from './AttemptTable';
->>>>>>> origin/main
+import PaymentMismatch from './PaymentMismatch';
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
 import TransactionTable from './TransactionTable';

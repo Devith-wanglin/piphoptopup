@@ -1,7 +1,7 @@
 import Table from '../../components/Table';
-import { formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import { formatStatus, formatUsd, formatKhTime } from '../../utils/format';
 
-const COLUMNS = ['ID', 'Status', 'Method', 'Cost', 'Reference', 'Error', 'Time (UTC)'];
+const COLUMNS = ['ID', 'Status', 'Method', 'Cost', 'Reference', 'Error', 'Time (KH time)'];
 
 export default function AttemptTable({ attempts }) {
   return (
@@ -14,7 +14,7 @@ export default function AttemptTable({ attempts }) {
           <td className="px-4 py-3">{attempt.cost_usd && formatUsd(attempt.cost_usd)}</td>
           <td className="px-4 py-3">{attempt.supplier_ref}</td>
           <td className="min-w-56 px-4 py-3">{attempt.error_message}</td>
-          <td className="whitespace-nowrap px-4 py-3">{formatUtc(attempt.created_at)}</td>
+          <td className="whitespace-nowrap px-4 py-3">{formatKhTime(attempt.created_at)}</td>
         </tr>
       ))}
     </Table>

@@ -24,7 +24,7 @@ Roblox has no public API to top up an account. So the PIN is the first and only 
 1. **Before the payment:** the order is only created when a PIN of this value is available (else 422 `PIN_OUT_OF_STOCK`). Nothing is reserved yet, because most open orders are never paid.
 2. **After the payment:** `FulfillOrderJob` calls `RobloxPinDriver`. It locks the order and the oldest available PIN, and sets the PIN to `reserved`.
 3. The order becomes `completed` and the PIN `used`, in one transaction.
-4. The order page asks for the PIN with the `pin_token` that only this customer has.
+4. The order page asks for the PIN with the `public_token` that only this customer has.
 
 **When something goes wrong**
 | Case | What happens |
@@ -46,8 +46,8 @@ orders:             + fulfillment_method, fulfillment_supplier, fulfillment_ref,
 
 ## API Endpoints
 ```
-POST /api/orders                      game = roblox, player_id = username, age_verified = true. Returns pin_token
-POST /api/orders/{order_number}/pin   { pin_token } → { code, value_usd }
+POST /api/orders                      game = roblox, player_id = username, age_verified = true. Returns public_token
+POST /api/orders/{order_number}/pin   { public_token } → { code, value_usd }
 GET  /api/admin/roblox/pins           masked codes + stock per value
 POST /api/admin/roblox/pins           { value_usd, codes[] }
 ```

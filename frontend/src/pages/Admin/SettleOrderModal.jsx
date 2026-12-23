@@ -23,7 +23,7 @@ const ERRORS = {
   PIN_OUT_OF_STOCK: 'There is no PIN with this value in the stock. Add codes on the Roblox PINs page first.',
 };
 
-const PIN_CHECK = 'The customer gets a PIN from the stock and sees it on the order page. The profit counts for today (UTC).';
+const PIN_CHECK = 'The customer gets a PIN from the stock and sees it on the order page. The profit counts for today.';
 
 export default function SettleOrderModal({ order, status, onSettled, onClose }) {
   const [note, setNote] = useState('');

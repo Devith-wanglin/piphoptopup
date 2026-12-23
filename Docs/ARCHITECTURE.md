@@ -113,14 +113,10 @@ project/
 │   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
 │   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
-<<<<<<< HEAD
+│   │   │   │   ├── AdminPinService.php      # Lists the Roblox PINs with masked codes, and adds new ones
 │   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one day in Cambodia
 │   │   │   ├── Health/
 │   │   │   │   └── HealthCheckService.php   # Database and Redis check for GET /healthz
-=======
-│   │   │   │   ├── AdminPinService.php      # Lists the Roblox PINs with masked codes, and adds new ones
-│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
->>>>>>> origin/main
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -144,7 +140,7 @@ project/
 │   │   │   │   ├── OrderService.php         # Creates orders and returns their status to guests
 │   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
 │   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
-│   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the PIN token
+│   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the public token
 │   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier of the game
 │   │   │   ├── Roblox/
 │   │   │   │   └── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
@@ -328,12 +324,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
-<<<<<<< HEAD
-| `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
 | `NotifyAdminJob` | default | 40s | 2, waits 10s | Admin alert through `TG_DRIVER` |
-=======
-| `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
->>>>>>> origin/main
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
 **Scheduled command:**
@@ -404,8 +395,8 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 - The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
 - The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
-- **Roblox PINs:** encrypted in the database, never complete in a log or in the admin panel, and never part of the order status. The customer reads the PIN with `POST /api/orders/{order_number}/pin` and the `pin_token` of the order. The token is an HMAC of the order number with `APP_KEY`, so it cannot be guessed and nothing has to be saved. `Order.public_token` can replace it once both branches are merged.
-- **`APP_KEY` protects the stock.** Without it, no code can be read. After a change of the key, put the old one into `APP_PREVIOUS_KEYS`: codes can then still be read, but old PIN tokens stop working, and a code that was added before the change is no longer recognized as a duplicate.
+- **Roblox PINs:** encrypted in the database, never complete in a log or in the admin panel, and never part of the order status. The customer reads the PIN with `POST /api/orders/{order_number}/pin` and the `public_token` of the order. The token is in the body of the request, not in its address.
+- **`APP_KEY` protects the stock.** Without it, no code can be read. After a change of the key, put the old one into `APP_PREVIOUS_KEYS`: codes can then still be read, but a code that was added before the change is no longer recognized as a duplicate.
 
 ---
 
@@ -658,13 +649,9 @@ php artisan payments:poll-pending     # check pending payments once
 | `POST` | `/api/freefire/lookup` | 2 | Fetch nickname by UID |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
-<<<<<<< HEAD
 | `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
 | `GET` | `/api/orders/{order_number}` | 1 | Same answer, deprecated: order numbers can be guessed |
-=======
-| `GET` | `/api/orders/{order_number}` | 1 | Poll order status |
-| `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `pin_token` |
->>>>>>> origin/main
+| `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `public_token` |
 
 ### Webhooks and monitoring
 | Method | Endpoint | Phase | Purpose |

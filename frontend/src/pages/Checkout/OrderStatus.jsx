@@ -36,7 +36,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
       );
 
     case 'completed':
-      return order.pin_token ? (
+      return order.game === 'roblox' ? (
         <StatusPanel tone="success" title="Your gift card is ready">
           <GiftCardPin order={order} onNewOrder={onNewOrder} />
         </StatusPanel>
