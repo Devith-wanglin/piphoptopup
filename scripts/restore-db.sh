@@ -88,9 +88,10 @@ load() {
 stop_services() {
   local names
 
-  # "dc run" can leave containers behind. To start one of them again would repeat an old command.
-  names=$(dc ps --all --format '{{.Service}} {{.Name}}' < /dev/null \
-    | awk '$1 ~ /^(php|queue|scheduler)$/ && $2 !~ /-run-/ { print $2 }')
+  # "dc run" can leave containers behind, and to start one of them again would repeat an old command. A container that was
+  # only created is left from an interrupted deploy, and its old version may still run.
+  names=$(dc ps --all --format '{{.Service}} {{.State}} {{.Name}}' < /dev/null \
+    | awk '$1 ~ /^(php|queue|scheduler)$/ && $2 != "created" && $3 !~ /-run-/ { print $3 }')
   [[ -n $names ]] || return 0
   mapfile -t containers <<< "$names"
 
