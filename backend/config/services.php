@@ -48,7 +48,7 @@ return [
     ],
 
     'telegram' => [
-        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'telegram' : 'log'),
+        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'real' : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
     ],

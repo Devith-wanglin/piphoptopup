@@ -137,7 +137,7 @@ project/
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
 │   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
-│   │   │   │   └── TelegramDriver.php       # Sends alerts with the Telegram Bot API
+│   │   │   │   └── RealTelegramDriver.php   # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
 │   │   │       └── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
@@ -297,7 +297,7 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 |---|---|---|---|---|
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
 | `AssignPinJob` | high | 10s | 1 | Assign Roblox PIN (Phase 3) |
-| `NotifyAdminJob` | default | 15s | 2, waits 10s | Admin alert through `TG_DRIVER` |
+| `NotifyAdminJob` | default | 40s | 2, waits 10s | Admin alert through `TG_DRIVER` |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
 **Scheduled command:**
@@ -404,7 +404,10 @@ interface SupplierInterface {
 - A real driver must send `order_number` as its idempotency key. `FulfillOrderJob` retries after a timeout, and the first call may already have been delivered.
 - Player lookup is separate: see `GameLookupInterface`.
 
-**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `telegram`). The default is `telegram` in production and `log` elsewhere. An empty token only logs a warning.
+**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production and `log` elsewhere.
+- `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection, a 429 and a 5xx are tried two more times. A wrong token or chat ID is not. The error text never contains the token.
+- **Production guard:** with `TG_DRIVER=log`, an empty token or an empty chat ID, every alert fails with `NotificationUnavailableException` (status 503). Alerts run in the queue, so no customer sees the error. The job ends up in `failed_jobs`, and the text of the alert is in the application log as `telegram.not_ready_in_production`.
+- Outside production, an empty token or chat ID only logs a warning.
 
 ```
 SupplierInterface
@@ -457,7 +460,7 @@ SMILEONE_API_KEY=
 SUPPLIER_MARKUP_PERCENT=10
 
 # Telegram
-TG_DRIVER=log                    # log | telegram; use telegram in production
+TG_DRIVER=log                    # log | real; production refuses log
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
 

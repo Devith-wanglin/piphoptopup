@@ -68,7 +68,7 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 - [ ] Bakong: write the real `BakongDriver` (currently a stub), then set `BAKONG_DRIVER=bakong` + real credentials. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Bakong: confirm the NBC API with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, the token lifetime, and whether a webhook exists. If NBC expects another hash, every paid order looks unpaid.
 - [ ] Smile.one delivery: write the real driver, then set `SUPPLIER_DRIVER=smileone` + real credentials. Mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
-- [ ] Telegram: set `TG_DRIVER=telegram`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID`. Without them, nobody is told about orders in manual review, late payments or duplicate payments.
+- [ ] Telegram: set `TG_DRIVER=real`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` on the server. The driver is ready and sent a real test message on 2026-12-23. Without these settings, nobody is told about orders in manual review, late payments or duplicate payments.
 - [ ] If webhooks are used, set `BAKONG_WEBHOOK_SECRET`, and check our signature formula against the real gateway. Without the secret, every payment webhook is rejected.
 
 **Security**

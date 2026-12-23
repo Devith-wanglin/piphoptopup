@@ -65,6 +65,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
+| `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
 | `SERVER_ERROR` | 500 | unexpected error (set by the frontend, see below) |
 
 **Exception to the error shape:** an unexpected error (500), an unknown address (404) and a wrong method (405) return Laravel's own JSON, `{ "message": "..." }`, without `error`. The frontend gives every answer without `error.code` the code `SERVER_ERROR`.

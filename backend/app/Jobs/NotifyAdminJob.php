@@ -15,7 +15,10 @@ class NotifyAdminJob implements ShouldQueue
 
     public int $tries = 2;
 
-    public int $timeout = 15;
+    /**
+     * The Telegram driver may need 32 seconds: three requests of 10 seconds and the waits between them.
+     */
+    public int $timeout = 40;
 
     public int $backoff = 10;
 
