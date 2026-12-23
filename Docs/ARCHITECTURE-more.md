@@ -33,7 +33,7 @@ flowchart TB
 
     subgraph External["External Services"]
         Bakong[Bakong Open API<br/>KHQR]
-        Supplier[Supplier API<br/>Smile.one]
+        Supplier[Supplier APIs<br/>The Nexus / Smile.one / FazerCards]
         Telegram[Telegram Bot API]
         GameAPI[Game Lookup APIs<br/>MLBB / FF / Roblox]
     end
@@ -520,10 +520,17 @@ BAKONG_MERCHANT_ID=
 BAKONG_WEBHOOK_SECRET=
 
 # ── Supplier ──
-SUPPLIER_PRIMARY=smileone
-SMILEONE_API_URL=
-SMILEONE_API_KEY=
+SUPPLIER_DRIVER=mock
 SUPPLIER_MARKUP_PERCENT=10
+NEXUS_BASE_URL=https://thenexus.store/api/reseller/v1
+NEXUS_API_KEY=
+SMILE_ONE_BASE_URL=
+SMILE_ONE_UID=
+SMILE_ONE_EMAIL=
+SMILE_ONE_API_KEY=
+ROBLOX_PIN_SUPPLIER=stock
+FAZERCARDS_BASE_URL=https://api.fzr.cards/api/v2
+FAZERCARDS_API_KEY=
 
 # ── Telegram ──
 TELEGRAM_BOT_TOKEN=

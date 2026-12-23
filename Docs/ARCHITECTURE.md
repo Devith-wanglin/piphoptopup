@@ -65,7 +65,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
 | Payment | Bakong Open API (KHQR) | v1 | Dynamic QR + md5 verify |
-| Supplier | Smile.one (Phase 1) | - | Reseller API |
+| Supplier | The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 |
 | Alerts | Telegram Bot API | - | Admin notifications |
 | Testing | Postman | - | API collections per phase |
 
@@ -124,8 +124,10 @@ project/
 │   │   │   │   ├── MlbbService.php       # MLBB player lookup by User ID and Zone ID
 │   │   │   │   ├── FreeFireService.php   # Free Fire player lookup by UID
 │   │   │   │   └── Lookup/
-│   │   │   │       ├── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
-│   │   │   │       └── MockFreeFireDriver.php    # Same for Free Fire
+│   │   │   │       ├── MockMlbbLookupDriver.php  # Fake lookup for development and tests
+│   │   │   │       ├── SmileOneMlbbLookupDriver.php # MLBB player name from Smile.one (unverified protocol)
+│   │   │   │       ├── TheNexusLookupDriver.php  # Always fails, because The Nexus has no player lookup
+│   │   │   │       └── MockFreeFireDriver.php    # Fake lookup for Free Fire, which has no real driver yet
 │   │   │   ├── Payment/
 │   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
@@ -143,16 +145,22 @@ project/
 │   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the public token
 │   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier of the game
 │   │   │   ├── Roblox/
-│   │   │   │   └── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
+│   │   │   │   ├── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
+│   │   │   │   └── Suppliers/
+│   │   │   │       └── FazerCardsPinSupplier.php # Buys a gift card code for an order when our stock has none
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
 │   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
 │   │   │   │   └── RealTelegramDriver.php   # Sends alerts with the Telegram Bot API
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
-│   │   │       ├── MockSmileOneDriver.php   # Fake delivery until Smile.one credentials exist
-│   │   │       ├── RobloxPinDriver.php      # Delivers a gift card code from our own stock
-│   │   │       └── FazerCardsPinSupplier.php # Stub for buying codes automatically, not used yet
+│   │   │       ├── MockSmileOneDriver.php   # Fake delivery for development and tests
+│   │   │       ├── SmileOneSupplierDriver.php # MLBB top-ups from Smile.one (unverified protocol)
+│   │   │       ├── SmileOneProtocol.php     # Signs requests to Smile.one and recognizes a success
+│   │   │       ├── TheNexusSupplierDriver.php # MLBB top-ups from The Nexus
+│   │   │       ├── TheNexusCatalog.php      # Finds a product of The Nexus by its SKU, 10-minute cache
+│   │   │       ├── SupplierClient.php       # Every request to a supplier: settings, key, errors, alerts, no double orders
+│   │   │       └── RobloxPinDriver.php      # Delivers a gift card code from our own stock, or buys one
 │   │   ├── Interfaces/               # Contracts
 │   │   │   ├── PaymentInterface.php
 │   │   │   ├── SupplierInterface.php
@@ -267,7 +275,7 @@ project/
       ▼
 [8] Queue worker runs FulfillOrderJob
       │  calls SmileOneService → supplier API
-      │  Roblox: RobloxPinDriver → one code from pin_codes
+      │  Roblox: RobloxPinDriver → one code from pin_codes, or bought from FazerCards
       ▼
 [9a] Supplier success → order.status = completed
       │  supplier_ref saved
@@ -297,6 +305,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders` vs `transactions` are separate: one order may have multiple payment attempts.
 - `pin_codes` is the stock of Roblox gift card codes. `code` is encrypted with `APP_KEY`. The encrypted text is different every time, so `code_hash` (HMAC-SHA256 of the code, unique) finds a code that was added twice. A code has a value (`value_usd`) and no package: the SKU of the package (`RBX-PIN-10`) names the value.
 - `fulfillment_attempts` has one row for every try to deliver an order, for all games. `orders.fulfillment_method`, `fulfillment_supplier` and `fulfillment_ref` describe the try that worked.
+- `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. `orders.delivered_pin` is not used, because it is not encrypted.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
@@ -357,13 +366,14 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
 2. Call `SmileOneService::fulfill()`, or `RobloxPinDriver::fulfill()` for Roblox, outside the transaction. Record the try in `fulfillment_attempts`.
 3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
-4. An exception leads to another try. A `PermanentSupplierException` (mock driver in production, a driver that does not exist, or no PIN left) skips the remaining tries.
-5. After the final failure, the order becomes `manual_review` with `failure_reason = supplier_failed` (Roblox: also `out_of_stock` or `unsupported_value`), and `NotifyAdminJob` is queued.
+4. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
+5. A `DeliveryPendingException` means that the supplier has the order and is still working on it. The job goes back into the queue and asks again after 1, 2, 3, 5, 10, 15 and 20 minutes. After that, the supplier takes too long and the order counts as failed.
+6. After the final failure, the order becomes `manual_review`, and `NotifyAdminJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock` or `unsupported_value`, and nothing was delivered.
 
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
 **Failure handling:**
-- After 3 failed attempts → order moves to `manual_review`.
+- After 3 failed attempts, a permanent failure or 20 minutes of waiting → order moves to `manual_review`.
 - `NotifyAdminJob` fires Telegram alert.
 - Failed jobs logged to `failed_jobs` table for debugging.
 
@@ -384,7 +394,9 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | HTTPS downgrade | `production.conf` redirects 80 → 443 and sends HSTS |
 | Script from another site, page in a frame | `security-headers.conf`: Content-Security-Policy, X-Frame-Options and others |
 | Debug mode in production | `AppServiceProvider` switches `app.debug` off when `APP_ENV=production`, whatever `APP_DEBUG` says |
-| Mock drivers in production | Lookup and payment answer 503, delivery goes to `manual_review`, alerts fail loudly |
+| Mock drivers in production | Lookup, payment and supplier answer 503 before the customer pays, alerts fail loudly |
+| Supplier key missing or rejected | Lookups and orders answer 503 before the customer pays, and the admin gets one alert per hour and supplier |
+| Supplier delivers an order twice | `SupplierClient::order()`: the same idempotency key with every try. A supplier without such keys gets the order only once |
 | Invalid game IDs | Server-side validation on every lookup and order creation |
 | Supplier downtime | Auto-fallback to `manual_review` + Telegram alert |
 
@@ -429,15 +441,19 @@ PaymentInterface
 ```php
 // app/Interfaces/SupplierInterface.php
 interface SupplierInterface {
-    public function fulfill(Order $order): array;        // returns { success, supplier_ref }
+    public function assertCanDeliver(Package $package): void; // before the payment, throws when it cannot be delivered
+    public function fulfill(Order $order): array;        // returns { success, supplier_ref, cost_usd? }
 }
 ```
-- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock` or `smileone`, default `mock`). The real `smileone` driver is not implemented yet.
+- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `smileone` or `nexus`, default `mock`). The real drivers only deliver MLBB.
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
-- A real driver must send `order_number` as its idempotency key. `FulfillOrderJob` retries after a timeout, and the first call may already have been delivered.
+- `TheNexusSupplierDriver` and `FazerCardsPinSupplier` follow the public OpenAPI descriptions of these suppliers. `SmileOneSupplierDriver` is **unverified**: Smile.one publishes no documentation for resellers. None of them was tried with a real account yet. Settings and SKUs are in `API-CONTRACT.md` Section 7.1.
 - Player lookup is separate: see `GameLookupInterface`.
+- **A real driver sends an order only with `SupplierClient::order()`.** `FulfillOrderJob` retries after a timeout, and the supplier may already have the order. So `order()` saves `orders.fulfillment_supplier` before the request, and sends the same idempotency key (`Order::idempotencyKey()`) with every try. A supplier that knows no such key gets the order only once. When the supplier has accepted the order, `orders.fulfillment_ref` has its number, and every later try only asks about that order.
+- **When a supplier clearly refuses the first try,** `fulfillment_supplier` is removed again, and an admin can deliver the order in another way. In every other case it stays, also when the settings change, and the order goes to `manual_review` as `delivery_unclear`.
+- To add a supplier: write a driver, add it to `SmileOneService::DRIVERS`, and add its settings to `config/services.php` and to `SupplierClient::REQUIRED_SETTINGS`. If it takes a key in a header and an `Idempotency-Key`, add it to `SupplierClient::KEY_HEADERS` too.
 - `RobloxPinDriver` delivers Roblox gift cards. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder, so production refuses it: new orders answer 503, and paid orders go to `manual_review`.
-- `PinSupplierInterface` is for shops where we can buy codes to refill the stock. `FazerCardsPinSupplier` is a stub that nothing calls yet.
+- `PinSupplierInterface` is for shops where we buy a code for an order when our own stock has none. `ROBLOX_PIN_SUPPLIER` is `stock` (default, never buys) or `fazercards`. The code is saved in `pin_codes` as `reserved` for this order, so it never enters the stock. The mock driver never buys, and an admin who completes an order by hand never buys either.
 
 **Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production and `log` elsewhere.
 - `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection, a 429 and a 5xx are tried two more times. A wrong token or chat ID is not. The error text never contains the token.
@@ -446,9 +462,14 @@ interface SupplierInterface {
 
 ```
 SupplierInterface
-  ├── SmileOneService     (Phase 1 — primary)
-  ├── MooGoldService      (Phase 2+ — backup)
-  └── SeagmService        (Phase 2+ — backup)
+  ├── SmileOneService         (MLBB, picks the driver from SUPPLIER_DRIVER)
+  │     ├── MockSmileOneDriver
+  │     ├── SmileOneSupplierDriver
+  │     └── TheNexusSupplierDriver
+  ├── RobloxPinDriver         (Roblox, our own stock)
+  │     └── FazerCardsPinSupplier  (buys a missing code, PinSupplierInterface)
+  ├── MooGoldService          (Phase 2+ — backup)
+  └── SeagmService            (Phase 2+ — backup)
 ```
 
 ---
@@ -486,13 +507,20 @@ BAKONG_MERCHANT_ID=
 BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is rejected
 
 # Supplier
-MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
-FREE_FIRE_LOOKUP_DRIVER=mock     # mock | smileone; never mock in production
-SUPPLIER_DRIVER=mock             # mock | smileone; mock delivers nothing
-SUPPLIER_PRIMARY=smileone
-SMILEONE_API_URL=
-SMILEONE_API_KEY=
+MLBB_LOOKUP_DRIVER=mock          # mock | smileone | nexus; production refuses mock, nexus has no lookup
+FREE_FIRE_LOOKUP_DRIVER=mock     # only mock, so production cannot sell Free Fire yet
+SUPPLIER_DRIVER=mock             # mock | smileone | nexus; production refuses mock
 SUPPLIER_MARKUP_PERCENT=10
+NEXUS_BASE_URL=https://thenexus.store/api/reseller/v1
+NEXUS_API_KEY=
+SMILE_ONE_BASE_URL=              # with the region, for example https://www.smile.one/ph (unverified)
+SMILE_ONE_UID=
+SMILE_ONE_EMAIL=
+SMILE_ONE_API_KEY=
+ROBLOX_PIN_DRIVER=mock           # mock | stock; production refuses mock
+ROBLOX_PIN_SUPPLIER=stock        # stock | fazercards; fazercards buys a code when our stock has none
+FAZERCARDS_BASE_URL=https://api.fzr.cards/api/v2
+FAZERCARDS_API_KEY=
 
 # Telegram
 TG_DRIVER=log                    # log | real; production refuses log
@@ -609,7 +637,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 **Production notes:**
 - **Launch blockers:** the complete list is in `PRD-Phase1-MLBB.md`. Do not go live before every point there is done.
-- The mock drivers refuse to work when `APP_ENV=production`: lookups return 503 `LOOKUP_UNAVAILABLE`, new orders return 503 `PAYMENT_UNAVAILABLE`, and paid orders go to `manual_review`.
+- The mock drivers refuse to work when `APP_ENV=production`: lookups return 503 `LOOKUP_UNAVAILABLE`, new orders return 503 `PAYMENT_UNAVAILABLE` or `DELIVERY_UNAVAILABLE`, and orders that are already paid go to `manual_review`.
 - The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`).
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
@@ -622,7 +650,7 @@ php artisan payments:poll-pending     # check pending payments once
 | Component | Phase 1 (MLBB) | Phase 2 (Free Fire) | Phase 3 (Roblox) |
 |---|---|---|---|
 | Payment | Bakong KHQR | Bakong KHQR | Bakong KHQR |
-| Supplier | Smile.one | Smile.one | Own PIN stock |
+| Supplier | The Nexus or Smile.one | None yet | Own PIN stock, FazerCards |
 | Tables | base 5 tables | base (no change) | + `pin_codes`, `fulfillment_attempts` |
 | Services | `MlbbService` | + `FreeFireService` | + `PinStockService`, `RobloxPinDriver` |
 | Jobs | `FulfillOrderJob` | same | same |
@@ -696,6 +724,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 **Telegram alerts fired on:**
 - Order enters `manual_review` (supplier failed)
+- A supplier key is missing or rejected, at most one per hour and supplier
 - Late payment, possible duplicate payment, or a paid amount that does not match the order
 - Payment for an unknown order
 - Webhook signature verification failure (potential attack), at most one per minute
@@ -729,7 +758,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 ---
 
-*Last updated: Phase 2 (Free Fire)*
+*Last updated: Phase 3 (Roblox, suppliers)*
 *Maintainer: [your name]*
 *Related docs: `PRD.md`, `ROADMAP.md`, phase PRDs*
 ```
