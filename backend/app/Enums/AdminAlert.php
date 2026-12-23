@@ -14,6 +14,7 @@ enum AdminAlert: string
     case UnknownOrder = 'unknown_order';
     case PaymentAccessDenied = 'payment_access_denied';
     case LowPinStock = 'low_pin_stock';
+    case SupplierAccessDenied = 'supplier_access_denied';
 
     public function title(): string
     {
@@ -26,6 +27,7 @@ enum AdminAlert: string
             self::UnknownOrder => 'Payment received for an unknown order',
             self::PaymentAccessDenied => 'Bakong rejects our requests, so no payment is found. Check BAKONG_TOKEN and the server address',
             self::LowPinStock => 'Few Roblox PINs left, please add more',
+            self::SupplierAccessDenied => 'A supplier key is missing or rejected, so nothing of this supplier can be sold',
         };
     }
 }

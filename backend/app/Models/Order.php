@@ -63,6 +63,17 @@ class Order extends Model
     }
 
     /**
+     * What a supplier uses to recognize this order when it is sent again, so it must never change.
+     *
+     * Order numbers start again in another database, for example on a test server with the same supplier account. The end
+     * of the key keeps such orders apart. It is a hash, because the token itself is a secret.
+     */
+    public function idempotencyKey(): string
+    {
+        return $this->order_number.'-'.substr(hash('sha256', (string) $this->public_token), 0, 12);
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
