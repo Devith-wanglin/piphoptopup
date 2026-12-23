@@ -10,11 +10,19 @@ export const formatCountdown = (milliseconds) => {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
 };
 
+// Cambodia has no summer time, so the difference to UTC never changes.
+const KH_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const toKhIsoString = (milliseconds) => new Date(milliseconds + KH_OFFSET_MS).toISOString();
+
 /**
- * "2025-01-01T12:30:00Z" becomes "2025-01-01 12:30". The admin panel shows UTC everywhere,
- * because the order filters and the daily report use UTC days.
+ * "2025-01-01T12:30:00Z" becomes "2025-01-01 19:30". The admin panel shows the time in Cambodia everywhere,
+ * wherever the admin is, because order numbers, order filters and the daily report use Cambodian days.
  */
-export const formatUtc = (timestamp) => timestamp?.slice(0, 16).replace('T', ' ');
+export const formatKhTime = (timestamp) =>
+  timestamp ? toKhIsoString(Date.parse(timestamp)).slice(0, 16).replace('T', ' ') : null;
+
+export const getKhToday = () => toKhIsoString(Date.now()).slice(0, 10);
 
 /**
  * "manual_review" becomes "Manual review".

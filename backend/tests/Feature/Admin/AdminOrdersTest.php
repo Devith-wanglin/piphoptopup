@@ -92,10 +92,11 @@ class AdminOrdersTest extends TestCase
     {
         $freeFirePackage = Package::where('primary_sku', 'FF-DIA-100')->firstOrFail();
 
-        $this->createOrder(['created_at' => '2024-12-31 23:59:59']);
-        $this->createOrder(['created_at' => '2025-01-01 00:00:00', 'status' => OrderStatus::ManualReview]);
-        $this->createOrder(['created_at' => '2025-01-01 23:59:59', 'zone_id' => null], $freeFirePackage);
-        $this->createOrder(['created_at' => '2025-01-02 00:00:00']);
+        // The first and the last second of 1 January in Cambodia, and one second before and after them.
+        $this->createOrder(['created_at' => '2024-12-31 16:59:59']);
+        $this->createOrder(['created_at' => '2024-12-31 17:00:00', 'status' => OrderStatus::ManualReview]);
+        $this->createOrder(['created_at' => '2025-01-01 16:59:59', 'zone_id' => null], $freeFirePackage);
+        $this->createOrder(['created_at' => '2025-01-01 17:00:00']);
 
         $response = $this->getJson("/api/admin/orders?{$query}")->assertStatus(200);
 

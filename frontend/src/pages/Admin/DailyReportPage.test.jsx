@@ -28,9 +28,9 @@ const EMPTY = {
 const tile = (label) => screen.getByText(label, { selector: 'dt' }).nextSibling.textContent;
 
 beforeEach(() => {
-  // In Cambodia this is already 06:30 on the next day.
-  vi.stubEnv('TZ', 'Asia/Phnom_Penh');
-  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2025-01-01T23:30:00Z') });
+  // In Cambodia this is already 00:30 on 1 January, whatever the clock of the admin says.
+  vi.stubEnv('TZ', 'America/New_York');
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2024-12-31T17:30:00Z') });
 });
 
 afterEach(() => {
@@ -39,14 +39,14 @@ afterEach(() => {
 });
 
 describe('daily report', () => {
-  it('starts with the current UTC day', async () => {
+  it('starts with the current day in Cambodia', async () => {
     const { requestsTo } = openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: REPORT })] });
     await screen.findByText('Completed on this day');
 
-    expect(new Date().getDate()).toBe(2);
-    expect(screen.getByLabelText('Date (UTC)').value).toBe('2025-01-01');
+    expect(new Date().getDate()).toBe(31);
+    expect(screen.getByLabelText('Date').value).toBe('2025-01-01');
     expect(requestsTo('GET /reports/daily')[0].params).toEqual({ date: '2025-01-01' });
-    screen.getByText(/Days are UTC days, not Cambodian days/);
+    screen.getByText('A day runs from midnight to midnight in Cambodia.');
     expect(['Revenue', 'Cost', 'Profit', 'Completed orders', 'In manual review', 'Failed or never paid'].map(tile)).toEqual([
       '$1,234.50',
       '$1,300.00',
@@ -70,7 +70,7 @@ describe('daily report', () => {
     });
     await screen.findByText('Completed on this day');
 
-    fireEvent.change(screen.getByLabelText('Date (UTC)'), { target: { value: '2024-12-31' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2024-12-31' } });
     expect(screen.queryByText('$1,234.50')).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
 
@@ -86,7 +86,7 @@ describe('daily report', () => {
   it('sends no request without a date', async () => {
     const { requestsTo } = openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: REPORT })] });
     await screen.findByText('Completed on this day');
-    fireEvent.change(screen.getByLabelText('Date (UTC)'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
 
     screen.getByText('Choose a date.');
     expect(requestsTo('GET /reports/daily')).toHaveLength(1);

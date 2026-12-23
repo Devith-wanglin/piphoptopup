@@ -38,6 +38,9 @@ describe('order', () => {
     const [, payment] = within(screen.getByRole('table', { name: 'Payments' })).getAllByRole('row');
     within(payment).getByText('Late payment');
     within(payment).getByText('4000.00 KHR');
+    within(payment).getByText('2025-01-01 19:40');
+    expect(screen.getByText('Completed (KH time)').nextSibling.textContent).toBe('2025-01-01 20:00');
+    expect(screen.queryByText('Paid (KH time)')).toBeNull();
     within(payment).getByText(/"transaction_hash": "abc123"/);
     expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
   });

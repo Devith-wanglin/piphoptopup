@@ -79,7 +79,7 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 **Business decisions**
 - [ ] Replace the placeholder prices and SKUs of all MLBB and Free Fire packages with the real Smile.one list. Edit them in the admin panel, because `db:seed` never changes the price of an existing package.
 - [ ] Double payments: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until an automatic reconciliation is built.
-- [ ] Decide whether the business needs Cambodian days. The daily report and the order filter use UTC days, so a day starts at 07:00 in Cambodia.
+- [x] Days are days in Cambodia: order numbers, the daily report and the order filter start a new day at midnight there (2026-12-23).
 - [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
 
 **Hosting**

@@ -10,7 +10,7 @@ import { formatPlayerId } from '../../utils/playerId';
 const TEXTS = {
   completed: {
     title: 'Mark this order as completed?',
-    check: 'Only continue when the customer has received the top-up. The profit counts for today (UTC).',
+    check: 'Only continue when the customer has received the top-up. The profit counts for today.',
   },
   failed: {
     title: 'Mark this order as failed?',

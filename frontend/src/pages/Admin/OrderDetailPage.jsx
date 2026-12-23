@@ -7,7 +7,7 @@ import Card from '../../components/Card';
 import DetailList from '../../components/DetailList';
 import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
-import { formatPrice, formatStatus, formatUsd, formatUtc } from '../../utils/format';
+import { formatKhTime, formatPrice, formatStatus, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
@@ -68,10 +68,10 @@ export default function OrderDetailPage() {
                   ['Amount', formatPrice(order.amount_usd, order.amount_khr)],
                   ['Cost', formatUsd(order.cost_usd)],
                   [order.status === 'completed' ? 'Profit' : 'Profit if completed', formatUsd(order.profit_usd)],
-                  ['Created (UTC)', formatUtc(order.created_at)],
-                  ['Expires (UTC)', formatUtc(order.expires_at)],
-                  ['Paid (UTC)', formatUtc(order.paid_at)],
-                  ['Completed (UTC)', formatUtc(order.completed_at)],
+                  ['Created (KH time)', formatKhTime(order.created_at)],
+                  ['Expires (KH time)', formatKhTime(order.expires_at)],
+                  ['Paid (KH time)', formatKhTime(order.paid_at)],
+                  ['Completed (KH time)', formatKhTime(order.completed_at)],
                 ]}
               />
             </Card>

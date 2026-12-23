@@ -11,6 +11,7 @@ use App\Services\Games\MlbbService;
 use App\Services\Payment\MockBakongDriver;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -87,6 +88,19 @@ class CreateOrderTest extends TestCase
     {
         $this->postJson('/api/orders', $this->payload())->assertJsonPath('order_number', 'TKH-20250101-0001');
         $this->postJson('/api/orders', $this->payload())->assertJsonPath('order_number', 'TKH-20250101-0002');
+    }
+
+    public function test_the_numbers_start_again_at_midnight_in_cambodia(): void
+    {
+        $this->travelTo(Carbon::parse('2025-01-01 23:59:59', 'Asia/Phnom_Penh'));
+        $this->postJson('/api/orders', $this->payload())
+            ->assertJsonPath('order_number', 'TKH-20250101-0001')
+            ->assertJsonPath('created_at', '2025-01-01T16:59:59Z');
+
+        $this->travelTo(Carbon::parse('2025-01-02 00:00:00', 'Asia/Phnom_Penh'));
+        $this->postJson('/api/orders', $this->payload())
+            ->assertJsonPath('order_number', 'TKH-20250102-0001')
+            ->assertJsonPath('created_at', '2025-01-01T17:00:00Z');
     }
 
     public function test_it_rejects_an_unknown_player_without_saving(): void

@@ -49,7 +49,7 @@ class OrderService
         $player = $this->verifyPlayer($gameSlug, $playerId, $zoneId);
 
         $order = new Order([
-            'order_number' => $this->orderNumbers->nextForDate(now()),
+            'order_number' => $this->orderNumbers->nextFor(now()),
             ...$player,
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),

@@ -104,12 +104,14 @@ project/
 │   │   │   │   └── EnsureAdminRole.php   # role:admin, runs after auth:sanctum
 │   │   │   └── Requests/             # Form validation
 │   │   ├── Models/                   # Eloquent models
+│   │   ├── Support/
+│   │   │   └── BusinessDay.php       # What "a day" is: midnight to midnight in Cambodia
 │   │   ├── Services/                 # Business logic
 │   │   │   ├── Admin/
 │   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
 │   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
-│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one UTC day
+│   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one day in Cambodia
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -277,8 +279,9 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
-- `order_sequences` (`date` primary key, `last_number`) holds one counter per UTC day. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails. UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+- `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
 - `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
+- **Time zone:** the database, the application (`app.timezone`) and the API use UTC. Only `BusinessDay` knows the time zone of the business, `Asia/Phnom_Penh`. Order numbers, the order filter and the daily report get their days from it, so never compare a date with a timestamp column directly.
 - `personal_access_tokens` belongs to Laravel Sanctum. It holds the admin tokens as SHA-256 hashes, with their expiry time.
 - `transactions.external_ref` is `order_number` for the first payment of an order, and `order_number:transaction_hash` for any further payment. Every payment for a known order is stored.
 

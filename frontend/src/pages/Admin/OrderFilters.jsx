@@ -69,8 +69,8 @@ export default function OrderFilters({ query, onApply }) {
             </option>
           ))}
         </Field>
-        <Field id="from" label="From (UTC)" type="date" value={values.from} onChange={setValue('from')} />
-        <Field id="to" label="To (UTC)" type="date" min={values.from} value={values.to} onChange={setValue('to')} />
+        <Field id="from" label="From (KH time)" type="date" value={values.from} onChange={setValue('from')} />
+        <Field id="to" label="To (KH time)" type="date" min={values.from} value={values.to} onChange={setValue('to')} />
         <div className="col-span-2 flex gap-3 lg:col-span-6">
           <Button type="submit" size="small">
             Filter

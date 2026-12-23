@@ -18,7 +18,7 @@ describe('orders', () => {
       'ProGamerKH123456789 (1234)',
       '$0.99 / 4,000៛',
       '-$0.11',
-      '2025-01-01 12:00',
+      '2025-01-01 19:00',
     ]);
     within(second).getByText('Manual review');
     screen.getByText('2 orders');
@@ -34,8 +34,8 @@ describe('orders', () => {
 
     await user.selectOptions(screen.getByLabelText('Status'), 'Manual review');
     await user.selectOptions(screen.getByLabelText('Game'), 'Mobile Legends');
-    fireEvent.change(screen.getByLabelText('From (UTC)'), { target: { value: '2025-01-01' } });
-    fireEvent.change(screen.getByLabelText('To (UTC)'), { target: { value: '2025-01-31' } });
+    fireEvent.change(screen.getByLabelText('From (KH time)'), { target: { value: '2025-01-01' } });
+    fireEvent.change(screen.getByLabelText('To (KH time)'), { target: { value: '2025-01-31' } });
     expect(requestsTo('GET /orders')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Filter' }));
     await screen.findByText('Page 1 of 2');

@@ -92,14 +92,17 @@ Failure branches: `manual_review`, `failed`
 ### Timestamps
 - ISO 8601 UTC: `2025-01-01T12:00:00Z`
 
+### Days
+- A day is a day in Cambodia (`Asia/Phnom_Penh`, always UTC+7): midnight to midnight there, which is 17:00 UTC of the day before until 16:59:59 UTC.
+- This applies to the date and the counter in the order number, to `from` and `to` of the admin order list, and to `date` of the daily report. An order from 23:59 and one from 00:00 in Cambodia are on two different days.
+- Timestamps stay in UTC. The admin panel shows them in Cambodian time.
+
 ### Amounts
 - USD: **string** with 2 decimals (`"0.99"`)
 - KHR: **integer** (`4000`), rounded to the nearest 100 riel (`0.99 × 4000 = 3960` → `4000`)
 
 ### Order number format
-`TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`), counter resets daily.
-
-- UTC counter resets 07:00 KH — acceptable MVP limitation; revisit if business requires KH day.
+`TKH-YYYYMMDD-NNNN` (e.g., `TKH-20250101-0001`). The date is the day in Cambodia, and the counter starts again at midnight there.
 
 ### Public token
 Order numbers are sequential, so anyone can guess them. Every order therefore also has a `public_token`, a random UUID version 4 (122 random bits), for example `3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11`.
@@ -838,7 +841,7 @@ GET /admin/orders?status=completed&game=mlbb&from=2025-01-01&to=2025-01-31&page=
 |---|---|
 | `status` | any of the 6 order statuses |
 | `game` | `mlbb` \| `freefire` \| `roblox` |
-| `from` / `to` | `YYYY-MM-DD`, UTC days of `created_at`, both days included. `to` must not be before `from` |
+| `from` / `to` | `YYYY-MM-DD`, days in Cambodia of `created_at`, both days included. `to` must not be before `from` |
 | `page` / `per_page` | default 1 / 20 (max 100) |
 | `order_number` | exact match |
 
@@ -954,7 +957,7 @@ PATCH /admin/orders/{id}/status
 **Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
 - This endpoint only records what the admin did. It delivers nothing and refunds nothing.
-- `completed` sets `completed_at` to the current time. The order then counts in the report of that UTC day.
+- `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
 - The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
@@ -1076,7 +1079,7 @@ GET /admin/reports/daily?date=2025-01-01
 - `orders_failed` includes orders that expired without a payment.
 - An order that an admin settles as `completed` counts on the day of that decision. It then no longer counts in `orders_manual_review`.
 - `by_game` is `{}` when no order was completed on this day.
-- **UTC days:** a day runs from 00:00 to 23:59 UTC. In Cambodia (UTC+7) that is 07:00 until 06:59 of the next day, so a sale before 07:00 in the morning is in the report of the day before. This is a known limitation, like the order number counter. See the launch blockers in `PRD-Phase1-MLBB.md`.
+- A day runs from midnight to midnight in Cambodia (see Section 1, Days).
 
 ### 5.8 PIN Stock Management (Phase 3 only)
 
@@ -1315,6 +1318,7 @@ sequenceDiagram
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
 | v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
+| v1.1.2 | 2026-12-23 | 2 | Days are days in Cambodia instead of UTC days: order numbers, the order filter and the daily report. The shapes do not change |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
 ---
