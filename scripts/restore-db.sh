@@ -36,7 +36,7 @@ show_backups() {
   [[ -d $BACKUP_DIR ]] || fail "There are no backups here: the folder $BACKUP_DIR does not exist." 2
   say "Backups in $BACKUP_DIR, newest first. The names have the time in Cambodia."
   find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.sql.gz' -printf '  %p  %k KB\n' | sort -r
-  say 'To restore one of them: scripts/restore-db.sh <file>'
+  say "To restore one of them: $(script_text restore-db.sh) <file>"
 }
 
 tables_of() {
@@ -229,7 +229,7 @@ main() {
   if dc exec -T php php artisan migrate:status --pending < /dev/null | grep ' Pending' >&2; then
     fail "The database is restored, but the shop is newer than this backup and needs the changes above. Do one of these:
   Keep the version of the shop:  $(dc_text) exec php php artisan migrate --force
-  Go back to an older version:   scripts/deploy.sh <commit>, with a commit from deploys.log"
+  Go back to an older version:   $(script_text deploy.sh) <commit>, with a commit from deploys.log"
   fi
 }
 

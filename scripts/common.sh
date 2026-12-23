@@ -11,10 +11,14 @@ dc() {
   docker compose "${COMPOSE_ARGS[@]}" "$@"
 }
 
-# The same command as text, for messages that somebody copies.
+# The next two are for commands in messages. Somebody can copy them, and they work in every folder.
 dc_text() {
   printf 'docker compose'
   printf ' %q' "${COMPOSE_ARGS[@]}"
+}
+
+script_text() {
+  printf '%q' "$ROOT/scripts/$1"
 }
 
 say() {

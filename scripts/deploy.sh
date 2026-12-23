@@ -106,9 +106,10 @@ Solve the problem above and run the same command again.'
       ;;
     4)
       say "The shop still runs the same version as before, but a part of the tables can be new already.
-Does it still work? Run scripts/healthcheck.sh and open an order in the admin panel.
-  Yes: solve the problem above and run the same command again.
-  No:  put the database back: scripts/restore-db.sh ${saved@Q}"
+Does it still work? Run this command, and open an order in the admin panel:
+  $(script_text healthcheck.sh)
+Yes: solve the problem above and run the deploy again. No: put the database back:
+  $(script_text restore-db.sh) ${saved@Q}"
       ;;
     *)
       say "The tables are new, and the new version is started, maybe only in part. Look for the reason:
@@ -123,13 +124,13 @@ This version has worked before, so the reason is a setting or the server itself.
   elif ((step < 5)); then
     say "
 If this has to wait, go back to the last version that worked. Otherwise the next \"dc up -d\" starts the new one by accident:
-  scripts/deploy.sh $previous"
+  $(script_text deploy.sh) $previous"
   else
     say "
 Back to the last version that worked:
-  scripts/deploy.sh $previous
+  $(script_text deploy.sh) $previous
 Only if that version has errors with the new tables, put the database back too. Orders from after the deploy are lost then:
-  scripts/restore-db.sh ${saved@Q}"
+  $(script_text restore-db.sh) ${saved@Q}"
   fi
   exit 1
 }
