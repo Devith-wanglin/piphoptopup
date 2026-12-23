@@ -119,6 +119,20 @@ describe('order', () => {
     expect(screen.queryByText(kmAdmin.order.changed(kmAdmin.codes.failed))).toBeNull();
   });
 
+  // The supplier may have delivered it already, so the usual advice could deliver or refund it a second time.
+  it.each([
+    ['mlbb', kmAdmin.review.byHandUnclear, kmAdmin.review.byHand],
+    ['roblox', kmAdmin.review.withPinUnclear, kmAdmin.review.withPin],
+  ])('sends the admin to the supplier first when the delivery of a %s order is unclear', async (game, advice, usual) => {
+    await openOrder({
+      'GET /orders/7': [ok({ data: { ...ORDER, game, failure_reason: 'delivery_unclear', transactions: [] } })],
+    });
+
+    screen.getByText(kmAdmin.review.reasons.delivery_unclear);
+    screen.getByText(advice);
+    expect(screen.queryByText(usual)).toBeNull();
+  });
+
   describe('payment problem', () => {
     const NOTE = '[2025-01-01 19:40] Received another payment of 4000.00 KHR (transaction abc).';
     const PROBLEM = { ...COMPLETED.data.data, payment_mismatch_flag: true, payment_mismatch_notes: NOTE };

@@ -101,7 +101,7 @@ describe('codes in the admin panel', () => {
     ['payment', ['verified', 'late_payment', 'duplicate_payment', 'amount_mismatch']],
     ['delivery', ['success', 'failed', 'api_direct', 'pin_stock']],
     ['PIN', ['available', 'reserved', 'used', 'void']],
-    ['failure', ['payment_expired', 'supplier_failed', 'out_of_stock', 'unsupported_value']],
+    ['failure', ['payment_expired', 'supplier_failed', 'out_of_stock', 'unsupported_value', 'delivery_unclear']],
   ])('have a Khmer text for every %s', (_, codes) => {
     expect(codes.filter((code) => !/\p{Script=Khmer}/u.test(formatCode(code)))).toEqual([]);
   });
