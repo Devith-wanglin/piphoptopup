@@ -2,8 +2,9 @@
 
 > One Linux server, Docker, HTTPS. Follow the steps from top to bottom.
 > Nothing here deploys by itself. The files are only prepared.
+> When the shop runs and something breaks, open `RUNBOOK.md`.
 
-**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery through Smile.one are not written yet. In production the mock drivers are refused, so the site opens, but every player check answers 503 until those drivers exist.
+**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one is the supplier. Production refuses the mock drivers, so without a real supplier and its key the site opens, but every player check answers 503. `.env.production.example` says which drivers exist.
 
 **Bakong:** the real driver is written, and the value is `BAKONG_DRIVER=real`. Some parts of `PRD-Phase1-MLBB.md`, `ARCHITECTURE.md` and `API-CONTRACT.md` still describe the old plan (`BAKONG_DRIVER=bakong`, a driver that is only a stub). For the server, this guide is right.
 
@@ -13,6 +14,8 @@
 | `docker/nginx/production.conf`, `security-headers.conf`, `Dockerfile.prod` | HTTPS, React pages, the way to the API |
 | `docker/php/Dockerfile.prod`, `entrypoint.prod.sh`, `production.ini`, `production-fpm.conf` | Laravel image for `php`, `queue` and `scheduler` |
 | `.env.production.example` | Every setting, without secrets |
+| `scripts/deploy.sh`, `backup-db.sh`, `restore-db.sh`, `healthcheck.sh` | Update, save, restore and check the shop |
+| `docker/logrotate.conf` | Makes the old log files smaller |
 
 ---
 
@@ -35,7 +38,7 @@
 - [ ] A domain name
 - [ ] Bakong Open API token, the Bakong account that receives the money, and the shop name for the QR
 - [ ] Telegram bot token and the ID of the admin chat. The admin must send the bot a message first
-- [ ] Smile.one credentials, once the drivers exist
+- [ ] The key of a supplier for the player check and the delivery. `.env.production.example` says which suppliers the app knows
 - [ ] A place outside the server for the backups, for example an S3 bucket or Google Drive
 
 ---
@@ -45,7 +48,7 @@
 Log in as root once:
 ```bash
 apt update && apt upgrade -y
-apt install -y git ufw
+apt install -y git ufw rclone tmux
 curl -fsSL https://get.docker.com | sh
 
 # A user for the daily work
@@ -102,7 +105,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `DOMAIN`, `APP_URL` | `topupkh.com` and `https://topupkh.com` |
 | `APP_KEY` | Keep a copy in your password manager. Encrypted data, such as gift card codes, cannot be read without it |
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
-| `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
+| `VITE_SUPPORT_URL` | The support link, for example `https://t.me/your_support`. **Set it before the launch.** Without it, customers read that they should contact us, but there is nothing to click |
 | `BAKONG_*` | Token, account and shop name |
 | `TELEGRAM_*` | Without them, every alert fails and nobody hears about paid orders with a problem |
 
@@ -171,28 +174,29 @@ All containers must be `running`, and `nginx`, `php`, `mysql` and `redis` must b
 1. Log in at `https://<domain>/admin`.
 2. Correct the prices and SKUs of all packages in the admin panel. The seeded prices are placeholders, so switch off what you do not sell.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
-4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
+4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec -e HOME=/tmp php php artisan tinker`. Without `HOME=/tmp`, it stops with an error, because it cannot write its settings.
 
 ---
 
 ## 7. Check Before You Open the Shop
 
 ```bash
-curl -s https://topupkh.com/healthz
-# {"status":"ok","checks":{"database":"ok","redis":"ok"}}
+# MySQL, Redis, the site, the queue worker and the scheduler: 5 times "ok"
+../scripts/healthcheck.sh --wait 90
 
 curl -sI http://topupkh.com | head -3          # 301 to https
 curl -sI https://topupkh.com/admin/orders      # 200, with Strict-Transport-Security
 
 # Bakong: asks about a new, unpaid QR. It costs nothing and saves nothing
 dc exec php php artisan payments:check-gateway
-
-# The payment check must run every 10 seconds
-dc logs --since 1m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
 - Test an alert: an order in manual review must send a Telegram message.
+- Open the shop on a phone and tap the support link. If there is none, `VITE_SUPPORT_URL` was empty when the pages were built. Set it, then run `dc build nginx && dc up -d`.
+- Set up the backups (step 9) and the monitoring (step 10) before the first customer comes.
+- Is `APP_KEY` in your password manager? Without it, nobody can read the gift card codes in a backup.
+- Everyone who looks after the shop should read `RUNBOOK.md` once before something breaks.
 
 ---
 
@@ -235,35 +239,30 @@ Then run `supervisorctl reread && supervisorctl update`. Do not add a cron job f
 
 ## 9. Backups
 
-The database holds the orders and the payments. Save it every day, and keep a copy outside the server.
+The database holds the orders and the payments. Save it every night, and keep a copy outside the server.
 
-Create `~/backup.sh` and make it executable (`chmod 700 ~/backup.sh`):
+Make the first backup by hand. This also creates the folder `~/backups`:
 ```bash
-#!/bin/bash
-set -euo pipefail
-umask 077
-cd ~/piphoptopup/docker
-DIR=~/backups; FILE="$DIR/topupkh-$(date +%F-%H%M).sql.gz"
-mkdir -p "$DIR"
-
-docker compose --env-file ../.env.production -f docker-compose.prod.yml exec -T mysql \
-  sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -u root --single-transaction --routines "$MYSQL_DATABASE"' \
-  | gzip > "$FILE.part"
-mv "$FILE.part" "$FILE"
-
-# Copy to a place outside the server. Set it up once with: rclone config
-rclone copy "$FILE" offsite:topupkh-backups
-
-# Keep 14 days on the server
-find "$DIR" -name 'topupkh-*.sql.gz' -mtime +14 -delete
+~/piphoptopup/scripts/backup-db.sh
 ```
-Every night at 02:00 in Cambodia, when the clock of the server runs in UTC (`crontab -e`):
+Then open `crontab -e` as `deploy` and add this line. It makes a backup every night at 02:00 in Cambodia. Cambodia is 7 hours ahead of UTC, so on a server whose clock runs in UTC this is 19:00. `timedatectl` shows the time zone of the server.
 ```cron
-0 19 * * * ~/backup.sh || echo "TopUpKH backup failed" >&2
+0 19 * * * $HOME/piphoptopup/scripts/backup-db.sh >> $HOME/backups/backup.log 2>&1
+```
+- The script checks every new backup. Only after that does it delete the ones that are older than 7 days. `RUNBOOK.md`, section 10, has the settings.
+- A failed backup only shows in `~/backups/backup.log`. To hear about it, create a heartbeat (step 10) and add `&& curl -fsS -m 10 -o /dev/null https://<address of the heartbeat>` to the end of the line.
+- To put a backup back, see `RUNBOOK.md`, section 7. Never load one into the real database by hand.
+
+**Outside the server:** a backup that is only on the server is lost together with it. Choose a place once with `rclone config` and call it `offsite`. Then add this line, which copies all new files half an hour later:
+```cron
+30 19 * * * rclone copy $HOME/backups offsite:topupkh-backups --exclude "*.part" >> $HOME/backups/backup.log 2>&1
 ```
 - **Also save `APP_KEY`**, in your password manager and never next to the backup. Encrypted columns cannot be read without it.
 - The dump contains player IDs, payments and the hash of the admin password. Use a private bucket, and let it delete files after some months.
-- The log file is the only record of who settled an order by hand. Save it too, once per week: `dc cp php:/var/www/backend/storage/logs ~/backups/logs`.
+- The log files are the only record of who settled an order by hand. Save them too, once per week. The next copy to the place outside takes them along:
+```bash
+dc cp php:/var/www/backend/storage/logs/. ~/backups/logs
+```
 
 **Test the backup once per month.** This restores it into a second database and does not touch the real one:
 ```bash
@@ -280,10 +279,14 @@ dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SELEC
 |---|---|
 | `GET /healthz` | 200 when the database and Redis work, otherwise 503. The body names the part that fails |
 | `GET /up` | 200 when Laravel starts. It does not check the database |
+| `scripts/healthcheck.sh` | On the server: the same and also the queue worker and the scheduler. Its exit code names the part that fails (`RUNBOOK.md`, section 10) |
 
 - Let a service outside the server ask `https://<domain>/healthz` every minute and tell you when the answer is not 200, for example UptimeRobot or Better Stack.
-- `/healthz` does not know whether the scheduler and the worker run. Look at them with the commands below, above all after a deploy.
-- Telegram tells the admin about orders in manual review, wrong or late payments, and a rejected Bakong token.
+- `/healthz` does not know whether the queue worker and the scheduler run. For these two, create a "heartbeat" at such a service and put its address into this line of `crontab -e`. Every 5 minutes, the server sends a signal when everything works. When the signal stops, the service tells you:
+```cron
+*/5 * * * * $HOME/piphoptopup/scripts/healthcheck.sh --quiet --wait 90 && curl -fsS -m 10 -o /dev/null https://<address of the heartbeat>
+```
+- Telegram tells the admin about orders in manual review, wrong or late payments, and a rejected Bakong token. `RUNBOOK.md` says what to do then.
 
 ```bash
 dc ps                                            # state of all containers
@@ -292,6 +295,12 @@ dc exec php php artisan queue:failed             # failed jobs
 dc exec php tail -f storage/logs/laravel-$(date -u +%F).log
 docker stats --no-stream                         # memory and CPU
 df -h /                                          # disk
+```
+
+**Log files:** Docker keeps at most 50 MB for each container. Laravel writes one more file per day and keeps it for a year. Run this once as root, so that the server compresses these files after 30 days. It never deletes one:
+```bash
+install -o root -g root -m 644 /home/deploy/piphoptopup/docker/logrotate.conf /etc/logrotate.d/topupkh
+logrotate --debug /etc/logrotate.d/topupkh       # only shows what it would do
 ```
 
 **Things with an end date** — put them in your calendar:
@@ -304,18 +313,19 @@ df -h /                                          # disk
 ## 11. Update to a New Version
 
 ```bash
-cd ~/piphoptopup && git pull
-~/backup.sh
-cd docker
-dc build
-dc run --rm php php artisan migrate --force
-dc up -d
-curl -s https://topupkh.com/healthz
+cd ~/piphoptopup
+scripts/deploy.sh --dry-run     # checks the server and prints the steps, but changes nothing
+scripts/deploy.sh
 ```
+The script gets the newest version of `main`, builds the images, saves the database, changes the tables, starts the new version and checks the shop. It stops at the first error, and then says what the server runs now and how to go back.
+
+- Run it inside `tmux`. Then it goes on when your connection breaks, and `tmux attach` shows it again.
+- It does not start when files of the project were changed on the server, or when another branch than `main` is checked out.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
+- `deploys.log` in the project folder has one line for every deploy.
 
-**Back to the version before:** `git checkout <old commit>`, then `dc build && dc up -d`. The old code must still work with the new tables. If it does not, restore the backup from before the update.
+**Back to the version before:** see `RUNBOOK.md`, section 8.
 
 **Change a setting:** edit `.env.production`, then run `dc up -d`. It starts the containers again that use the setting. `VITE_SUPPORT_URL` is built into the pages and needs `dc build nginx` first.
 
@@ -323,17 +333,19 @@ curl -s https://topupkh.com/healthz
 
 ## 12. When Something Does Not Work
 
+This table is for the first days. For a shop that has worked before, open `RUNBOOK.md`.
+
 | Problem | Look here |
 |---|---|
 | `nginx` restarts again and again | `dc logs nginx`. Usually the certificate is missing (step 5), or `DOMAIN` is not the name in the certificate |
 | "Set DOMAIN in .env.production" | The option `--env-file ../.env.production` is missing. Use the alias `dc` |
 | 502 Bad Gateway | `dc ps php` and `dc logs php` |
-| Every player check answers 503 | The lookup driver is `mock` or not written yet. See the launch blockers |
+| Every player check answers 503 | The lookup driver is `mock`, or its supplier has no valid key. See `.env.production.example` |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |
-| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway` |
+| Paid orders stay `pending_payment` | `RUNBOOK.md`, section 2 |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 
 ---
 
-*Related docs: `ARCHITECTURE.md`, `PRD-Phase1-MLBB.md`*
+*Related docs: `RUNBOOK.md`, `ARCHITECTURE.md`, `PRD-Phase1-MLBB.md`*
