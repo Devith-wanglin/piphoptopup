@@ -1,3 +1,4 @@
+import CopyButton from '../../components/CopyButton';
 import Spinner from '../../components/Spinner';
 import StatusPanel from '../../components/StatusPanel';
 import useCountdown from '../../hooks/useCountdown';
@@ -32,6 +33,11 @@ export default function PendingPayment({ order, onNewOrder }) {
         ))}
       </ol>
       <p className="text-sm text-slate-600">{km.payment.samePhone}</p>
+      <CopyButton
+        text={order.payment.qr_string}
+        label={km.payment.copyText}
+        failedHint={km.payment.copyTextFailed}
+      />
       <div className="space-y-1 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">
         <p role="status" className="flex items-center gap-2 font-semibold">
           <Spinner /> {km.payment.waiting}

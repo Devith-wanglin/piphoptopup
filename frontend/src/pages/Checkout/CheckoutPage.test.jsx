@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../api/client';
@@ -143,6 +143,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('player and package', () => {
@@ -410,6 +411,55 @@ describe('games', () => {
     await click('button', km.common.tryAgain);
     await wait(0);
     screen.getByLabelText(km.fields.userId);
+  });
+});
+
+describe('copy buttons', () => {
+  const COPY_NUMBER = `${km.copy.copy} ${km.fields.orderNumber}`;
+
+  /** Clicks a copy button and returns the text for screen readers next to it. */
+  const copy = async (name) => {
+    const button = screen.getByRole('button', { name });
+    await user.click(button);
+
+    return within(button.parentElement).getByRole('status').textContent;
+  };
+
+  it.each([
+    ['the order number', ORDER, PENDING, COPY_NUMBER, ORDER_NUMBER],
+    ['the KHQR text', ORDER, PENDING, km.payment.copyText, 'MOCK-KHQR'],
+    ['the gift card code', ROBLOX_ORDER, COMPLETED, km.giftCard.copy, 'ABCD-1234-5678'],
+  ])('copy %s and say so for a moment', async (_, order, answer, name, text) => {
+    answers[ORDER_URL] = [answer];
+    answers[PIN_URL] = [PIN];
+    await openSavedOrder(order);
+    await wait(0);
+
+    expect(await copy(name)).toBe(km.copy.copied);
+    expect(await navigator.clipboard.readText()).toBe(text);
+    screen.getByRole('button', { name: km.copy.copied });
+
+    await wait(3);
+    screen.getByRole('button', { name });
+    expect(screen.queryByText(km.copy.copied)).toBeNull();
+  });
+
+  it('tell what to do when the browser refuses, and work again later', async () => {
+    await openSavedOrder();
+    const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('NotAllowedError'));
+
+    expect(await copy(COPY_NUMBER)).toBe(km.copy.failed);
+    expect(screen.queryByRole('button', { name: km.copy.copied })).toBeNull();
+
+    expect(await copy(COPY_NUMBER)).toBe(km.copy.copied);
+    expect(writeText).toHaveBeenCalledTimes(2);
+  });
+
+  it('do not break the page on http, where the browser has no clipboard', async () => {
+    await openSavedOrder();
+    vi.spyOn(navigator, 'clipboard', 'get').mockReturnValue(undefined);
+
+    expect(await copy(km.payment.copyText)).toBe(km.payment.copyTextFailed);
   });
 });
 
