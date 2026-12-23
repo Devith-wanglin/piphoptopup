@@ -134,7 +134,7 @@ const km = {
   support: {
     needHelp: 'ត្រូវការជំនួយមែនទេ?',
     contact: 'ទាក់ទងមកយើង',
-    sendNumber: 'ហើយផ្ញើលេខបញ្ជាទិញនេះ៖',
+    sendNumber: 'សូមទាក់ទងមកយើង ហើយផ្ញើលេខបញ្ជាទិញខាងលើ។',
   },
 
   // By `error.code` (API-CONTRACT.md, Section 1). SERVER_ERROR also stands for every code that is not in this list.

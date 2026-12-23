@@ -30,7 +30,7 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
       </Card>
       <Card>
         <OrderSummary order={order} />
-        <SupportNote orderNumber={order.order_number} />
+        <SupportNote hasOrder />
       </Card>
     </>
   );

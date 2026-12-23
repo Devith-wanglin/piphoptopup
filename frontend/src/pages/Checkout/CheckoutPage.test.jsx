@@ -150,6 +150,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -418,6 +419,37 @@ describe('games', () => {
     await click('button', km.common.tryAgain);
     await wait(0);
     screen.getByLabelText(km.fields.userId);
+  });
+});
+
+describe('help on every step', () => {
+  const findLink = () => screen.queryByRole('link', { name: km.support.contact });
+
+  it('links to the support', async () => {
+    vi.stubEnv('VITE_SUPPORT_URL', 'https://support.test/topupkh');
+    render(<CheckoutPage />);
+    await wait(0);
+    expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
+    cleanup();
+
+    await choosePackage();
+    expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
+
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
+    expect(document.body.textContent).toContain(km.support.sendNumber);
+  });
+
+  it('has no link without an address, but still tells customers with an order what to send', async () => {
+    vi.stubEnv('VITE_SUPPORT_URL', '');
+    await choosePackage();
+    expect(document.body.textContent).not.toContain(km.support.needHelp);
+
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(findLink()).toBeNull();
+    expect(document.body.textContent).toContain(km.support.sendNumber);
   });
 });
 

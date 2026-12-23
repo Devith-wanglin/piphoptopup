@@ -5,6 +5,7 @@ import { clearActiveOrder, loadActiveOrder, saveActiveOrder } from '../../utils/
 import PackageStep from './PackageStep';
 import PaymentStep from './PaymentStep';
 import PlayerStep from './PlayerStep';
+import SupportNote from './SupportNote';
 
 export default function CheckoutPage() {
   const [order, setOrder] = useState(loadActiveOrder);
@@ -65,6 +66,7 @@ export default function CheckoutPage() {
           />
         )}
         {step === 3 && <PaymentStep initialOrder={order} onNewOrder={handleNewOrder} />}
+        {step !== 3 && <SupportNote />}
       </main>
     </>
   );
