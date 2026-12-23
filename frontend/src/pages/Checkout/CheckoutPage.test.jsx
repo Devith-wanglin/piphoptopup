@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../api/client';
@@ -83,13 +83,20 @@ const requestsTo = (url) => requests.filter((request) => request.url === url);
 const wait = (seconds) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 const click = (role, name) => user.click(screen.getByRole(role, { name }));
 
+/** The time on the timer in seconds, for example 899 for "14:59". */
+const secondsLeft = () => {
+  const [minutes, seconds] = screen.getByRole('timer').textContent.split(':').map(Number);
+
+  return minutes * 60 + seconds;
+};
+
 /** Opens the page like a customer whose browser reloaded it during the payment. */
-const openSavedOrder = async (order = ORDER) => {
+const openSavedOrder = async (order = ORDER, minutesLeft = 30) => {
   const { name } = GAMES.games.find(({ slug }) => slug === order.game);
 
   localStorage.setItem(
     'topupkh.active_order',
-    JSON.stringify({ ...order, gameName: name, localExpiresAt: Date.now() + 30 * 60 * 1000 }),
+    JSON.stringify({ ...order, gameName: name, localExpiresAt: Date.now() + minutesLeft * 60 * 1000 }),
   );
   render(<CheckoutPage />);
   await wait(0);
@@ -525,12 +532,51 @@ describe('payment', () => {
     expect(requestsTo(ORDER_URL)).toHaveLength(3);
   });
 
+  it('counts down to the time that the server sent, also after a reload', async () => {
+    const payment = { ...ORDER.payment, expires_at: '2025-01-01T12:15:00Z' };
+    answers['POST /orders'] = [ok({ ...ORDER, payment }, 201)];
+    await choosePackage();
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    const atStart = secondsLeft();
+    expect(atStart).toBeGreaterThan(14 * 60 + 50);
+    expect(atStart).toBeLessThanOrEqual(15 * 60);
+
+    await wait(10);
+    const afterTenSeconds = secondsLeft();
+    expect(atStart - afterTenSeconds).toBeGreaterThanOrEqual(9);
+    expect(atStart - afterTenSeconds).toBeLessThanOrEqual(12);
+
+    cleanup();
+    await wait(60);
+    render(<CheckoutPage />);
+    await wait(0);
+    expect(afterTenSeconds - secondsLeft()).toBeGreaterThanOrEqual(59);
+    expect(afterTenSeconds - secondsLeft()).toBeLessThanOrEqual(63);
+  });
+
+  it('warns screen readers 5 minutes and 1 minute before the end, and does not read every second', async () => {
+    await openSavedOrder(ORDER, 6);
+    const warning = (minutes) => screen.queryByText(km.payment.almostOver(minutes));
+    expect(warning(5)).toBeNull();
+
+    await wait(2 * 60);
+    expect(warning(5).getAttribute('role')).toBe('status');
+    expect(screen.getByRole('timer').closest('[role=status], [role=alert], [aria-live]')).toBeNull();
+
+    await wait(3 * 60 + 30);
+    expect(warning(5)).toBeNull();
+    expect(warning(1).getAttribute('role')).toBe('status');
+  });
+
   it('hides the QR when the time is over, even before the server answers', async () => {
     answers[ORDER_URL] = [PENDING, OFFLINE];
     await openSavedOrder();
+    screen.getByRole('button', { name: km.payment.copyText });
     await wait(30 * 60);
 
     expect(screen.queryByTitle(km.payment.qr)).toBeNull();
+    expect(screen.queryByRole('button', { name: km.payment.copyText })).toBeNull();
     screen.getByText(km.payment.timeOver);
   });
 
