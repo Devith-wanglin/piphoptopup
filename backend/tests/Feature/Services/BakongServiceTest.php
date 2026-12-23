@@ -32,9 +32,9 @@ class BakongServiceTest extends TestCase
         $this->assertEquals($payment, $service->generateQr($order));
     }
 
-    public function test_it_is_unavailable_when_the_configured_driver_is_not_implemented(): void
+    public function test_it_is_unavailable_when_the_configured_driver_does_not_exist(): void
     {
-        config(['services.bakong.driver' => 'bakong']);
+        config(['services.bakong.driver' => 'other']);
 
         $this->expectException(PaymentUnavailableException::class);
 

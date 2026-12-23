@@ -12,6 +12,7 @@ enum AdminAlert: string
     case AmountMismatch = 'amount_mismatch';
     case InvalidSignature = 'invalid_signature';
     case UnknownOrder = 'unknown_order';
+    case PaymentAccessDenied = 'payment_access_denied';
 
     public function title(): string
     {
@@ -22,6 +23,7 @@ enum AdminAlert: string
             self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',
             self::InvalidSignature => 'Payment webhook with an invalid signature',
             self::UnknownOrder => 'Payment received for an unknown order',
+            self::PaymentAccessDenied => 'Bakong rejects our requests, so no payment is found. Check BAKONG_TOKEN and the server address',
         };
     }
 }

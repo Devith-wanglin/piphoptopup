@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
+use App\Exceptions\PaymentAccessDeniedException;
+use App\Exceptions\PaymentGatewayException;
 use App\Models\Order;
 use App\Services\Orders\OrderService;
 use Illuminate\Database\Eloquent\Builder;
@@ -27,6 +29,7 @@ class PaymentPollingService
         private readonly BakongService $bakong,
         private readonly PaymentConfirmationService $confirmation,
         private readonly OrderService $orders,
+        private readonly PaymentAlertService $alerts,
     ) {}
 
     /**
@@ -51,6 +54,15 @@ class PaymentPollingService
                     'order_number' => $order->order_number,
                     'error' => $e->getMessage(),
                 ]);
+
+                if ($e instanceof PaymentAccessDeniedException) {
+                    $this->alerts->sendAccessDenied();
+                }
+
+                // Every further order would fail too, each after up to 3 tries of 10 seconds.
+                if ($e instanceof PaymentGatewayException) {
+                    break;
+                }
             }
         }
 

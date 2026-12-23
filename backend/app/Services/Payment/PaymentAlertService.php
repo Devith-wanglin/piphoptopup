@@ -29,6 +29,19 @@ class PaymentAlertService
     }
 
     /**
+     * The polling runs every 10 seconds, but one message per hour is enough until the access works again.
+     */
+    public function sendAccessDenied(): void
+    {
+        RateLimiter::attempt(
+            'admin-alert:payment-access-denied',
+            1,
+            fn () => NotifyAdminJob::dispatch(AdminAlert::PaymentAccessDenied),
+            3600,
+        );
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      * @return array<string, string>
      */

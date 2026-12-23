@@ -19,7 +19,7 @@ class BakongService implements PaymentInterface
      */
     private const array DRIVERS = [
         'mock' => MockBakongDriver::class,
-        'bakong' => BakongDriver::class,
+        'real' => RealBakongDriver::class,
     ];
 
     public function __construct(private readonly Container $container) {}
