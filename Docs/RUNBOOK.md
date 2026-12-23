@@ -34,8 +34,8 @@
    | ចូល server មិនបាន | បើកគេហទំព័ររបស់ក្រុមហ៊ុន server។ Server បើកឬនៅ? បានបង់ថ្លៃឬនៅ? |
    | `FAIL  mysql`, `FAIL  redis`, `FAIL  site` ឬ `Docker does not answer` | [ផ្នែកទី 5](#5-site-mysql-redis-and-disk) |
    | `FAIL  queue` ឬ `FAIL  scheduler` | [ផ្នែកទី 4](#4-queue-and-scheduler) |
-   | អតិថិជនបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញនៅតែ `pending_payment` | [ផ្នែកទី 2](#2-bakong) |
-   | ការបញ្ជាទិញនៅតែ `paid` | [ផ្នែកទី 4](#4-queue-and-scheduler) |
+   | អតិថិជនបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញនៅតែ `pending_payment` (រង់ចាំបង់ប្រាក់) | [ផ្នែកទី 2](#2-bakong) |
+   | ការបញ្ជាទិញនៅតែ `paid` (បានបង់ប្រាក់) | [ផ្នែកទី 4](#4-queue-and-scheduler) |
    | Telegram៖ `Bakong rejects our requests ...` | [ផ្នែកទី 2](#2-bakong) |
    | Telegram៖ សារផ្សេងទៀត អំពីការបញ្ជាទិញ អ្នកផ្គត់ផ្គង់ ឬ PIN | [ផ្នែកទី 3](#3-supplier-and-pins) |
    | បញ្ហាចាប់ផ្ដើមក្រោយពេល deploy | [ផ្នែកទី 8](#8-rollback) |
@@ -68,8 +68,8 @@
    | You cannot log in to the server | Open the website of the server company. Is the server on? Is it paid? |
    | `FAIL  mysql`, `FAIL  redis`, `FAIL  site` or `Docker does not answer` | [Section 5](#5-site-mysql-redis-and-disk) |
    | `FAIL  queue` or `FAIL  scheduler` | [Section 4](#4-queue-and-scheduler) |
-   | Customers have paid, but their orders stay `pending_payment` | [Section 2](#2-bakong) |
-   | Orders stay `paid` | [Section 4](#4-queue-and-scheduler) |
+   | Customers have paid, but their orders stay `pending_payment` (រង់ចាំបង់ប្រាក់) | [Section 2](#2-bakong) |
+   | Orders stay `paid` (បានបង់ប្រាក់) | [Section 4](#4-queue-and-scheduler) |
    | Telegram: `Bakong rejects our requests ...` | [Section 2](#2-bakong) |
    | Telegram: any other message about an order, a supplier or PINs | [Section 3](#3-supplier-and-pins) |
    | The problem began after a deploy | [Section 8](#8-rollback) |
@@ -91,7 +91,7 @@
 
 **សម្គាល់**
 - Telegram៖ `Bakong rejects our requests, so no payment is found. Check BAKONG_TOKEN and the server address`។ សារនេះមកយ៉ាងច្រើនម្ដងក្នុងមួយម៉ោង។
-- ឬអតិថិជនបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញនៅតែ `pending_payment`។
+- ឬអតិថិជនបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញនៅតែ `pending_payment` (រង់ចាំបង់ប្រាក់)។
 - `healthcheck.sh` មើលបញ្ហានេះមិនឃើញទេ។
 
 **ធ្វើ**
@@ -127,7 +127,7 @@
 
 **Recognize**
 - Telegram: `Bakong rejects our requests, so no payment is found. Check BAKONG_TOKEN and the server address`. This message comes at most once per hour.
-- Or customers have paid, but their orders stay `pending_payment`.
+- Or customers have paid, but their orders stay `pending_payment` (រង់ចាំបង់ប្រាក់).
 - `healthcheck.sh` cannot see this problem.
 
 **Do**
@@ -181,9 +181,9 @@
 
    | មូលហេតុ | ត្រូវធ្វើ |
    |---|---|
-   | **`delivery_unclear`** | **កុំទាន់ផ្ញើ ហើយកុំទាន់សងប្រាក់!** សូមរកមើលការបញ្ជាទិញនេះក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់ជាមុនសិន។ ទំព័រនៃការបញ្ជាទិញបង្ហាញឈ្មោះអ្នកផ្គត់ផ្គង់ និងលេខយោង។ បើបានផ្ញើហើយ សូមចុច `កំណត់ថាជោគជ័យ` (Mark completed)។ បើមិនបានផ្ញើទេ សូមធ្វើដូចបន្ទាត់ខាងក្រោម។ បើមិនពិនិត្យទេ យើងអាចផ្ញើ ឬសងប្រាក់ពីរដង |
-   | `supplier_failed`, `out_of_stock`, `unsupported_value` | អតិថិជនមិនបានទទួលអ្វីទេ។ សូមផ្ញើដោយខ្លួនឯង រួចចុច `កំណត់ថាជោគជ័យ` (Mark completed)។ ឬសងប្រាក់វិញ រួចចុច `កំណត់ថាមិនជោគជ័យ` (Mark failed) |
-   | `late_payment`, `amount_mismatch` | សូមផ្ទៀងផ្ទាត់ការបង់ប្រាក់ជាមួយគណនី Bakong ជាមុនសិន រួចធ្វើដូចបន្ទាត់ខាងលើ |
+   | **`delivery_unclear` (មិនច្បាស់ថាបានផ្ញើហើយឬនៅ)** | **កុំទាន់ផ្ញើ ហើយកុំទាន់សងប្រាក់!** សូមរកមើលការបញ្ជាទិញនេះក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់ជាមុនសិន។ ទំព័រនៃការបញ្ជាទិញបង្ហាញឈ្មោះអ្នកផ្គត់ផ្គង់ និងលេខយោង។ បើបានផ្ញើហើយ សូមចុច `កំណត់ថាជោគជ័យ` (Mark completed)។ បើមិនបានផ្ញើទេ សូមធ្វើដូចបន្ទាត់ខាងក្រោម។ បើមិនពិនិត្យទេ យើងអាចផ្ញើ ឬសងប្រាក់ពីរដង |
+   | `supplier_failed` (អ្នកផ្គត់ផ្គង់ផ្ញើមិនបាន), `out_of_stock` (អស់ពីស្តុក), `unsupported_value` (SKU គ្មានតម្លៃកាត) | អតិថិជនមិនបានទទួលអ្វីទេ។ សូមផ្ញើដោយខ្លួនឯង រួចចុច `កំណត់ថាជោគជ័យ` (Mark completed)។ ឬសងប្រាក់វិញ រួចចុច `កំណត់ថាមិនជោគជ័យ` (Mark failed) |
+   | `late_payment` (បង់ប្រាក់យឺត), `amount_mismatch` (ចំនួនប្រាក់ខុស) | សូមផ្ទៀងផ្ទាត់ការបង់ប្រាក់ជាមួយគណនី Bakong ជាមុនសិន រួចធ្វើដូចបន្ទាត់ខាងលើ |
 
    - ចុចហើយ មិនអាចកែវិញបានទេ។ ប្រព័ន្ធមិនសងប្រាក់ជំនួសអ្នកទេ។
    - Roblox៖ ពេលចុច `កំណត់ថាជោគជ័យ` អតិថិជនទទួលបាន PIN ពីស្តុករបស់យើង។ បើអស់ស្តុក សូមបន្ថែម PIN ជាមុនសិន (ជំហានទី 3)។ បើមូលហេតុជា `delivery_unclear` ហើយអ្នកផ្គត់ផ្គង់បានលក់លេខកូដឱ្យយើងហើយ សូមបន្ថែមលេខកូដនោះទៅក្នុងស្តុក រួចចុច។
@@ -198,7 +198,7 @@
 
 **ពិនិត្យ**
 - `https://<domain>/admin/orders?status=manual_review` លែងមានការបញ្ជាទិញ។
-- សាកបញ្ជាទិញកញ្ចប់ដែលថោកជាងគេដោយខ្លួនឯង។ វាត្រូវតែទៅជា `completed`។
+- សាកបញ្ជាទិញកញ្ចប់ដែលថោកជាងគេដោយខ្លួនឯង។ វាត្រូវតែទៅជា `completed` (ជោគជ័យ)។
 
 ### English: The supplier has a problem, or there are no PINs left
 
@@ -218,9 +218,9 @@
 
    | Reason | What to do |
    |---|---|
-   | **`delivery_unclear`** | **Do not deliver yet, and do not pay the money back yet!** First look for this order in our account at the supplier. The page of the order shows the name of the supplier and the reference. If it was delivered, click "Mark completed" (`កំណត់ថាជោគជ័យ`). If it was not delivered, do the same as in the next row. Without this check, we may deliver or pay back twice |
-   | `supplier_failed`, `out_of_stock`, `unsupported_value` | The customer has received nothing. Deliver the order by hand, then click "Mark completed" (`កំណត់ថាជោគជ័យ`). Or pay the money back, then click "Mark failed" (`កំណត់ថាមិនជោគជ័យ`) |
-   | `late_payment`, `amount_mismatch` | First compare the payment with the Bakong account, then do the same as in the row above |
+   | **`delivery_unclear` (មិនច្បាស់ថាបានផ្ញើហើយឬនៅ)** | **Do not deliver yet, and do not pay the money back yet!** First look for this order in our account at the supplier. The page of the order shows the name of the supplier and the reference. If it was delivered, click "Mark completed" (`កំណត់ថាជោគជ័យ`). If it was not delivered, do the same as in the next row. Without this check, we may deliver or pay back twice |
+   | `supplier_failed` (អ្នកផ្គត់ផ្គង់ផ្ញើមិនបាន), `out_of_stock` (អស់ពីស្តុក), `unsupported_value` (SKU គ្មានតម្លៃកាត) | The customer has received nothing. Deliver the order by hand, then click "Mark completed" (`កំណត់ថាជោគជ័យ`). Or pay the money back, then click "Mark failed" (`កំណត់ថាមិនជោគជ័យ`) |
+   | `late_payment` (បង់ប្រាក់យឺត), `amount_mismatch` (ចំនួនប្រាក់ខុស) | First compare the payment with the Bakong account, then do the same as in the row above |
 
    - A click cannot be undone. The app does not pay any money back for you.
    - Roblox: when you click "Mark completed", the customer gets a PIN from our stock. If the stock is empty, add a PIN first (step 3). If the reason is `delivery_unclear` and the supplier has already sold us a code, add that code to the stock, and then click.
@@ -235,7 +235,7 @@
 
 **Check**
 - `https://<domain>/admin/orders?status=manual_review` has no orders any more.
-- Order the cheapest package yourself. It must become `completed`.
+- Order the cheapest package yourself. It must become `completed` (ជោគជ័យ).
 
 ---
 
@@ -244,9 +244,9 @@
 ### ខ្មែរ៖ Queue ឬ scheduler ឈប់ដំណើរការ
 
 **សម្គាល់**
-- `FAIL  queue`៖ ការបញ្ជាទិញនៅតែ `paid` ហើយសារ Telegram មិនមកទេ។
-- `FAIL  scheduler`៖ ការបញ្ជាទិញនៅតែ `pending_payment` ទោះបីអតិថិជនបានបង់ប្រាក់ហើយក៏ដោយ។
-- បើអ្នកផ្គត់ផ្គង់ផ្ញើយឺត ការបញ្ជាទិញអាចនៅ `processing` រហូតដល់ 25 នាទី។ នេះជារឿងធម្មតា។
+- `FAIL  queue`៖ ការបញ្ជាទិញនៅតែ `paid` (បានបង់ប្រាក់) ហើយសារ Telegram មិនមកទេ។
+- `FAIL  scheduler`៖ ការបញ្ជាទិញនៅតែ `pending_payment` (រង់ចាំបង់ប្រាក់) ទោះបីអតិថិជនបានបង់ប្រាក់ហើយក៏ដោយ។
+- បើអ្នកផ្គត់ផ្គង់ផ្ញើយឺត ការបញ្ជាទិញអាចនៅ `processing` (កំពុងផ្ញើ) រហូតដល់ 25 នាទី។ នេះជារឿងធម្មតា។
 
 **ធ្វើ**
 1. ចាប់ផ្ដើមអ្វីដែលឈប់។ `dc rm` លុបតែ container ដែលមិនដំណើរការ ហើយមិនលុបទិន្នន័យទេ៖
@@ -283,9 +283,9 @@
 ### English: The queue or the scheduler does not work
 
 **Recognize**
-- `FAIL  queue`: orders stay `paid`, and no Telegram messages arrive.
-- `FAIL  scheduler`: orders stay `pending_payment`, although the customers have paid.
-- When a supplier is slow, an order can stay `processing` for up to 25 minutes. This is normal.
+- `FAIL  queue`: orders stay `paid` (បានបង់ប្រាក់), and no Telegram messages arrive.
+- `FAIL  scheduler`: orders stay `pending_payment` (រង់ចាំបង់ប្រាក់), although the customers have paid.
+- When a supplier is slow, an order can stay `processing` (កំពុងផ្ញើ) for up to 25 minutes. This is normal.
 
 **Do**
 1. Start what has stopped. `dc rm` only removes containers that do not run, and it deletes no data:
@@ -433,7 +433,7 @@
 
 **សម្គាល់**
 - Bakong, scheduler ឬហាងទាំងមូលបានឈប់លើសពី 15 នាទី។
-- អតិថិជនថាបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញជា `failed` ដោយសារ `payment_expired`។
+- អតិថិជនថាបានបង់ប្រាក់ហើយ តែការបញ្ជាទិញជា `failed` (មិនជោគជ័យ) ដោយសារ `payment_expired` (មិនបានបង់ប្រាក់ទាន់ពេល)។
 
 **ធ្វើ**
 1. ជួសជុលបញ្ហាឱ្យរួចជាមុនសិន រួចឱ្យប្រព័ន្ធសួរ Bakong ម្ដងទៀត អំពីការបញ្ជាទិញដែលមិនទាន់បង់ប្រាក់ ក្នុង 24 ម៉ោងចុងក្រោយ។ ពាក្យបញ្ជានេះបង្ហាញចំនួនរបស់វា៖
@@ -449,7 +449,7 @@
 
 **Recognize**
 - Bakong, the scheduler or the whole shop was down for more than 15 minutes.
-- Customers say that they have paid, but the order is `failed` because of `payment_expired`.
+- Customers say that they have paid, but the order is `failed` (មិនជោគជ័យ) because of `payment_expired` (មិនបានបង់ប្រាក់ទាន់ពេល).
 
 **Do**
 1. Repair the problem first. Then let the app ask Bakong again about the unpaid orders of the last 24 hours. This command prints how many there are:
@@ -485,7 +485,7 @@
 - បើកទំព័រការបញ្ជាទិញ។ ការបញ្ជាទិញថ្មីបំផុត ត្រូវនៅមុនពេល backup បន្តិច។
 - មើលការបង់ប្រាក់ក្នុងគណនី Bakong ចាប់ពីពេល backup។ បើអតិថិជនបានបង់ប្រាក់ តែមិនបានទទួលអ្វីទេ សូមផ្ញើ ឬសងប្រាក់វិញដោយខ្លួនឯង។
 - បើ backup មិនទាន់ដល់ 45 នាទីទេ ការបញ្ជាទិញដែលបានផ្ញើក្រោយ backup អាចផ្ញើម្ដងទៀត។ សូមពិនិត្យក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់។
-- PIN Roblox ដែលបានលក់ក្រោយ backup លក់លែងបានទៀតហើយ (`void`)។ អ្នកអាចបន្ថែមបញ្ជី PIN ដដែលម្ដងទៀត។ ប្រព័ន្ធរំលង PIN ដែលមានរួចហើយ។
+- PIN Roblox ដែលបានលក់ក្រោយ backup លក់លែងបានទៀតហើយ (`void`, លែងប្រើ)។ អ្នកអាចបន្ថែមបញ្ជី PIN ដដែលម្ដងទៀត។ ប្រព័ន្ធរំលង PIN ដែលមានរួចហើយ។
 - បើជ្រើសរើស backup ខុស សូម restore file ដែល script បានរក្សាទុក។ ឈ្មោះរបស់វានៅក្រោយ `The data from before is in`។
 
 **Server ថ្មី** (server ចាស់ខូច)៖
@@ -533,7 +533,7 @@
 - Open the page with the orders. The newest order must be from shortly before the backup.
 - Look at the payments in the Bakong account since the time of the backup. If a customer has paid but received nothing, deliver the order or pay the money back by hand.
 - If the backup is less than 45 minutes old, orders that were delivered after the backup can be delivered again. Check this in our account at the supplier.
-- Roblox PINs that were sold after the backup cannot be sold again (`void`). You can add the same list of PINs again. The app skips the ones that it already has.
+- Roblox PINs that were sold after the backup cannot be sold again (`void`, លែងប្រើ). You can add the same list of PINs again. The app skips the ones that it already has.
 - If you chose the wrong backup, restore the file that the script has saved. Its name is behind `The data from before is in`.
 
 **New server** (the old one is broken):
