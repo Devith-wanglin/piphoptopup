@@ -71,12 +71,23 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 **Exception to the error shape:** an unexpected error (500), an unknown address (404) and a wrong method (405) return Laravel's own JSON, `{ "message": "..." }`, without `error`. The frontend gives every answer without `error.code` the code `SERVER_ERROR`.
 
 ### Rate limiting
-- All `/api/*` public endpoints: `60 requests / minute / IP`. The endpoints share one counter, and so do all customers behind one IP address, for example on the same Wi-Fi.
+Every line has its own counter, so a customer who waits for a payment does not use up the limit for new orders.
+
+| Endpoint | Limit |
+|---|---|
+| `POST /api/orders` | 10 / minute / IP |
+| `POST /api/mlbb/lookup` | 20 / minute / IP |
+| `POST /api/freefire/lookup` | 20 / minute / IP |
+| `GET /api/orders/t/{public_token}` | 60 / minute / order and IP, and 600 / minute / IP for all orders together |
+| `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
+
+- Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks 20 times per minute.
 - `POST /webhook/bakong`: `300 requests / minute / IP`, because all payments come from the same gateway.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
 - 429 response includes `Retry-After` header.
+- `GET /healthz` and `GET /up` have no limit.
 
 ### Order status enum (all phases)
 `pending_payment` → `paid` → `processing` → `completed`
@@ -479,10 +490,24 @@ Same fields as `pending_payment`, without the `payment` block.
 - A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - Guest access (no auth). A wrong or unknown token gets the same 404 as an unknown order number.
 - The browser keeps the token together with the last order (`localStorage`), so a customer who returns from the bank app finds the order again.
-- Frontend poll interval: 3s after each answer, because of the rate limit. After a 429, the frontend waits for `Retry-After`.
+- Frontend poll interval: 3s after each answer. The rate limit allows 60 requests per minute and order. After a 429, the frontend waits for `Retry-After`.
 - The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
 - The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
+
+---
+
+### 2.5 Health Check (for monitoring)
+```
+GET /healthz
+```
+Not under `/api`: the address is `https://<your-domain>/healthz`.
+
+**Success 200**
+```json
+{ "status": "ok", "checks": { "database": "ok", "redis": "ok" } }
+```
+**Failure 503**: the same shape with `"status": "fail"` and `"fail"` at the part that does not work. The reason is only in the application log (`health.failed`).
 
 ---
 
@@ -1354,6 +1379,7 @@ sequenceDiagram
 | v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
 | v1.1.2 | 2026-12-23 | 2 | Days are days in Cambodia instead of UTC days: order numbers, the order filter and the daily report. The shapes do not change |
 | v1.1.3 | 2026-12-23 | 2 | Orders with a wrong payment are flagged: `payment_mismatch_flag` and `payment_mismatch_notes` in the admin API, and `PATCH /admin/orders/{id}/payment-mismatch` |
+| v1.1.4 | 2026-12-23 | 2 | Own rate limits for new orders, lookups and the order status. Add `GET /healthz` |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
 ---

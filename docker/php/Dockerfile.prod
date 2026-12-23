@@ -1,0 +1,33 @@
+# Production image of the Laravel app, used by php, queue and scheduler. Build it from the project root.
+FROM php:8.4-fpm
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git unzip \
+    && docker-php-ext-install pdo_mysql bcmath pcntl \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY docker/php/production.ini /usr/local/etc/php/conf.d/zz-production.ini
+COPY docker/php/production-fpm.conf /usr/local/etc/php-fpm.d/zz-production.conf
+
+WORKDIR /var/www/backend
+
+# The packages have their own layer, so that a change in the code does not download them again.
+COPY backend/composer.json backend/composer.lock ./
+RUN composer install --no-dev --no-scripts --no-autoloader --prefer-dist --no-interaction
+
+COPY backend/ ./
+RUN mkdir -p storage/framework/cache/data storage/framework/sessions storage/framework/views storage/logs bootstrap/cache \
+    && composer dump-autoload --no-dev --optimize --no-interaction \
+    && chown -R www-data:www-data storage bootstrap/cache
+
+COPY docker/php/entrypoint.prod.sh /usr/local/bin/app-entrypoint
+RUN chmod +x /usr/local/bin/app-entrypoint
+
+USER www-data
+
+EXPOSE 9000
+ENTRYPOINT ["app-entrypoint"]
+CMD ["php-fpm"]

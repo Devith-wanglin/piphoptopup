@@ -13,18 +13,22 @@ use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
 use Illuminate\Support\Facades\Route;
 
+// Limits are per IP address. The third value gives a limit its own counter. Without it, all of them would share one.
 Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/games', [GameController::class, 'index']);
     Route::get('/packages', [PackageController::class, 'index']);
-    Route::post('/mlbb/lookup', [MlbbController::class, 'lookup']);
-    Route::post('/freefire/lookup', [FreeFireController::class, 'lookup']);
-    Route::post('/orders', [OrderController::class, 'store']);
-    Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken']);
     Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });
 
+// These call other services or create data, so they allow less.
+Route::post('/mlbb/lookup', [MlbbController::class, 'lookup'])->middleware('throttle:20,1,mlbb-lookup');
+Route::post('/freefire/lookup', [FreeFireController::class, 'lookup'])->middleware('throttle:20,1,freefire-lookup');
+Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:10,1,create-order');
+
+// The limit is per order, see AppServiceProvider.
+Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken'])->middleware('throttle:order-status');
+
 Route::prefix('admin')->group(function (): void {
-    // The third value gives this limit its own counter. Without it, the public API calls of the same IP would count too.
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');
 
     Route::middleware(['auth:sanctum', 'role:admin', 'throttle:120,1,admin'])->whereNumber('id')->group(function (): void {

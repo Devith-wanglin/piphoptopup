@@ -73,6 +73,8 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 
 ## 3. Docker Containers
 
+This is the development setup (`docker-compose.yml`). For production, see "Production deploy" in Section 11.
+
 | Service | Image | Port | Volume | Purpose |
 |---|---|---|---|---|
 | `nginx` | nginx:1.25-alpine | 80 | `./docker/nginx/default.conf` | Laravel API. It does not serve the React pages in development |
@@ -112,6 +114,8 @@ project/
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
 │   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
 │   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one day in Cambodia
+│   │   │   ├── Health/
+│   │   │   │   └── HealthCheckService.php   # Database and Redis check for GET /healthz
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
@@ -186,10 +190,19 @@ project/
 ├── docker/
 │   ├── nginx/
 │   │   ├── default.conf              # Development: API only
-│   │   └── production.conf           # Production: React pages and API
+│   │   ├── production.conf           # Production: HTTPS, React pages and API
+│   │   ├── security-headers.conf     # Production: headers for every answer
+│   │   └── Dockerfile.prod           # Production: builds the React app into Nginx
 │   ├── php/
-│   │   └── Dockerfile
-│   └── docker-compose.yml
+│   │   ├── Dockerfile                # Development
+│   │   ├── Dockerfile.prod           # Production: Laravel with its packages
+│   │   ├── entrypoint.prod.sh        # Production: caches the settings at the start
+│   │   ├── production.ini            # Production: PHP settings
+│   │   └── production-fpm.conf       # Production: number of PHP processes
+│   ├── docker-compose.yml            # Development
+│   └── docker-compose.prod.yml       # Production
+│
+├── .env.production.example           # Every production setting, without secrets
 │
 ├── docs/
 │   ├── PRD.md                        # Master PRD
@@ -197,6 +210,7 @@ project/
 │   ├── PRD-Phase2-FreeFire.md
 │   ├── PRD-Phase3-Roblox.md
 │   ├── ARCHITECTURE.md               # THIS FILE
+│   ├── DEPLOYMENT.md                 # How to put the app on a server
 │   └── ROADMAP.md
 │
 ├── postman/
@@ -355,12 +369,15 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 | Duplicate fulfillment | Idempotency check on `transactions.external_ref` + `DB::transaction()` + `lockForUpdate()` |
 | Race condition on PIN | Phase 3: `lockForUpdate()` inside transaction; status `available → reserved → sold` |
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
-| API abuse | `throttle:60,1` middleware on all public routes, `throttle:120,1` per admin on admin routes |
+| API abuse | Own limits per IP for new orders (10 per minute) and lookups (20), per order for the order status (60), 60 for the rest, 120 per admin on admin routes. See `API-CONTRACT.md` Section 1 |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
 | Webhook spoofing | Verify Bakong md5 hash before processing |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
-| HTTPS downgrade | Not configured yet, launch blocker: Nginx redirects 80 → 443; HSTS enabled |
+| HTTPS downgrade | `production.conf` redirects 80 → 443 and sends HSTS |
+| Script from another site, page in a frame | `security-headers.conf`: Content-Security-Policy, X-Frame-Options and others |
+| Debug mode in production | `AppServiceProvider` switches `app.debug` off when `APP_ENV=production`, whatever `APP_DEBUG` says |
+| Mock drivers in production | Lookup and payment answer 503, delivery goes to `manual_review`, alerts fail loudly |
 | Invalid game IDs | Server-side validation on every lookup and order creation |
 | Supplier downtime | Auto-fallback to `manual_review` + Telegram alert |
 
@@ -479,7 +496,7 @@ VITE_SUPPORT_URL=                # link to customer support, for example https:/
 
 **Rules:**
 - Never commit `.env` — only `.env.example`.
-- Production uses a separate `.env.production` mounted at deploy time.
+- Production uses `.env.production` in the project root. Copy it from `.env.production.example`. Git ignores it, and `.dockerignore` keeps it out of the images.
 - Rotate Bakong token and supplier API key quarterly.
 
 ---
@@ -539,6 +556,7 @@ npx shadcn@latest add dialog
 |---|---|---|
 | React pages (`/`, `/admin/*`) | Vite on port 5173 | Nginx with `docker/nginx/production.conf`, from the files of `npm run build` |
 | Address without a file, for example `/admin/orders/5` | Vite sends `index.html` | `try_files $uri /index.html` |
+| `/healthz`, `/up` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 | `/api/*` | Vite forwards it to `nginx` | The same Nginx sends it to PHP-FPM |
 | `/webhook/*` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 
@@ -547,35 +565,20 @@ npx shadcn@latest add dialog
 - `production.conf` expects the content of `frontend/dist` in `/var/www/frontend`, and the PHP container under the name `php` with the code in `/var/www/backend`.
 - A missing file in `/assets/` is a 404 and never `index.html`. `index.html` is not cached, so customers get a new version at once.
 
-Try the production configuration next to the running development containers (in Git Bash on Windows, run `export MSYS_NO_PATHCONV=1` first):
-```bash
-cd docker
-docker compose exec node npm run build
-docker run --rm --network docker_app_net -p 8088:80 \
-  -v "$PWD/nginx/production.conf:/etc/nginx/conf.d/default.conf:ro" \
-  -v "$PWD/../frontend/dist:/var/www/frontend:ro" nginx:1.25-alpine
-# Access: http://localhost:8088/admin/orders
-```
+`production.conf` is a template. The image from `docker/nginx/Dockerfile.prod` fills in the domain when it starts, and it needs a certificate. So it does not run next to the development containers.
 
 ### Production deploy
-`docker-compose.prod.yml` is not written yet (launch blocker). These are the planned steps:
-```bash
-# Build & push images
-docker compose -f docker-compose.prod.yml build
-docker compose -f docker-compose.prod.yml push
+`DEPLOYMENT.md` has every step: server, domain, HTTPS, first start, checks, backups, monitoring and updates.
 
-# On server
-docker compose -f docker-compose.prod.yml pull
-docker compose -f docker-compose.prod.yml up -d
-docker compose exec php php artisan migrate --force
-docker compose exec php php artisan config:cache
-docker compose exec php php artisan route:cache
-```
+- `docker/docker-compose.prod.yml` runs `nginx`, `php`, `queue`, `scheduler`, `mysql` and `redis`. There is no `node` container: the React app is built into the Nginx image. Only ports 80 and 443 are open.
+- The code is copied into the images, and no source folder is mounted. A new version needs `build` and `up -d`.
+- The settings come from `.env.production` in the project root. The containers get them as environment variables. The start script (`docker/php/entrypoint.prod.sh`) then runs `config:cache` and `route:cache`, so a changed setting needs a new start of the containers.
+- Every container has a memory and a CPU limit, together about 3 GB.
 
 **First admin in production:**
-1. Set `ADMIN_INITIAL_PASSWORD` in the production `.env`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
-2. Run `php artisan config:cache`, then `php artisan db:seed --force`. This creates `admin@topupkh.com`, both games and their packages with placeholder prices.
-3. Remove `ADMIN_INITIAL_PASSWORD` from `.env` and run `php artisan config:cache` again, because the cache file contains the password too.
+1. Set `ADMIN_INITIAL_PASSWORD` in `.env.production`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
+2. Run `php artisan db:seed --force` in a new container (`DEPLOYMENT.md`, step 6). This creates `admin@topupkh.com`, both games and their packages with placeholder prices.
+3. Remove the value from `.env.production` and start the containers again, because their settings contain the password too.
 
 - Running `db:seed` again is safe: it skips the admin when any admin exists.
 - To change the password later, open `php artisan tinker` and run the lines below. The password is hashed automatically, and the last line logs out all devices.
@@ -600,9 +603,6 @@ php artisan payments:poll-pending     # check pending payments once
 - The application log is the only record of who settled an order by hand and why (`admin.order.status_changed`).
 - Restart the `queue` and `scheduler` containers after every deploy or `.env` change.
 - The checkout keeps the last order in the browser for 24 hours after its QR expired, so a customer who returns from the bank app finds it again instead of paying twice.
-- HTTPS via Let's Encrypt (certbot) or Cloudflare.
-- Daily MySQL backup → `mysqldump` to S3.
-- Queue workers run as supervisor-managed processes.
 - Monitoring: Telegram alerts for `manual_review` count > threshold.
 
 ---
@@ -643,9 +643,10 @@ php artisan payments:poll-pending     # check pending payments once
 | `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
 | `GET` | `/api/orders/{order_number}` | 1 | Same answer, deprecated: order numbers can be guessed |
 
-### Webhooks
+### Webhooks and monitoring
 | Method | Endpoint | Phase | Purpose |
 |---|---|---|---|
+| `GET` | `/healthz` | 2 | 200 when the database and Redis work, otherwise 503 |
 | `POST` | `/webhook/bakong` | 1 | Payment confirmation (md5 verified) |
 
 ### Admin (auth required)

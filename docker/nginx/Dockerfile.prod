@@ -1,0 +1,15 @@
+# Production image of Nginx with the built React app. Build it from the project root.
+FROM node:20-alpine AS build
+WORKDIR /app
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY frontend/ ./
+ARG VITE_SUPPORT_URL=
+ENV VITE_API_BASE_URL=/api VITE_SUPPORT_URL=$VITE_SUPPORT_URL
+RUN npm run build
+
+FROM nginx:1.25-alpine
+# The start script of this image replaces ${DOMAIN} and writes the result to /etc/nginx/conf.d/default.conf.
+COPY docker/nginx/production.conf /etc/nginx/templates/default.conf.template
+COPY docker/nginx/security-headers.conf /etc/nginx/security-headers.conf
+COPY --from=build /app/dist /var/www/frontend
