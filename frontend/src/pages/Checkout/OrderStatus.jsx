@@ -1,5 +1,6 @@
 import Button from '../../components/Button';
 import StatusPanel from '../../components/StatusPanel';
+import GiftCardPin from './GiftCardPin';
 import NewOrderPrompt from './NewOrderPrompt';
 import PendingPayment from './PendingPayment';
 
@@ -35,7 +36,11 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
       );
 
     case 'completed':
-      return (
+      return order.pin_token ? (
+        <StatusPanel tone="success" title="Your gift card is ready">
+          <GiftCardPin order={order} onNewOrder={onNewOrder} />
+        </StatusPanel>
+      ) : (
         <StatusPanel tone="success" title="Top-up complete">
           <p className="text-center text-slate-600">
             We sent {order.package_name} to {order.player_name}.

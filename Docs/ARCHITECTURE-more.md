@@ -112,8 +112,8 @@ erDiagram
     GAMES ||--o{ ORDERS : "ordered via"
     PACKAGES ||--o{ ORDERS : "selected in"
     ORDERS ||--o{ TRANSACTIONS : "payment attempts"
-    PACKAGES ||--o{ PIN_STOCKS : "stock (Phase 3)"
-    ORDERS ||--o{ PIN_STOCKS : "assigned (Phase 3)"
+    ORDERS ||--o{ PIN_CODES : "assigned (Roblox)"
+    ORDERS ||--o{ FULFILLMENT_ATTEMPTS : "delivery attempts"
 
     USERS {
         bigint id PK
@@ -180,12 +180,25 @@ erDiagram
         timestamps
     }
 
-    PIN_STOCKS {
+    PIN_CODES {
         bigint id PK
-        bigint package_id FK
-        text pin_code "encrypted"
-        enum status "available|reserved|sold"
+        text code "encrypted"
+        string code_hash UK
+        decimal value_usd
+        enum status "available|reserved|used|void"
         bigint order_id FK "nullable"
+        timestamp used_at "nullable"
+        timestamps
+    }
+
+    FULFILLMENT_ATTEMPTS {
+        bigint id PK
+        bigint order_id FK
+        string method
+        enum status "success|failed"
+        text error_message "nullable"
+        decimal cost_usd "nullable"
+        string supplier_ref "nullable"
         timestamps
     }
 ```

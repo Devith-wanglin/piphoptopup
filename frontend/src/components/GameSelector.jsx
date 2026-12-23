@@ -13,7 +13,7 @@ export default function GameSelector({ games, value, onChange }) {
       className="grid grid-cols-2 items-stretch gap-3"
     >
       {games.map(({ slug, name }) => (
-        <ToggleGroupItem key={slug} value={slug} className="h-auto min-h-12 whitespace-normal py-2">
+        <ToggleGroupItem key={slug} value={slug} className="h-auto min-h-12 whitespace-normal py-2 last:odd:col-span-2">
           {name}
         </ToggleGroupItem>
       ))}

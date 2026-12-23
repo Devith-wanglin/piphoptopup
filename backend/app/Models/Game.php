@@ -9,6 +9,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Game extends Model
 {
+    public const string ROBLOX = 'roblox';
+
     /**
      * @var list<string>
      */

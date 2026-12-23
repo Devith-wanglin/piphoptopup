@@ -20,6 +20,7 @@ class DatabaseSeeder extends Seeder
             AdminUserSeeder::class,
             GameSeeder::class,
             PackageSeeder::class,
+            PinCodeSeeder::class,
         ]);
     }
 }

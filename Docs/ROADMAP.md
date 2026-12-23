@@ -33,13 +33,15 @@
 - [ ] (Optional) Backup supplier MooGold
 
 ## Phase 3 — Roblox (Weeks 6–8)
-- [ ] RobloxService::lookupPlayer() + eligibility
-- [ ] pin_stocks migration + encryption
-- [ ] AssignPinJob with lockForUpdate
-- [ ] Gift Card method (PIN delivery)
-- [ ] Send method (16+ eligibility)
-- [ ] Concurrency test (20 parallel → 0 duplicate PIN)
-- [ ] PIN stock admin upload
+- [x] pin_codes migration + encryption
+- [x] RobloxPinDriver + PinStockService with lockForUpdate
+- [x] Gift Card method (PIN delivery)
+- [x] Age gate (16+)
+- [x] Concurrency test (40 parallel → 0 duplicate PIN)
+- [x] PIN stock admin page
+- [ ] Real gift card codes and one real purchase
+- [ ] Send method, with RobloxService::lookupPlayer() + eligibility
+- [ ] Buy PINs automatically (FazerCards)
 
 ## Post-MVP (Phase 4+)
 - [ ] Store the note of a manual order decision in the database (MVP: application log only)

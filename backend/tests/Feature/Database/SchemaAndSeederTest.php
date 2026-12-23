@@ -24,8 +24,8 @@ class SchemaAndSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertDatabaseCount('users', 1);
-        $this->assertDatabaseCount('games', 2);
-        $this->assertDatabaseCount('packages', 23);
+        $this->assertDatabaseCount('games', 3);
+        $this->assertDatabaseCount('packages', 26);
 
         $admin = User::where('email', 'admin@topupkh.com')->firstOrFail();
         $this->assertSame('admin', $admin->role);

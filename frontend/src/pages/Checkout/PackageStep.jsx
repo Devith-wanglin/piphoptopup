@@ -29,6 +29,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
         package_id: selected.id,
         player_id: player.playerId,
         ...(player.zoneId && { zone_id: player.zoneId }),
+        ...(player.ageVerified && { age_verified: true }),
       });
       onOrderCreated(order);
     } catch (error) {
@@ -46,7 +47,9 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
         <div className="min-w-0">
           <p className="truncate font-semibold">{player.name}</p>
           <p className="text-sm text-slate-500">{game.name}</p>
-          <p className="text-sm text-slate-500">{formatPlayerId(player.playerId, player.zoneId)}</p>
+          {player.playerId !== player.name && (
+            <p className="text-sm text-slate-500">{formatPlayerId(player.playerId, player.zoneId)}</p>
+          )}
         </div>
         <button
           type="button"

@@ -9,7 +9,11 @@ import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
 import { formatKhTime, formatPrice, formatStatus, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
+<<<<<<< HEAD
 import PaymentMismatch from './PaymentMismatch';
+=======
+import AttemptTable from './AttemptTable';
+>>>>>>> origin/main
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
 import TransactionTable from './TransactionTable';
@@ -62,7 +66,11 @@ export default function OrderDetailPage() {
                   ['Player name', order.player_name],
                   ['User ID', order.player_id],
                   ['Zone ID', order.zone_id],
-                  ['Supplier reference', order.supplier_ref],
+                  ['Age 16+ confirmed', order.age_verified && 'Yes'],
+                  ['Delivery method', order.fulfillment_method && formatStatus(order.fulfillment_method)],
+                  ['Supplier', order.fulfillment_supplier],
+                  ['Supplier reference', order.fulfillment_ref ?? order.supplier_ref],
+                  ['PIN', order.pin && `${order.pin.masked_code} (${order.pin.status})`],
                   ['Reason', order.failure_reason && formatStatus(order.failure_reason)],
                 ]}
               />
@@ -82,6 +90,12 @@ export default function OrderDetailPage() {
               />
             </Card>
           </div>
+          {order.fulfillment_attempts.length > 0 && (
+            <>
+              <h2 className="font-bold">Delivery attempts</h2>
+              <AttemptTable attempts={order.fulfillment_attempts} />
+            </>
+          )}
           <h2 className="font-bold">Payments</h2>
           {order.transactions.length === 0 ? (
             <p className="text-slate-600">No payment was received for this order.</p>

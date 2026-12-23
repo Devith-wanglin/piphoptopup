@@ -17,6 +17,7 @@ export const ORDER = {
   payment_mismatch_flag: false,
   created_at: '2025-01-01T12:00:00Z',
   completed_at: null,
+  fulfillment_attempts: [],
 };
 
 export const orderList = (orders, meta = {}) =>

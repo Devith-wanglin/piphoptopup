@@ -18,6 +18,13 @@ const TEXTS = {
   },
 };
 
+const ERRORS = {
+  VALIDATION_FAILED: 'This order is no longer in manual review. Close this window and refresh the order.',
+  PIN_OUT_OF_STOCK: 'There is no PIN with this value in the stock. Add codes on the Roblox PINs page first.',
+};
+
+const PIN_CHECK = 'The customer gets a PIN from the stock and sees it on the order page. The profit counts for today (UTC).';
+
 export default function SettleOrderModal({ order, status, onSettled, onClose }) {
   const [note, setNote] = useState('');
   const [error, setError] = useState(null);
@@ -43,20 +50,14 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
         {formatPlayerId(order.player_id, order.zone_id)}
       </p>
       <p>
-        {TEXTS[status].check} <strong>You cannot undo this.</strong>
+        {order.game === 'roblox' && status === 'completed' ? PIN_CHECK : TEXTS[status].check} <strong>You cannot undo this.</strong>
       </p>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1">
           <Field as="textarea" id="note" label="Note (optional)" rows={3} maxLength={500} value={note} onChange={setNote} />
           <p className="text-sm text-slate-600">The note is only saved in the server log. This panel does not show it.</p>
         </div>
-        {error && (
-          <Alert>
-            {error.code === 'VALIDATION_FAILED'
-              ? 'This order is no longer in manual review. Close this window and refresh the order.'
-              : getErrorMessage(error)}
-          </Alert>
-        )}
+        {error && <Alert>{ERRORS[error.code] ?? getErrorMessage(error)}</Alert>}
         <div className="flex justify-end gap-3">
           <Button size="small" variant="secondary" disabled={isSaving} onClick={onClose}>
             Cancel

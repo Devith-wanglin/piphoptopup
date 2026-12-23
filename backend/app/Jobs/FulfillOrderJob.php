@@ -43,6 +43,6 @@ class FulfillOrderJob implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
-        app(FulfillmentService::class)->markSupplierFailed($this->order);
+        app(FulfillmentService::class)->markSupplierFailed($this->order, $exception);
     }
 }

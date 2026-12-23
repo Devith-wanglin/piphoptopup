@@ -10,14 +10,16 @@ import GameSelector from '../../components/GameSelector';
 import useFetch from '../../hooks/useFetch';
 import { getErrorMessage } from '../../utils/errorMessages';
 import PlayerForm from './PlayerForm';
+import RobloxForm from './RobloxForm';
 
 export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }) {
   const { data, error, isLoading, reload } = useFetch(listGames);
   const [gameSlug, setGameSlug] = useState(initialGameSlug);
 
-  // A game that this version of the app cannot look up is not offered.
-  const games = data?.games.filter(({ slug }) => hasLookup(slug)) ?? [];
+  // A game that this version of the app does not know is not offered.
+  const games = data?.games.filter(({ slug }) => hasLookup(slug) || slug === 'roblox') ?? [];
   const game = games.find(({ slug }) => slug === gameSlug) ?? games[0];
+  const Form = game?.slug === 'roblox' ? RobloxForm : PlayerForm;
 
   return (
     <Card>
@@ -60,7 +62,7 @@ export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }
                 <AlertDescription>{game.region_notice}</AlertDescription>
               </Alert>
             )}
-            <PlayerForm
+            <Form
               key={game.slug}
               game={game}
               initialPlayer={game.slug === initialGameSlug ? initialPlayer : null}

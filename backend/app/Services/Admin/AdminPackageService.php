@@ -41,9 +41,9 @@ class AdminPackageService
     {
         $game = Game::find($data['game_id']) ?? throw new GameNotFoundException;
         $package = $game->packages()->create([
-            'delivery_type' => 'api_direct',
             'is_active' => true,
             ...$this->toColumns($data),
+            'delivery_type' => $game->slug === Game::ROBLOX ? 'pin_stock' : 'api_direct',
         ]);
 
         return $this->present($package);

@@ -159,4 +159,44 @@ describe('order', () => {
 
     await screen.findByText('We could not find this order.');
   });
+
+  it('shows how a Roblox order was delivered, with a masked PIN', async () => {
+    const delivered = {
+      ...ORDER,
+      game: 'roblox',
+      status: 'completed',
+      age_verified: true,
+      fulfillment_method: 'pin_stock',
+      fulfillment_supplier: 'stock',
+      fulfillment_ref: 'PIN-12',
+      pin: { id: 12, masked_code: '****5678', status: 'used' },
+      fulfillment_attempts: [
+        { id: 1, method: 'pin_stock', status: 'failed', error_message: 'OUT_OF_STOCK: there is no $10 PIN.', cost_usd: null, supplier_ref: null, created_at: '2025-01-01T12:01:00Z' },
+        { id: 2, method: 'pin_stock', status: 'success', error_message: null, cost_usd: '10.00', supplier_ref: 'PIN-12', created_at: '2025-01-01T12:05:00Z' },
+      ],
+      transactions: [],
+    };
+    await openOrder({ 'GET /orders/7': [ok({ data: delivered })] });
+
+    expect(screen.getByText('PIN').nextSibling.textContent).toBe('****5678 (used)');
+    expect(screen.getByText('Supplier reference').nextSibling.textContent).toBe('PIN-12');
+    expect(screen.getByText('Age 16+ confirmed').nextSibling.textContent).toBe('Yes');
+    const [, failed, success] = within(screen.getByRole('table', { name: 'Delivery attempts' })).getAllByRole('row');
+    within(failed).getByText(/OUT_OF_STOCK/);
+    within(success).getByText('$10.00');
+  });
+
+  it('asks for codes before a Roblox order without a PIN can be completed', async () => {
+    const { user } = await openOrder({
+      'GET /orders/7': [ok({ data: { ...ORDER, game: 'roblox', failure_reason: 'out_of_stock', transactions: [] } })],
+      'PATCH /orders/7/status': [fail(422, 'PIN_OUT_OF_STOCK')],
+    });
+    screen.getByText('The customer paid, but there was no PIN left.');
+
+    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
+    screen.getByText(/sees it on the order page/);
+    await user.click(screen.getByRole('button', { name: 'Yes, mark completed' }));
+
+    await screen.findByText(/Add codes on the Roblox PINs page first/);
+  });
 });

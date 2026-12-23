@@ -43,6 +43,10 @@ return [
         'lookup_driver' => env('FREE_FIRE_LOOKUP_DRIVER', 'mock'),
     ],
 
+    'roblox' => [
+        'pin_driver' => env('ROBLOX_PIN_DRIVER', 'mock'),
+    ],
+
     'supplier' => [
         'driver' => env('SUPPLIER_DRIVER', 'mock'),
     ],

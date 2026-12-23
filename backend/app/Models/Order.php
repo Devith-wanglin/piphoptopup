@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\OrderStatus;
+use App\Enums\PinCodeStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+<<<<<<< HEAD
 use Illuminate\Support\Str;
+=======
+use Illuminate\Database\Eloquent\Relations\HasOne;
+>>>>>>> origin/main
 
 class Order extends Model
 {
@@ -34,6 +39,10 @@ class Order extends Model
         'failure_reason',
         'supplier_ref',
         'delivered_pin',
+        'fulfillment_method',
+        'fulfillment_supplier',
+        'fulfillment_ref',
+        'age_verified',
         'paid_at',
         'payment_mismatch_flag',
         'payment_mismatch_notes',
@@ -70,6 +79,7 @@ class Order extends Model
             'paid_at' => 'datetime',
             'payment_mismatch_flag' => 'boolean',
             'completed_at' => 'datetime',
+            'age_verified' => 'boolean',
         ];
     }
 
@@ -103,5 +113,23 @@ class Order extends Model
     public function transactions(): HasMany
     {
         return $this->hasMany(Transaction::class);
+    }
+
+    /**
+     * The gift card of a Roblox order. A void PIN does not count, so the order can get another one.
+     *
+     * @return HasOne<PinCode, $this>
+     */
+    public function pinCode(): HasOne
+    {
+        return $this->hasOne(PinCode::class)->whereIn('status', [PinCodeStatus::Reserved, PinCodeStatus::Used]);
+    }
+
+    /**
+     * @return HasMany<FulfillmentAttempt, $this>
+     */
+    public function fulfillmentAttempts(): HasMany
+    {
+        return $this->hasMany(FulfillmentAttempt::class);
     }
 }
