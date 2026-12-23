@@ -1,0 +1,82 @@
+# The backend checks of Docs/CONTRIBUTING.md, on a clean machine.
+name: Backend
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    # The same images as in docker/. The database name and the password are those of backend/.env.example.
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: topupkh
+          MYSQL_ROOT_PASSWORD: secret
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+
+    # In .env these are the names of the Docker services. Real variables win over .env.
+    env:
+      DB_HOST: 127.0.0.1
+      REDIS_HOST: 127.0.0.1
+
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.4"
+          extensions: bcmath, mbstring, pcntl, pdo_mysql, pdo_sqlite, redis
+          coverage: none
+
+      - name: Install the packages
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Create .env
+        run: |
+          cp .env.example .env
+          php artisan key:generate
+
+      - name: Migrate MySQL
+        run: php artisan migrate --force
+
+      - name: Check the connection to MySQL and Redis
+        run: |
+          php artisan serve --no-reload &
+          curl --silent --show-error --fail --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8000/healthz
+
+      # They use SQLite in memory (phpunit.xml), not the MySQL service.
+      - name: Run the tests
+        run: php artisan test
+
+      - name: Check the code style
+        run: ./vendor/bin/pint --test

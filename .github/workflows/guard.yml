@@ -1,0 +1,64 @@
+# Fails when a tracked file has conflict markers, or when a secret is in the repository.
+name: Guard
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    # git grep answers 1 when it finds nothing. Only that may pass: `[ $? -eq 1 ]` fails the job on every other error.
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Find conflict markers
+        run: |
+          found=$(git grep -nIE '^(<{7}|={7}|>{7})([[:space:]]|$)') || [ $? -eq 1 ]
+          if [ -n "$found" ]; then
+            echo "$found"
+            echo "::error::The lines above are conflict markers. Resolve the conflicts and run the tests again."
+            exit 1
+          fi
+
+      - name: Find env and key files
+        run: |
+          found=$(git ls-files -- ':(glob)**/.env' ':(glob)**/.env.*' '*.pem' '*.p12' ':(exclude)*.example')
+          if [ -n "$found" ]; then
+            echo "$found"
+            echo "::error::The files above must not be in Git. See Docs/CONTRIBUTING.md, \"When guard fails\"."
+            exit 1
+          fi
+
+      - name: Find secrets
+        run: |
+          shapes=(
+            -e '-----BEGIN [A-Z ]*PRIVATE KEY'
+            -e 'base64:[A-Za-z0-9+/]{43}='                       # APP_KEY of Laravel
+            -e 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'  # JWT, for example BAKONG_TOKEN
+            -e '[0-9]{8,10}:[A-Za-z0-9_-]{35}'                   # Telegram bot token
+            -e 'gh[pousr]_[A-Za-z0-9]{36}'                       # GitHub token
+            -e 'github_pat_[A-Za-z0-9_]{22}'
+            -e 'AKIA[0-9A-Z]{16}'                                # AWS access key
+          )
+          found=$(git grep -nIE "${shapes[@]}") || [ $? -eq 1 ]
+
+          # The keys of the suppliers have no known shape. The example files must leave all keys empty.
+          filled=$(git grep -nIE '^[A-Z0-9_]*(TOKEN|SECRET|API_KEY|APP_KEY|ACCESS_KEY|KEY_ID)=[^[:space:]]' -- '*.example') || [ $? -eq 1 ]
+
+          if [ -n "$found$filled" ]; then
+            # File and line only, so that the secret is not copied into the log.
+            printf '%s\n' "$found" "$filled" | cut -d: -f1,2
+            echo "::error::The lines above look like secrets. See Docs/CONTRIBUTING.md, \"When guard fails\"."
+            exit 1
+          fi
