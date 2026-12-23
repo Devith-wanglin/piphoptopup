@@ -22,3 +22,9 @@ dist/
 build/
 .idea/
 .vscode/
+/package.json
+/package-lock.json
+/node_modules/
+/.agents/
+/.claude/
+/skills-lock.json
