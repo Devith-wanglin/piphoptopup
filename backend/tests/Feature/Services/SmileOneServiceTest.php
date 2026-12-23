@@ -46,7 +46,7 @@ class SmileOneServiceTest extends TestCase
 
     public function test_an_unimplemented_driver_is_a_permanent_failure(): void
     {
-        config(['services.supplier.driver' => 'smileone']);
+        config(['services.supplier.driver' => 'moogold']);
         $this->expectException(PermanentSupplierException::class);
 
         $this->app->make(SmileOneService::class)->fulfill($this->order('MLBB-DIA-56'));
