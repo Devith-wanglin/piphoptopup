@@ -60,10 +60,11 @@ GET   /api/admin/reports/daily?date=YYYY-MM-DD
 - [ ] The admin API rejects a request without a token (401) and a user who is not an admin (403)
 
 ## Launch Blockers
-This is the complete list. The other documents link here and only explain the technical details.
+This is the complete list for Phase 1 and Phase 2. The other documents link here and only explain the technical details.
 
 **Real services**
 - [ ] MLBB player lookup: write the Smile.one lookup driver, then set `MLBB_LOOKUP_DRIVER=smileone` + real credentials. Mock is dev/test only. With the mock driver, production lookups and orders return 503.
+- [ ] Free Fire player lookup (Phase 2): write the Smile.one lookup driver, then set `FREE_FIRE_LOOKUP_DRIVER=smileone` + real credentials. Mock is dev/test only. With the mock driver, production lookups and orders for Free Fire return 503.
 - [ ] Bakong: write the real `BakongDriver` (currently a stub), then set `BAKONG_DRIVER=bakong` + real credentials. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Bakong: confirm the NBC API with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, the token lifetime, and whether a webhook exists. If NBC expects another hash, every paid order looks unpaid.
 - [ ] Smile.one delivery: write the real driver, then set `SUPPLIER_DRIVER=smileone` + real credentials. Mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
@@ -76,7 +77,8 @@ This is the complete list. The other documents link here and only explain the te
 - [ ] Set up HTTPS. It is not configured yet. If a proxy such as Cloudflare handles it, Nginx must restore the real client IP address. Otherwise all customers share one rate limit.
 
 **Business decisions**
-- [ ] Double payments: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+- [ ] Replace the placeholder prices and SKUs of all MLBB and Free Fire packages with the real Smile.one list. Edit them in the admin panel, because `db:seed` never changes the price of an existing package.
+- [ ] Double payments: polling cannot see that the same QR was paid twice. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until an automatic reconciliation is built.
 - [ ] Decide whether the business needs Cambodian days. The daily report and the order filter use UTC days, so a day starts at 07:00 in Cambodia.
 - [ ] Change the rate limit for order status checks. All customers behind one IP address share 60 requests per minute, and one customer who waits for a payment uses up to 20. Phones of one mobile carrier can share an address.
 

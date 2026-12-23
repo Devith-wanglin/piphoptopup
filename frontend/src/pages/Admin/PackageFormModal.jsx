@@ -5,6 +5,7 @@ import Button from '../../components/Button';
 import Field from '../../components/Field';
 import Modal from '../../components/Modal';
 import { getErrorMessage } from '../../utils/errorMessages';
+import { getGameName } from '../../utils/games';
 import ProfitText from './ProfitText';
 
 const toFormValues = (pkg) => ({
@@ -18,9 +19,9 @@ const toFormValues = (pkg) => ({
 });
 
 /**
- * Creates a package, or edits `pkg` when it has an ID.
+ * Creates a package for `game`, or edits `pkg` when it has an ID.
  */
-export default function PackageFormModal({ pkg, gameId, onSaved, onClose }) {
+export default function PackageFormModal({ pkg, game, onSaved, onClose }) {
   const [values, setValues] = useState(() => toFormValues(pkg));
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -29,7 +30,7 @@ export default function PackageFormModal({ pkg, gameId, onSaved, onClose }) {
 
   const save = () => {
     if (!pkg.id) {
-      return createPackage({ game_id: gameId, ...values });
+      return createPackage({ game_id: game.id, ...values });
     }
 
     // Only the changes are sent, so that an old page cannot undo what someone else has changed since.
@@ -60,7 +61,7 @@ export default function PackageFormModal({ pkg, gameId, onSaved, onClose }) {
   });
 
   return (
-    <Modal title={pkg.id ? `Edit ${pkg.name}` : 'New package'} isLocked={isSaving} onClose={onClose}>
+    <Modal title={pkg.id ? `Edit ${pkg.name}` : `New package for ${getGameName(game.slug)}`} isLocked={isSaving} onClose={onClose}>
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
         <Field label="Name" {...fieldProps('name')} />
         <div className="grid grid-cols-2 items-start gap-3">

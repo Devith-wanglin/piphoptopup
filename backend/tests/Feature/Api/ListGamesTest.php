@@ -28,6 +28,13 @@ class ListGamesTest extends TestCase
                         'region_notice' => 'Global / Cambodia',
                         'is_active' => true,
                     ],
+                    [
+                        'slug' => 'freefire',
+                        'name' => 'Garena Free Fire',
+                        'input_type' => 'uid',
+                        'region_notice' => 'Supports KH / SG / MY / PH accounts',
+                        'is_active' => true,
+                    ],
                 ],
             ]);
     }
@@ -35,12 +42,7 @@ class ListGamesTest extends TestCase
     public function test_it_excludes_inactive_games(): void
     {
         $this->seed(GameSeeder::class);
-        Game::create([
-            'slug' => 'inactive-game',
-            'name' => 'Inactive Game',
-            'input_type' => 'uid',
-            'is_active' => false,
-        ]);
+        Game::where('slug', 'freefire')->update(['is_active' => false]);
 
         $this->getJson('/api/games')
             ->assertStatus(200)

@@ -9,16 +9,25 @@ use Illuminate\Database\Seeder;
 
 class GameSeeder extends Seeder
 {
+    private const array GAMES = [
+        [
+            'slug' => 'mlbb',
+            'name' => 'Mobile Legends: Bang Bang',
+            'input_type' => 'uid_zone',
+            'region_notice' => 'Global / Cambodia',
+        ],
+        [
+            'slug' => 'freefire',
+            'name' => 'Garena Free Fire',
+            'input_type' => 'uid',
+            'region_notice' => 'Supports KH / SG / MY / PH accounts',
+        ],
+    ];
+
     public function run(): void
     {
-        Game::updateOrCreate(
-            ['slug' => 'mlbb'],
-            [
-                'name' => 'Mobile Legends: Bang Bang',
-                'input_type' => 'uid_zone',
-                'region_notice' => 'Global / Cambodia',
-                'is_active' => true,
-            ],
-        );
+        foreach (self::GAMES as $game) {
+            Game::updateOrCreate(['slug' => $game['slug']], [...$game, 'is_active' => true]);
+        }
     }
 }

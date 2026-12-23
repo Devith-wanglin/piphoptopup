@@ -1,6 +1,6 @@
 const MESSAGES = {
   VALIDATION_FAILED: 'Some details are not correct. Please check them and try again.',
-  INVALID_PLAYER: 'We could not find this player. Please check the User ID and Zone ID.',
+  INVALID_PLAYER: 'We could not find this player. Please check the game and the ID.',
   LOOKUP_UNAVAILABLE: 'We cannot check players right now. Please try again in a few minutes.',
   GAME_NOT_FOUND: 'Top-up for this game is not available right now.',
   PACKAGE_NOT_FOUND: 'This package is no longer available. Please choose another one.',

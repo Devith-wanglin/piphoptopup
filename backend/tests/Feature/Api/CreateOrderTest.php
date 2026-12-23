@@ -143,7 +143,7 @@ class CreateOrderTest extends TestCase
     {
         return [
             'missing game' => [['game' => null], 'game'],
-            'other game' => [['game' => 'freefire'], 'game'],
+            'game that is not sold yet' => [['game' => 'roblox'], 'game'],
             'missing package' => [['package_id' => null], 'package_id'],
             'package not a number' => [['package_id' => 'abc'], 'package_id'],
             'missing player' => [['player_id' => null], 'player_id'],

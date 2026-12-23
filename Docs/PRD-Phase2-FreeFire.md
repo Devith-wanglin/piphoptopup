@@ -9,7 +9,7 @@ Add Free Fire using the SAME pipeline as Phase 1 (minimal new code).
 - Pre-checkout: auto-fetch In-Game Nickname
 - Packages: Diamonds (25,100,210,310,520,1060,1080,2180,5600),
             Weekly Membership, Monthly Membership,
-            Booyah Pass, Level Up Pass (1x per account note)
+            Booyah Pass Card, Level Up Pass (1x per account note)
 - Region notice: KH / SG / MY / PH supported (display only)
 - Checkout + Payment + Supplier: REUSE Phase 1 (no change)
 
@@ -23,8 +23,8 @@ Add Free Fire using the SAME pipeline as Phase 1 (minimal new code).
 - No schema change
 
 ## New API Endpoints
-POST /api/freefire/lookup   → { nickname, valid }
-(reuse /api/orders, /webhook/bakong)
+POST /api/freefire/lookup   → { valid, nickname, uid, server, region }
+(reuse /api/orders without zone_id, /webhook/bakong)
 
 ## Optional Upgrade (if time allows)
 - Add Backup Supplier (MooGold) + auto-failover
@@ -35,6 +35,11 @@ POST /api/freefire/lookup   → { nickname, valid }
 - [ ] Nickname shown before payment
 - [ ] Region notice visible (KH/SG/MY/PH)
 - [ ] All Phase 1 checks still pass
+
+## Launch Blockers
+Free Fire has the same blockers as Phase 1. The complete list is in `PRD-Phase1-MLBB.md`. Two of them are new:
+- The mock lookup must be replaced: `FREE_FIRE_LOOKUP_DRIVER=smileone` + real credentials. With the mock driver, production lookups and orders for Free Fire return 503.
+- The package prices are placeholders until the real Smile.one list is known.
 
 ## Definition of Done
 Both games live, shared order flow, admin can filter by game

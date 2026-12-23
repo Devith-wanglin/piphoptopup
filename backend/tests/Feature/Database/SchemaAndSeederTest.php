@@ -24,13 +24,30 @@ class SchemaAndSeederTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $this->assertDatabaseCount('users', 1);
-        $this->assertDatabaseCount('games', 1);
-        $this->assertDatabaseCount('packages', 10);
+        $this->assertDatabaseCount('games', 2);
+        $this->assertDatabaseCount('packages', 23);
 
         $admin = User::where('email', 'admin@topupkh.com')->firstOrFail();
         $this->assertSame('admin', $admin->role);
         $this->assertSame('0.00', $admin->wallet_balance);
         $this->assertTrue(Hash::check('password', $admin->password));
+    }
+
+    public function test_free_fire_is_seeded_with_the_packages_of_the_prd(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $packages = Game::where('slug', 'freefire')->firstOrFail()->packages()->orderBy('id')->get();
+
+        $this->assertSame([
+            '25 Diamonds', '100 Diamonds', '210 Diamonds', '310 Diamonds', '520 Diamonds', '1060 Diamonds',
+            '1080 Diamonds', '2180 Diamonds', '5600 Diamonds',
+            'Weekly Membership', 'Monthly Membership', 'Booyah Pass Card', 'Level Up Pass',
+        ], $packages->pluck('name')->all());
+        $this->assertSame(
+            ['Level Up Pass' => '1x per account'],
+            $packages->whereNotNull('badge_note')->pluck('badge_note', 'name')->all(),
+        );
     }
 
     public function test_order_relations_casts_and_defaults(): void

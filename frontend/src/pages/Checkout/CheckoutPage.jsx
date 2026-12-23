@@ -38,7 +38,8 @@ export default function CheckoutPage() {
 
   const handleNewOrder = () => {
     clearActiveOrder();
-    setPlayer({ ign: order.player_name, user_id: order.player_id, zone_id: order.zone_id });
+    setGame({ slug: order.game, name: order.gameName });
+    setPlayer({ name: order.player_name, playerId: order.player_id, zoneId: order.zone_id });
     setOrder(null);
     setStep(1);
   };
@@ -48,12 +49,14 @@ export default function CheckoutPage() {
       <header className="bg-indigo-700 text-white">
         <div className="mx-auto max-w-lg px-4 py-4">
           <h1 className="text-xl font-bold">TopUpKH</h1>
-          <p className="text-sm text-indigo-100">Mobile Legends top-up. No account needed.</p>
+          <p className="text-sm text-indigo-100">Game top-up with KHQR. No account needed.</p>
         </div>
       </header>
       <main className="mx-auto max-w-lg space-y-4 px-4 py-4">
         <StepIndicator steps={STEPS} current={step} />
-        {step === 1 && <PlayerStep initialPlayer={player} onConfirm={handlePlayerConfirmed} />}
+        {step === 1 && (
+          <PlayerStep initialGameSlug={game?.slug} initialPlayer={player} onConfirm={handlePlayerConfirmed} />
+        )}
         {step === 2 && (
           <PackageStep
             game={game}

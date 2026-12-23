@@ -176,6 +176,27 @@ class AdminPackagesTest extends TestCase
         $this->getJson('/api/packages?game=mlbb')->assertJsonPath('packages.10.name', '514 Diamonds');
     }
 
+    public function test_it_manages_the_packages_of_each_game_separately(): void
+    {
+        $freeFire = Game::where('slug', 'freefire')->firstOrFail();
+        $id = $this->postJson('/api/admin/packages', $this->newPackage([
+            'game_id' => $freeFire->id,
+            'name' => '50 Diamonds',
+            'primary_sku' => 'FF-DIA-50',
+        ]))->assertStatus(201)->json('data.id');
+
+        $this->patchJson("/api/admin/packages/{$id}", ['sell_price_usd' => '0.65'])->assertStatus(200);
+
+        $this->getJson('/api/admin/packages?game=freefire')
+            ->assertStatus(200)
+            ->assertJsonPath('game', ['id' => $freeFire->id, 'slug' => 'freefire', 'name' => 'Garena Free Fire'])
+            ->assertJsonCount(14, 'data')
+            ->assertJsonPath('data.13.name', '50 Diamonds')
+            ->assertJsonPath('data.13.sell_price_usd', '0.65');
+        $this->getJson('/api/packages?game=freefire')->assertJsonPath('packages.13.sell_price_usd', '0.65');
+        $this->getJson('/api/admin/packages?game=mlbb')->assertJsonCount(10, 'data');
+    }
+
     public function test_it_can_create_an_inactive_package(): void
     {
         $this->postJson('/api/admin/packages', $this->newPackage(['is_active' => false]))
@@ -195,7 +216,7 @@ class AdminPackagesTest extends TestCase
         $this->postJson('/api/admin/packages', $this->newPackage(['game_id' => 999]))
             ->assertStatus(404)
             ->assertJsonPath('error.code', 'GAME_NOT_FOUND');
-        $this->assertDatabaseCount('packages', 10);
+        $this->assertDatabaseCount('packages', 23);
     }
 
     /**

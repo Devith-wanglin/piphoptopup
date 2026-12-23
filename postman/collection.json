@@ -13,6 +13,10 @@
       "value": "3"
     },
     {
+      "key": "freefire_package_id",
+      "value": ""
+    },
+    {
       "key": "order_number",
       "value": ""
     },
@@ -1076,6 +1080,230 @@
               }
             }
           ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 - Free Fire",
+      "item": [
+        {
+          "name": "List Packages (freefire)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('game is freefire', () => pm.expect(pm.response.json().game.slug).to.eql('freefire'));",
+                  "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));",
+                  "pm.collectionVariables.set('freefire_package_id', pm.response.json().packages[0].id);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/packages?game=freefire",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "packages"
+              ],
+              "query": [
+                {
+                  "key": "game",
+                  "value": "freefire"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "Free Fire Lookup (success)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('uid and server', () => { const p = pm.response.json(); pm.expect([p.uid, p.server]).to.eql(['1234567890', 'freefire']); });",
+                  "pm.test('has nickname', () => pm.expect(pm.response.json().nickname).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uid\": \"1234567890\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/freefire/lookup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "freefire",
+                "lookup"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Free Fire Lookup (invalid)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 422', () => pm.response.to.have.status(422));",
+                  "pm.test('error code', () => pm.expect(pm.response.json().error.code).to.eql('INVALID_PLAYER'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"uid\": \"000000000\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/freefire/lookup",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "freefire",
+                "lookup"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Create Order (freefire)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 201', () => pm.response.to.have.status(201));",
+                  "pm.test('freefire order without a zone', () => { const o = pm.response.json(); pm.expect([o.game, o.zone_id]).to.eql(['freefire', null]); });",
+                  "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));",
+                  "pm.collectionVariables.set('order_number', pm.response.json().order_number);"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"game\": \"freefire\",\n  \"package_id\": {{freefire_package_id}},\n  \"player_id\": \"1234567890\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{base_url}}/orders",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders"
+              ]
+            }
+          }
+        },
+        {
+          "name": "Poll Order (freefire)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('status 200', () => pm.response.to.have.status(200));",
+                  "pm.test('game is freefire', () => pm.expect(pm.response.json().data.game).to.eql('freefire'));",
+                  "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/orders/{{order_number}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "orders",
+                "{{order_number}}"
+              ]
+            }
+          }
         }
       ]
     },

@@ -56,7 +56,12 @@ describe('daily report', () => {
       '3',
     ]);
     const [, game] = within(screen.getByRole('table', { name: 'Completed orders by game' })).getAllByRole('row');
-    expect([...game.cells].map((cell) => cell.textContent)).toEqual(['mlbb', '12', '$1,234.50', '-$65.50']);
+    expect([...game.cells].map((cell) => cell.textContent)).toEqual([
+      'Mobile Legends',
+      '12',
+      '$1,234.50',
+      '-$65.50',
+    ]);
   });
 
   it('loads another day', async () => {

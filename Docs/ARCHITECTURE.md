@@ -56,6 +56,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | Backend | Laravel | 13.x | Unified API + Queue + Admin |
 | Frontend | React | 19.x | SPA, Vite build |
 | Styling | Tailwind CSS | 3.x | Utility-first |
+| UI components | shadcn/ui | style `new-york` | Source files in `frontend/src/components/ui/`, see Section 11 |
 | Routing | React Router | 7.x | Checkout and admin pages |
 | Admin auth | Laravel Sanctum | 4.x | Bearer tokens |
 | Database | MySQL | 8.0 | InnoDB, utf8mb4 |
@@ -112,11 +113,13 @@ project/
 │   │   │   ├── Games/
 │   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
-│   │   │   │   ├── MlbbService.php       # MLBB player lookup with a 5-minute cache
-│   │   │   │   ├── FreeFireService.php
-│   │   │   │   ├── RobloxService.php
+│   │   │   │   ├── PlayerLookupService.php # Shared by all games: picks the lookup driver, 5-minute cache, no mock in production
+│   │   │   │   ├── MlbbService.php       # MLBB player lookup by User ID and Zone ID
+│   │   │   │   ├── FreeFireService.php   # Free Fire player lookup by UID
+│   │   │   │   ├── RobloxService.php     # Phase 3 only
 │   │   │   │   └── Lookup/
-│   │   │   │       └── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
+│   │   │   │       ├── MockMlbbLookupDriver.php  # Fake lookup until Smile.one credentials exist
+│   │   │   │       └── MockFreeFireDriver.php    # Same for Free Fire
 │   │   │   ├── Payment/
 │   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
@@ -164,12 +167,15 @@ project/
 │   │   │   ├── Checkout/             # 3-step guest checkout: player, package, payment
 │   │   │   └── Admin/                # Admin panel: login, orders, packages, daily report
 │   │   ├── components/               # Reusable UI
+│   │   │   └── ui/                   # shadcn/ui components in our colors and sizes
+│   │   ├── lib/                      # cn(), which the shadcn/ui components use to join classes
 │   │   ├── api/                      # Axios client and one file per endpoint group
 │   │   │   └── admin/                # Same for the admin API, with the Bearer token
 │   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useAdminSession
 │   │   ├── testing/                  # Test data and a fake API for the admin tests
 │   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session
 │   │   └── main.jsx
+│   ├── components.json               # Settings of the shadcn/ui command line tool
 │   ├── index.html
 │   ├── vite.config.js
 │   └── package.json
@@ -443,6 +449,7 @@ BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is re
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | smileone; never mock in production
+FREE_FIRE_LOOKUP_DRIVER=mock     # mock | smileone; never mock in production
 SUPPLIER_DRIVER=mock             # mock | smileone; mock delivers nothing
 SUPPLIER_PRIMARY=smileone
 SMILEONE_API_URL=
@@ -505,6 +512,16 @@ docker compose exec node npm run build
 docker compose exec -e BAKONG_MOCK_PAID=true php php artisan payments:poll-pending
 ```
 
+### shadcn/ui components
+```bash
+# In frontend/. Copies the source of a component to src/components/ui/
+npx shadcn@latest add dialog
+```
+- Keep `"style": "new-york"` in `components.json`. It is the style for Tailwind 3. The newer styles need Tailwind 4 and break the build.
+- The colors are CSS variables in `src/index.css`. Sizes and corners are in the variants of each component.
+- Step 1 of the checkout and the game selector use these components. The pages from Phase 1 still use the older ones in `src/components/`.
+- After a new package in `package.json`, run `docker compose restart node`. It installs the packages and reads `vite.config.js` again.
+
 ### How the pages are served
 
 | | Development | Production |
@@ -546,7 +563,7 @@ docker compose exec php php artisan route:cache
 
 **First admin in production:**
 1. Set `ADMIN_INITIAL_PASSWORD` in the production `.env`, at least 12 characters. Without it, `db:seed` stops with an error before it writes anything.
-2. Run `php artisan config:cache`, then `php artisan db:seed --force`. This creates `admin@topupkh.com`, the game and the packages.
+2. Run `php artisan config:cache`, then `php artisan db:seed --force`. This creates `admin@topupkh.com`, both games and their packages with placeholder prices.
 3. Remove `ADMIN_INITIAL_PASSWORD` from `.env` and run `php artisan config:cache` again, because the cache file contains the password too.
 
 - Running `db:seed` again is safe: it skips the admin when any admin exists.
@@ -606,6 +623,7 @@ php artisan payments:poll-pending     # check pending payments once
 ### Public API
 | Method | Endpoint | Phase | Purpose |
 |---|---|---|---|
+| `GET` | `/api/games` | 1 | List active games |
 | `POST` | `/api/mlbb/lookup` | 1 | Fetch IGN by User ID + Zone ID |
 | `POST` | `/api/freefire/lookup` | 2 | Fetch nickname by UID |
 | `POST` | `/api/roblox/lookup` | 3 | Fetch Display Name + Avatar + eligibility |
@@ -639,7 +657,7 @@ php artisan payments:poll-pending     # check pending payments once
 | `/admin` | Goes to `/admin/orders` |
 | `/admin/orders` | List and filter orders |
 | `/admin/orders/:id` | One order with its payments, and the two buttons for an order in manual review |
-| `/admin/packages` | List, create and edit packages |
+| `/admin/packages` | List, create and edit the packages of one game, for example `?game=freefire` |
 | `/admin/reports` | Daily profit report |
 
 - Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
@@ -672,8 +690,8 @@ php artisan payments:poll-pending     # check pending payments once
 ## 15. Definition of Done (Architecture)
 
 - [ ] `docker compose up -d` starts all 7 containers cleanly
-- [ ] `php artisan migrate --seed` creates base tables + MLBB seed
-- [ ] `POST /api/mlbb/lookup` returns IGN in Postman
+- [ ] `php artisan migrate --seed` creates base tables + MLBB and Free Fire seed
+- [ ] `POST /api/mlbb/lookup` returns IGN and `POST /api/freefire/lookup` returns the nickname in Postman
 - [ ] `POST /api/orders` returns KHQR string
 - [ ] Bakong webhook → order status transitions to `paid`
 - [ ] Queue worker processes `FulfillOrderJob` within 5s
@@ -685,7 +703,7 @@ php artisan payments:poll-pending     # check pending payments once
 
 ---
 
-*Last updated: Phase 1 kickoff*
+*Last updated: Phase 2 (Free Fire)*
 *Maintainer: [your name]*
 *Related docs: `PRD.md`, `ROADMAP.md`, phase PRDs*
 ```

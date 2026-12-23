@@ -16,10 +16,11 @@ class CreateOrderRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'game' => ['required', 'string', 'in:mlbb'],
+            'game' => ['required', 'string', 'in:mlbb,freefire'],
             'package_id' => ['required', 'integer'],
             'player_id' => ['required', 'string', 'digits_between:6,15'],
-            'zone_id' => ['required', 'string', 'digits_between:2,5'],
+            // Only MLBB has zones. A zone sent for another game is ignored.
+            'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],
         ];
     }
 }

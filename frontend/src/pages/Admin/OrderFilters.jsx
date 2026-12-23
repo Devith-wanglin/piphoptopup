@@ -3,6 +3,7 @@ import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Field from '../../components/Field';
 import { formatStatus } from '../../utils/format';
+import { GAMES } from '../../utils/games';
 
 const STATUSES = ['pending_payment', 'paid', 'processing', 'completed', 'manual_review', 'failed'];
 
@@ -62,7 +63,11 @@ export default function OrderFilters({ query, onApply }) {
         </Field>
         <Field as="select" id="game" label="Game" value={values.game} onChange={setValue('game')}>
           <option value="">All</option>
-          <option value="mlbb">Mobile Legends</option>
+          {GAMES.map(({ slug, name }) => (
+            <option key={slug} value={slug}>
+              {name}
+            </option>
+          ))}
         </Field>
         <Field id="from" label="From (UTC)" type="date" value={values.from} onChange={setValue('from')} />
         <Field id="to" label="To (UTC)" type="date" min={values.from} value={values.to} onChange={setValue('to')} />

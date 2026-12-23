@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Tests\Feature\Admin;
 
 use App\Enums\OrderStatus;
-use App\Models\Game;
 use App\Models\Package;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -91,17 +90,11 @@ class AdminOrdersTest extends TestCase
     #[DataProvider('filters')]
     public function test_it_filters_orders(string $query, array $expected): void
     {
-        $game = Game::create(['slug' => 'othergame', 'name' => 'Other Game', 'input_type' => 'uid', 'is_active' => true]);
-        $package = $game->packages()->create([
-            'name' => '100 Coins',
-            'primary_sku' => 'OTHER-100',
-            'cost_price' => '1.00',
-            'sell_price' => '1.50',
-        ]);
+        $freeFirePackage = Package::where('primary_sku', 'FF-DIA-100')->firstOrFail();
 
         $this->createOrder(['created_at' => '2024-12-31 23:59:59']);
         $this->createOrder(['created_at' => '2025-01-01 00:00:00', 'status' => OrderStatus::ManualReview]);
-        $this->createOrder(['created_at' => '2025-01-01 23:59:59'], $package);
+        $this->createOrder(['created_at' => '2025-01-01 23:59:59', 'zone_id' => null], $freeFirePackage);
         $this->createOrder(['created_at' => '2025-01-02 00:00:00']);
 
         $response = $this->getJson("/api/admin/orders?{$query}")->assertStatus(200);
@@ -121,6 +114,7 @@ class AdminOrdersTest extends TestCase
             'no filter, newest first' => ['', [$jan2, $jan1Late, $jan1, $dec31]],
             'status' => ['status=manual_review', [$jan1]],
             'game' => ['game=mlbb', [$jan2, $jan1, $dec31]],
+            'game without zones' => ['game=freefire', [$jan1Late]],
             'unknown game' => ['game=nothing', []],
             'from includes the first second of the day' => ['from=2025-01-01', [$jan2, $jan1Late, $jan1]],
             'to includes the last second of the day' => ['to=2025-01-01', [$jan1Late, $jan1, $dec31]],

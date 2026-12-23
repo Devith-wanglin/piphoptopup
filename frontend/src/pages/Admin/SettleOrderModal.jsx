@@ -5,6 +5,7 @@ import Button from '../../components/Button';
 import Field from '../../components/Field';
 import Modal from '../../components/Modal';
 import { getErrorMessage } from '../../utils/errorMessages';
+import { formatPlayerId } from '../../utils/playerId';
 
 const TEXTS = {
   completed: {
@@ -38,7 +39,8 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
   return (
     <Modal title={TEXTS[status].title} isLocked={isSaving} onClose={onClose}>
       <p className="text-sm text-slate-600">
-        {order.order_number}: {order.package_name} for {order.player_name}, {order.player_id} ({order.zone_id})
+        {order.order_number}: {order.package_name} for {order.player_name},{' '}
+        {formatPlayerId(order.player_id, order.zone_id)}
       </p>
       <p>
         {TEXTS[status].check} <strong>You cannot undo this.</strong>
