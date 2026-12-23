@@ -15,7 +15,7 @@ Admin: Laravel-admin or custom React panel
 
 ## Shared Tables (base)
 users (admin only), games, packages, orders, transactions
-→ pin_stocks added in Phase 3 only
+→ pin_codes and fulfillment_attempts added in Phase 3
 
 ## Shared Rules
 - Guest checkout (no customer account)

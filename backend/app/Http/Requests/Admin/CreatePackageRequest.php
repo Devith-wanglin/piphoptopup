@@ -18,7 +18,7 @@ class CreatePackageRequest extends FormRequest
             'name' => ['required', 'string', 'max:255'],
             'primary_sku' => ['required', 'string', 'max:255'],
             'backup_sku' => ['nullable', 'string', 'max:255'],
-            // pin_stock follows in Phase 3. Until then nothing could deliver such a package.
+            // Only accepted for older clients. The game decides: every Roblox package is pin_stock.
             'delivery_type' => ['sometimes', 'in:api_direct'],
             'cost_price' => ['required', 'decimal:0,2', 'between:0,9999.99'],
             'sell_price_usd' => ['required', 'decimal:0,2', 'between:0.01,9999.99'],

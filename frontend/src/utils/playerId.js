@@ -16,6 +16,17 @@ export const validatePlayerId = ({ playerId, zoneId }, hasZone) => ({
 });
 
 /**
+ * Same rule as the server: 3 to 20 letters and digits, and one underscore that is not at the start or the end.
+ */
+export const isRobloxUsername = (text) => /^(?=.{3,20}$)[A-Za-z0-9]+(_[A-Za-z0-9]+)?$/.test(text);
+
+/**
+ * Name and ID in one line. For Roblox both are the username, so it appears once.
+ */
+export const formatPlayer = ({ name, playerId, zoneId }) =>
+  name === playerId ? name : `${name} - ${formatPlayerId(playerId, zoneId)}`;
+
+/**
  * Only some games have zones: "123456789 (1234)" for MLBB, "1234567890" for Free Fire.
  */
 export const formatPlayerId = (playerId, zoneId) => (zoneId ? `${playerId} (${zoneId})` : playerId);

@@ -216,7 +216,7 @@ class AdminPackagesTest extends TestCase
         $this->postJson('/api/admin/packages', $this->newPackage(['game_id' => 999]))
             ->assertStatus(404)
             ->assertJsonPath('error.code', 'GAME_NOT_FOUND');
-        $this->assertDatabaseCount('packages', 23);
+        $this->assertDatabaseCount('packages', 26);
     }
 
     /**

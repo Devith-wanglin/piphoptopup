@@ -59,8 +59,9 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ORDER_NOT_FOUND` | 404 | order_number not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
-| `PIN_OUT_OF_STOCK` | 422 | Phase 3: no PIN available |
-| `ACCOUNT_NOT_ELIGIBLE` | 422 | Phase 3: Roblox <16 / Kids / Select |
+| `PIN_OUT_OF_STOCK` | 422 | Roblox: no gift card code of this value is available |
+| `DELIVERY_UNAVAILABLE` | 503 | Roblox: wrong settings, for example `ROBLOX_PIN_DRIVER=mock` in production, or an SKU without a value |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Roblox <16 / Kids / Select (reserved for Robux Send, which is not built) |
 | `RATE_LIMITED` | 429 | too many requests |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
@@ -85,8 +86,7 @@ Failure branches: `manual_review`, `failed`
 ### Delivery time
 - MLBB: 1–5 seconds
 - Free Fire: 1–5 seconds
-- Roblox Send: 1–5 seconds
-- Roblox Gift Card: instant (PIN shown immediately)
+- Roblox gift card: 1–5 seconds, from our own stock
 
 ### Timestamps
 - ISO 8601 UTC: `2025-01-01T12:00:00Z`
@@ -136,13 +136,12 @@ Returns active games with their `input_type` and `region_notice`. Frontend uses 
       "slug": "roblox",
       "name": "Roblox",
       "input_type": "username",
-      "region_notice": "Global",
+      "region_notice": "Gift card code in USD. You redeem it yourself at roblox.com/redeem",
       "is_active": true
     }
   ]
 }
 ```
-> Since Phase 2, `mlbb` and `freefire` are active. Phase 3 adds `roblox`.
 
 **Checkout form per `input_type`**
 | `input_type` | Fields | Lookup |
@@ -221,7 +220,7 @@ GET /api/packages?game=mlbb
 - Only `is_active = true`.
 - Never return `cost_price`.
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
-- Phase 3: Roblox packages include `delivery_type` = `api_direct` (Send) or `pin_stock` (Gift Card).
+- Roblox packages have `delivery_type` = `pin_stock`. The other games have `api_direct`.
 
 ---
 
@@ -249,23 +248,13 @@ POST /api/orders
 }
 ```
 
-**Request body (Phase 3 — Roblox Send)**
-```json
-{
-  "game": "roblox",
-  "package_id": 50,
-  "player_id": "ProGamerKH",
-  "delivery_method": "send"
-}
-```
-
-**Request body (Phase 3 — Roblox Gift Card)**
+**Request body (Phase 3 — Roblox gift card)**
 ```json
 {
   "game": "roblox",
   "package_id": 51,
-  "player_id": "ProGamerKH",
-  "delivery_method": "giftcard"
+  "player_id": "Builder_KH",
+  "age_verified": true
 }
 ```
 
@@ -274,9 +263,9 @@ POST /api/orders
 |---|---|---|---|
 | `game` | must = `mlbb` | must = `freefire` | must = `roblox` |
 | `package_id` | exists + active + belongs to game | same | same |
-| `player_id` | digits, 6–15 chars | digits, 6–15 chars | username string, 3–20 chars |
-| `zone_id` | digits, 2–5 chars | not required, ignored when sent | not required |
-| `delivery_method` | — | — | required, `send` \| `giftcard` |
+| `player_id` | digits, 6–15 chars | digits, 6–15 chars | username: 3–20 letters and digits, one underscore allowed, not at the start or the end |
+| `zone_id` | digits, 2–5 chars | not required, ignored when sent | same as Phase 2 |
+| `age_verified` | ignored | ignored | must be `true`: the customer is 16 or older and accepts the Roblox terms |
 
 **Success 201**
 ```json
@@ -322,22 +311,12 @@ For Free Fire, the message is `Player UID not found`.
 }
 ```
 
-**Failure 422 — Roblox not eligible (Phase 3)**
-```json
-{
-  "error": {
-    "code": "ACCOUNT_NOT_ELIGIBLE",
-    "message": "This account cannot receive Robux Send. Only 16+ accounts are eligible. Please use Gift Card method instead."
-  }
-}
-```
-
-**Failure 422 — Roblox PIN out of stock (Phase 3, giftcard only)**
+**Failure 422 — Roblox gift card out of stock**
 ```json
 {
   "error": {
     "code": "PIN_OUT_OF_STOCK",
-    "message": "Gift Card stock unavailable. Please try again later."
+    "message": "This gift card is out of stock. Please choose another value or try again later."
   }
 }
 ```
@@ -345,8 +324,9 @@ For Free Fire, the message is `Player UID not found`.
 **Backend notes**
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
 - Free Fire: `player_name` is the nickname from the lookup, and `zone_id` is `null` in every response.
-- Phase 3 Roblox: re-run eligibility check server-side. If `delivery_method=send` and not eligible → reject with `ACCOUNT_NOT_ELIGIBLE`.
-- Phase 3 Roblox giftcard: check `pin_stocks` availability before creating order (SELECT count where status=available). If 0 → reject `PIN_OUT_OF_STOCK`.
+- Roblox: a gift card works for every account, so the username is not looked up. `player_name` is the username too, and it only helps support.
+- Roblox: the answer has one more field, `pin_token`. It is the only proof that the customer owns the order, and only this answer contains it. Keep it on the device, and send it to read the PIN (2.6).
+- Roblox: an order needs at least one available code of its value. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
@@ -410,20 +390,7 @@ Same fields as `pending_payment`, without the `payment` block.
 }
 ```
 
-**Success 200 — completed (Phase 3 Roblox Gift Card)**
-```json
-{
-  "data": {
-    "order_number": "TKH-20250101-0001",
-    "status": "completed",
-    "delivery_method": "giftcard",
-    "delivered_pin": "XXXXX-XXXXX-XXXXX-XXXXX",
-    "paid_at": "2025-01-01T12:01:30Z",
-    "completed_at": "2025-01-01T12:01:32Z"
-  }
-}
-```
-> `delivered_pin` is shown **only once** when status=completed for a giftcard order. Frontend must display it prominently and warn the user to save it.
+> A completed Roblox order looks the same. It never contains the PIN (`delivered_pin` is always `null`), because anyone could guess an order number. Read the PIN with 2.6.
 
 **Success 200 — manual_review**
 ```json
@@ -467,6 +434,26 @@ Same fields as `pending_payment`, without the `payment` block.
 - The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
 - The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
+
+---
+
+### 2.6 Read a Roblox PIN (public, with the token of the order)
+```
+POST /api/orders/{order_number}/pin
+```
+**Request**
+```json
+{ "pin_token": "<pin_token from the answer to POST /api/orders>" }
+```
+**Success 200**
+```json
+{ "data": { "order_number": "TKH-20250101-0001", "code": "ABCD-1234-5678", "value_usd": "10.00" } }
+```
+**Failure 404** `ORDER_NOT_FOUND`: wrong token, unknown order, or an order without a PIN yet. The answer is always the same, so it tells a stranger nothing.
+
+- It is a `POST`, because the token must not be part of an address. Addresses end up in logs.
+- Limit: `20 requests / minute / IP`, with its own counter.
+- The customer can read the PIN again as often as needed. The frontend keeps the token, but never the code, on the device for about 24 hours or until the next order.
 
 ---
 
@@ -564,7 +551,10 @@ POST /api/freefire/lookup
 
 ---
 
-### 3.3 Roblox Lookup (Phase 3)
+### 3.3 Roblox Lookup (not built)
+
+> Only a plan for Robux Send, which delivers to an account. Gift cards need no lookup.
+
 ```
 POST /api/roblox/lookup
 ```
@@ -893,6 +883,12 @@ GET /admin/orders/{id}
     "expires_at": "2025-01-01T12:30:00Z",
     "paid_at": "2025-01-01T12:35:10Z",
     "updated_at": "2025-01-01T12:35:10Z",
+    "age_verified": false,
+    "fulfillment_method": null,
+    "fulfillment_supplier": null,
+    "fulfillment_ref": null,
+    "pin": null,
+    "fulfillment_attempts": [],
     "transactions": [
       {
         "id": 5,
@@ -910,7 +906,10 @@ GET /admin/orders/{id}
 }
 ```
 - The first fields are the same as in the list (5.2).
-- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed` or `null`.
+- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed`, `out_of_stock`, `unsupported_value` or `null`.
+- `fulfillment_method` is `api_direct` or `pin_stock`, and `fulfillment_supplier` is the driver that delivered, for example `smileone`, `stock` or `mock`. Both are `null` until the order is delivered.
+- `pin` is `null`, or `{ "id": 12, "masked_code": "****5678", "status": "used" }` for a Roblox order.
+- `fulfillment_attempts[]` has every try to deliver: `id`, `method`, `status` (`success` or `failed`), `error_message`, `cost_usd`, `supplier_ref`, `created_at`.
 - `transactions[]` has every payment of the order. `amount` is a string with 2 decimals in the paid currency, KHR included. `status`: `verified`, `late_payment`, `duplicate_payment` or `amount_mismatch`.
 - `md5_hash` and `raw_payload` are only for admins.
 
@@ -940,7 +939,8 @@ PATCH /admin/orders/{id}/status
 ```
 **Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
-- This endpoint only records what the admin did. It delivers nothing and refunds nothing.
+- For MLBB and Free Fire, this endpoint only records what the admin did. It delivers nothing and refunds nothing.
+- **Roblox:** `completed` takes a PIN from the stock, and the customer can read it at once. Without one, the answer is 422 `PIN_OUT_OF_STOCK`, or 503 `DELIVERY_UNAVAILABLE` for wrong settings, and the order does not change. `failed` puts a reserved PIN back into the stock.
 - `completed` sets `completed_at` to the current time. The order then counts in the report of that UTC day.
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
@@ -1024,7 +1024,8 @@ POST /admin/packages
 }
 ```
 - `backup_sku` and `badge_note` can be left out. `is_active` is `true` by default.
-- `delivery_type` can only be `api_direct`, which is also the default. `pin_stock` follows in Phase 3.
+- The game decides the `delivery_type`: `pin_stock` for Roblox and `api_direct` for the others. The field can be left out, and only `api_direct` is accepted.
+- **Roblox SKU:** the number in `RBX-PIN-10` is the value of the gift card in USD. A package with any other SKU cannot be sold (503 `DELIVERY_UNAVAILABLE`).
 - All other rules are the same as in 5.5.
 
 **Success 201** → `{ "data": <admin package object> }`.
@@ -1065,57 +1066,56 @@ GET /admin/reports/daily?date=2025-01-01
 - `by_game` is `{}` when no order was completed on this day.
 - **UTC days:** a day runs from 00:00 to 23:59 UTC. In Cambodia (UTC+7) that is 07:00 until 06:59 of the next day, so a sale before 07:00 in the morning is in the report of the day before. This is a known limitation, like the order number counter. See the launch blockers in `PRD-Phase1-MLBB.md`.
 
-### 5.8 PIN Stock Management (Phase 3 only)
+### 5.8 Roblox PIN Stock
 
-#### Upload PINs (bulk)
-```
-POST /admin/pin-stocks/upload
-```
-**Request** (multipart/form-data)
-- `package_id`: integer
-- `file`: CSV / TXT file (one PIN per line)
+A code is never returned in full. `masked_code` shows the last 4 characters.
 
-**Success 201**
-```json
-{
-  "data": {
-    "package_id": 51,
-    "uploaded_count": 100,
-    "skipped_duplicates": 2,
-    "total_available": 350
-  }
-}
+#### List PINs
 ```
+GET /admin/roblox/pins?status=available&value_usd=10&page=1&per_page=20
+```
+All query params are optional. `status`: `available`, `reserved`, `used` or `void`.
 
-#### List PIN Stock
-```
-GET /admin/pin-stocks?package_id=51&status=available
-```
 **Success 200**
 ```json
 {
   "data": [
     {
-      "id": 1,
-      "package_id": 51,
-      "status": "available",
-      "created_at": "2025-01-01T10:00:00Z"
+      "id": 12,
+      "masked_code": "****5678",
+      "value_usd": "10.00",
+      "status": "used",
+      "order_id": 7,
+      "order_number": "TKH-20250101-0007",
+      "used_at": "2025-01-01T12:00:00Z",
+      "created_at": "2025-01-01T11:00:00Z"
     }
   ],
-  "summary": {
-    "available": 350,
-    "reserved": 2,
-    "sold": 148
-  }
+  "stock": [
+    { "value_usd": 5, "available": 20, "is_low": false },
+    { "value_usd": 10, "available": 2, "is_low": true }
+  ],
+  "meta": { "current_page": 1, "per_page": 20, "total": 1, "last_page": 1 }
 }
 ```
-> `pin_code` is NEVER returned in the list. Only encrypted internally.
+- `stock` has one entry per value with an active package, whatever the filters are. `is_low` means fewer than 5.
 
-#### View PIN (audit)
+#### Add PINs
 ```
-GET /admin/pin-stocks/{id}/reveal
+POST /admin/roblox/pins
 ```
-Returns decrypted `pin_code` once. **Logs to audit trail.**
+**Request**
+```json
+{ "value_usd": 10, "codes": ["ABCD-1234-5678", "EFGH-1234-5678"] }
+```
+- `value_usd` must be the value of an active package.
+- `codes`: 1 to 500 codes with 8 to 40 letters, digits or dashes each. When one of them is wrong, nothing is saved. `details` then names its place in the list, for example `codes.1`.
+
+**Success 201**
+```json
+{ "data": { "added": 1, "skipped": 1 } }
+```
+- `skipped`: codes that were ever added before, used ones included. Dashes and letter case do not matter.
 
 ---
 
@@ -1159,15 +1159,15 @@ TopUpKH/
 │   ├── Create Order (freefire)
 │   └── Poll Order (freefire)
 ├── Phase 3 - Roblox/
-│   ├── Roblox Lookup (eligible 16+)
-│   ├── Roblox Lookup (Kids / under-16)
-│   ├── Create Order (send)
-│   ├── Create Order (giftcard)
-│   ├── Poll Order (giftcard — shows delivered_pin)
-│   └── Admin/
-│       ├── Upload PINs
-│       ├── List PIN Stock
-│       └── Reveal PIN
+│   ├── List Packages (roblox)
+│   ├── Login
+│   ├── Add PINs
+│   ├── List PINs
+│   ├── Create Order (roblox)
+│   ├── Create Order (age not confirmed)
+│   ├── Poll Order (roblox)
+│   ├── Show PIN (wrong token)
+│   └── Show PIN (not paid yet)
 └── Errors/
     ├── 400 Validation Failed
     ├── 401 Webhook Invalid Signature
@@ -1185,6 +1185,7 @@ Environment variables per collection:
 - `admin_token` (auto-set from Login response)
 - `package_id`
 - `freefire_package_id` (auto-set from List Packages (freefire))
+- `roblox_package_id` (auto-set from List Packages (roblox)), `pin_token` (auto-set from Create Order (roblox))
 
 ---
 
@@ -1201,7 +1202,7 @@ Environment variables per collection:
 | **Never leak** | `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
 | **Idempotency** | Webhook handlers MUST be idempotent |
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
-| **PIN reveal** | `delivered_pin` shown only once on giftcard completion; admin reveal logs to audit |
+| **PIN reveal** | Only `POST /api/orders/{order_number}/pin` returns a full PIN. `delivered_pin` is always `null`, and the admin API only shows the last 4 characters |
 
 ---
 
@@ -1258,35 +1259,30 @@ sequenceDiagram
 sequenceDiagram
     participant F as Frontend
     participant B as Backend
-    participant R as Roblox API
     participant Bak as Bakong
     participant Q as Queue
     participant DB as MySQL
 
-    F->>B: POST /api/roblox/lookup {username}
-    B->>R: fetch user + avatar
-    R-->>B: { user_id, display_name, avatar, account_type }
-    B-->>F: { eligible_16plus: false, delivery_methods_available: ["giftcard"] }
-
-    F->>B: POST /api/orders {game: roblox, package_id, username, delivery_method: "giftcard"}
-    B->>DB: check pin_stocks available > 0
+    F-->>F: username + "I am 16 or older"
+    F->>B: POST /api/orders {game: roblox, package_id, player_id, age_verified: true}
+    B->>DB: is a code of this value available?
     B->>Bak: generate KHQR
-    B-->>F: { order_number, qr_string }
+    B-->>F: { order_number, payment, pin_token }
 
     Note over F: user scans QR & pays
 
-    Bak->>B: POST /webhook/bakong
-    B->>B: verify + idempotency
-    B->>Q: dispatch AssignPinJob
+    B->>Bak: poll every 10 seconds
+    Bak-->>B: payment found
+    B->>Q: dispatch FulfillOrderJob
 
-    Q->>DB: DB::transaction + lockForUpdate
-    Q->>DB: SELECT pin WHERE status=available LIMIT 1 FOR UPDATE
-    Q->>DB: UPDATE pin → sold, order_id=X
-    Q->>DB: UPDATE order → completed, delivered_pin=X
+    Q->>DB: lock the order, lock one available code, set it to reserved
+    Q->>DB: order → completed and code → used, in one transaction
 
     F->>B: GET /api/orders/{order_number} (poll)
-    B-->>F: { status: completed, delivered_pin: "XXXXX-XXXXX-XXXXX-XXXXX" }
-    F-->>F: show PIN prominently + "Save this PIN"
+    B-->>F: { status: completed }
+    F->>B: POST /api/orders/{order_number}/pin { pin_token }
+    B-->>F: { code, value_usd }
+    F-->>F: show the code + "I saved my code"
 ```
 
 ---
@@ -1299,7 +1295,7 @@ sequenceDiagram
 | v1.0.1 | 2026-12-22 | 1 | Admin API: Sanctum Bearer token instead of a session, logout, package list, `amount_khr` in orders, 422 for a status change that is not allowed, rules of the daily report |
 | v1.0.2 | 2026-12-22 | 1 | No change to the API. Names the error codes that Phase 1 never sends and the errors without `error.code`. The launch blockers moved to `PRD-Phase1-MLBB.md` |
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
-| v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
+| v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` and `pin_token` in orders, `POST /api/orders/{order_number}/pin`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
 
 ---
 
@@ -1315,11 +1311,12 @@ sequenceDiagram
 |---|---|
 | **Section 2.1** | `GET /api/games` — endpoint ថ្មីសម្រាប់ list games |
 | **Section 2.3** | Request body សម្រាប់ **Phase 2 + Phase 3** ទាំងអស់ |
-| **Section 2.4** | Response សម្រាប់ **completed / giftcard / manual_review / failed** |
+| **Section 2.4** | Response សម្រាប់ **completed / manual_review / failed** |
+| **Section 2.6** | អាន PIN របស់ Roblox ដោយប្រើ `pin_token` |
 | **Section 3** | Lookup endpoints ទាំង **៣ games** (MLBB + FF + Roblox) |
-| **Section 3.3** | Roblox eligibility (16+ / Kids / Select) ពេញលេញ |
+| **Section 3.3** | Roblox lookup (គម្រោងប៉ុណ្ណោះ មិនទាន់ធ្វើ) |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
-| **Section 5.8** | PIN stock management (upload, list, reveal) សម្រាប់ Phase 3 |
+| **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |
 | **Section 10** | Version history |
@@ -1330,7 +1327,7 @@ sequenceDiagram
 
 1. **Phase 1 only** → Agent អាន Sections 1, 2, 3.1, 4, 5.1–5.7 តែប៉ុណ្ណោះ
 2. **Phase 2** → បន្ថែម 3.2 និង Free Fire request body ក្នុង 2.3
-3. **Phase 3** → បន្ថែម 3.3, 5.8, delivery_method field, PIN reveal
+3. **Phase 3** → បន្ថែម 2.6, 5.8, age_verified និង pin_token
 4. **Errors** → ប្រើ `error.code` enum តែប៉ុណ្ណោះ (កុំបង្កើតថ្មីដោយគ្មានការកែ file នេះ)
 
 តើអ្នកចង់ឱ្យខ្ញុំសរសេរ **`ROADMAP.md`** (week-by-week schedule) ឬ **`.gitignore`** ពេញលេញបន្ថែមទេ?

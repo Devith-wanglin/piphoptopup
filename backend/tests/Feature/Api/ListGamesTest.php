@@ -35,6 +35,13 @@ class ListGamesTest extends TestCase
                         'region_notice' => 'Supports KH / SG / MY / PH accounts',
                         'is_active' => true,
                     ],
+                    [
+                        'slug' => 'roblox',
+                        'name' => 'Roblox',
+                        'input_type' => 'username',
+                        'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
+                        'is_active' => true,
+                    ],
                 ],
             ]);
     }
@@ -46,7 +53,7 @@ class ListGamesTest extends TestCase
 
         $this->getJson('/api/games')
             ->assertStatus(200)
-            ->assertJsonCount(1, 'games')
+            ->assertJsonCount(2, 'games')
             ->assertJsonPath('games.0.slug', 'mlbb');
     }
 

@@ -20,7 +20,8 @@ const FREE_FIRE = {
   input_type: 'uid',
   region_notice: 'Supports KH / SG / MY / PH accounts',
 };
-const GAMES = { games: [MLBB, FREE_FIRE] };
+const ROBLOX = { slug: 'roblox', name: 'Roblox', input_type: 'username', region_notice: 'Gift card code in USD' };
+const GAMES = { games: [MLBB, FREE_FIRE, ROBLOX] };
 const PLAYER = { valid: true, ign: 'Player6789', user_id: '123456789', zone_id: '1234', region: 'KH' };
 const PACKAGES = {
   packages: [
@@ -50,6 +51,19 @@ const FREE_FIRE_ORDER = {
   zone_id: null,
   player_name: 'FFPlayer7890',
 };
+
+const GIFT_CARD = { id: 25, name: '$10 Gift Card', sell_price_usd: '10.79', sell_price_khr: 43200, badge_note: null, delivery_time: '1-5 seconds' };
+const ROBLOX_ORDER = {
+  ...ORDER,
+  game: 'roblox',
+  package_name: '$10 Gift Card',
+  player_id: 'Builder_KH',
+  zone_id: null,
+  player_name: 'Builder_KH',
+  pin_token: 'token-1',
+};
+const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
+const PIN = ok({ data: { order_number: ORDER_NUMBER, code: 'ABCD-1234-5678', value_usd: '10.00' } });
 
 const PENDING = ok({ data: ORDER });
 const PAID = ok({ data: { ...ORDER, status: 'paid', payment: undefined } });
@@ -89,6 +103,13 @@ const chooseFreeFire = async () => {
   render(<CheckoutPage />);
   await wait(0);
   await click('radio', 'Garena Free Fire');
+};
+
+const fillRobloxForm = async (username) => {
+  render(<CheckoutPage />);
+  await wait(0);
+  await click('radio', 'Roblox');
+  await user.type(screen.getByLabelText('Roblox username'), username);
 };
 
 const choosePackage = async () => {
@@ -288,13 +309,90 @@ describe('games', () => {
     screen.getByText('FFPlayer7890');
   });
 
-  it('does not offer a game that it cannot look up', async () => {
-    answers['GET /games'] = [ok({ games: [FREE_FIRE, { slug: 'roblox', name: 'Roblox', input_type: 'username' }] })];
+  it('does not offer a game that it does not know', async () => {
+    answers['GET /games'] = [ok({ games: [FREE_FIRE, { slug: 'pubg', name: 'PUBG', input_type: 'uid' }] })];
     render(<CheckoutPage />);
     await wait(0);
 
     expect(screen.getAllByRole('radio').map(({ textContent }) => textContent)).toEqual(['Garena Free Fire']);
     screen.getByLabelText('Player ID (UID)');
+  });
+
+  it('sells a Roblox gift card and shows the code after the payment', async () => {
+    Object.assign(answers, {
+      'GET /packages': [ok({ packages: [GIFT_CARD] })],
+      'POST /orders': [ok(ROBLOX_ORDER, 201)],
+      [ORDER_URL]: [COMPLETED],
+      [PIN_URL]: [PIN],
+    });
+    await fillRobloxForm('Builder_KH');
+    await click('checkbox', /I am 16 or older/);
+    await click('button', 'Choose a gift card');
+    await wait(0);
+    expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'roblox' });
+
+    await click('radio', /\$10 Gift Card/);
+    await click('button', 'Pay $10.79 / 43,200៛');
+    await wait(0);
+    expect(requestsTo('POST /orders')[0].body).toEqual({
+      game: 'roblox',
+      package_id: 25,
+      player_id: 'Builder_KH',
+      age_verified: true,
+    });
+
+    screen.getByText('Your gift card is ready');
+    expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
+    expect(requestsTo(PIN_URL)[0].body).toEqual({ pin_token: 'token-1' });
+    expect(localStorage.getItem('topupkh.active_order')).not.toContain('ABCD-1234-5678');
+  });
+
+  it('does not continue without the age and a possible username', async () => {
+    await fillRobloxForm('a_b_c');
+    await click('button', 'Choose a gift card');
+
+    screen.getByText(/Enter your Roblox username/);
+    screen.getByText(/You must be 16 or older/);
+
+    await user.clear(screen.getByLabelText('Roblox username'));
+    await user.type(screen.getByLabelText('Roblox username'), 'Builder_KH');
+    await click('button', 'Choose a gift card');
+    screen.getByText(/You must be 16 or older/);
+    expect(screen.queryByText(/Enter your Roblox username/)).toBeNull();
+    expect(requestsTo('GET /packages')).toHaveLength(0);
+  });
+
+  it('shows the code again after a reload and keeps it until the customer has saved it', async () => {
+    answers[ORDER_URL] = [COMPLETED];
+    answers[PIN_URL] = [OFFLINE, PIN];
+    await openSavedOrder(ROBLOX_ORDER);
+    await wait(0);
+    expect(screen.getByRole('alert').textContent).toMatch(/cannot reach the server/);
+
+    await click('button', 'Try again');
+    await wait(0);
+    expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
+    expect(screen.getByRole('button', { name: 'Buy again' }).disabled).toBe(true);
+
+    await click('checkbox', /I saved my code/);
+    await click('button', 'Buy again');
+    await wait(0);
+    expect(screen.getByLabelText('Roblox username').value).toBe('Builder_KH');
+    expect(screen.getByRole('checkbox', { name: /I am 16 or older/ }).checked).toBe(false);
+  });
+
+  it('explains that a gift card is out of stock', async () => {
+    answers['GET /packages'] = [ok({ packages: [GIFT_CARD] })];
+    answers['POST /orders'] = [fail(422, 'PIN_OUT_OF_STOCK')];
+    await fillRobloxForm('Builder_KH');
+    await click('checkbox', /I am 16 or older/);
+    await click('button', 'Choose a gift card');
+    await wait(0);
+    await click('radio', /\$10 Gift Card/);
+    await click('button', /^Pay/);
+    await wait(0);
+
+    expect(screen.getByRole('alert').textContent).toMatch(/out of stock/);
   });
 
   it('lets the customer try again when the games cannot be loaded', async () => {

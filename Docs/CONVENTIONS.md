@@ -269,7 +269,7 @@ export const pollOrder = (orderNumber) =>
 
 - All secrets in `.env` only. Never in code, never in frontend.
 - Never log secrets or PIN codes.
-- Encrypt sensitive columns with `Crypt::encrypt()` (e.g., `pin_stocks.pin_code`).
+- Encrypt sensitive columns with the `encrypted` cast (e.g., `pin_codes.code`).
 - Verify webhook signatures before any DB write.
 - Use `DB::transaction()` + `lockForUpdate()` for any state change that could race.
 - Idempotency guard on every webhook handler. Payments always go through `PaymentConfirmationService`: it recognizes a repeated message, and it records a second payment of the same order instead of dropping it.

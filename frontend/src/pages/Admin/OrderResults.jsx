@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom';
 import { listOrders } from '../../api/admin/orders';
 import Button from '../../components/Button';
 import FetchStatus from '../../components/FetchStatus';
+import Pagination from '../../components/Pagination';
 import useFetch from '../../hooks/useFetch';
 import OrderTable from './OrderTable';
 
@@ -37,19 +38,7 @@ export default function OrderResults({ query, onPageChange }) {
       ) : (
         <OrderTable orders={data.data} query={query} />
       )}
-      {lastPage > 1 && (
-        <nav aria-label="Pages" className="flex items-center justify-between gap-3">
-          <Button size="small" variant="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-            Previous
-          </Button>
-          <p className="text-sm text-slate-600">
-            Page {page} of {lastPage}
-          </p>
-          <Button size="small" variant="secondary" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
-            Next
-          </Button>
-        </nav>
-      )}
+      <Pagination page={page} lastPage={lastPage} onPageChange={onPageChange} />
     </>
   );
 }

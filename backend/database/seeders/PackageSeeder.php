@@ -39,6 +39,12 @@ class PackageSeeder extends Seeder
             ['sku' => 'FF-BOOYAH', 'name' => 'Booyah Pass Card', 'cost' => '2.60', 'sell' => '3.19', 'note' => null],
             ['sku' => 'FF-LEVELUP', 'name' => 'Level Up Pass', 'cost' => '3.20', 'sell' => '3.89', 'note' => '1x per account'],
         ],
+        // The number in the SKU is the value of the gift card in USD.
+        Game::ROBLOX => [
+            ['sku' => 'RBX-PIN-5', 'name' => '$5 Gift Card', 'cost' => '5.00', 'sell' => '5.49', 'note' => null],
+            ['sku' => 'RBX-PIN-10', 'name' => '$10 Gift Card', 'cost' => '10.00', 'sell' => '10.79', 'note' => null],
+            ['sku' => 'RBX-PIN-25', 'name' => '$25 Gift Card', 'cost' => '25.00', 'sell' => '26.49', 'note' => null],
+        ],
     ];
 
     public function run(): void
@@ -59,7 +65,7 @@ class PackageSeeder extends Seeder
                 ['game_id' => $game->id, 'primary_sku' => $package['sku']],
                 [
                     'name' => $package['name'],
-                    'delivery_type' => 'api_direct',
+                    'delivery_type' => $game->slug === Game::ROBLOX ? 'pin_stock' : 'api_direct',
                     'cost_price' => $package['cost'],
                     'sell_price' => $package['sell'],
                     'badge_note' => $package['note'],

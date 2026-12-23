@@ -133,7 +133,7 @@ class ListPackagesTest extends TestCase
         Package::where('primary_sku', 'MLBB-DIA-56')->update(['sell_price' => '1.29']);
         $this->seed(PackageSeeder::class);
 
-        $this->assertDatabaseCount('packages', 23);
+        $this->assertDatabaseCount('packages', 26);
         $this->assertSame('1.29', Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail()->sell_price);
     }
 
