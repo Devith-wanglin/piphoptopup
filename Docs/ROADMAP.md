@@ -41,7 +41,7 @@
 - [x] PIN stock admin page
 - [ ] Real gift card codes and one real purchase
 - [ ] Send method, with RobloxService::lookupPlayer() + eligibility
-- [ ] Buy PINs automatically (FazerCards)
+- [x] Buy PINs automatically (FazerCards). Not tried with a real account yet
 
 ## Post-MVP (Phase 4+)
 - [ ] Store the note of a manual order decision in the database (MVP: application log only)

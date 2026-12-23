@@ -64,11 +64,11 @@ GET   /api/admin/reports/daily?date=YYYY-MM-DD
 This is the complete list for Phase 1 and Phase 2. The other documents link here and only explain the technical details.
 
 **Real services**
-- [ ] MLBB player lookup: write the Smile.one lookup driver, then set `MLBB_LOOKUP_DRIVER=smileone` + real credentials. Mock is dev/test only. With the mock driver, production lookups and orders return 503.
-- [ ] Free Fire player lookup (Phase 2): write the Smile.one lookup driver, then set `FREE_FIRE_LOOKUP_DRIVER=smileone` + real credentials. Mock is dev/test only. With the mock driver, production lookups and orders for Free Fire return 503.
+- [ ] MLBB player lookup: set `MLBB_LOOKUP_DRIVER=smileone` + real credentials. The driver is written, but unverified, because Smile.one publishes no documentation for resellers. Compare it with the documents that come with the key (`API-CONTRACT.md`, section 7.1). Mock is dev/test only. With the mock driver, production lookups and orders return 503.
+- [ ] Free Fire (Phase 2): find a supplier for the player lookup and the delivery, and write both drivers. The real drivers only know MLBB. Mock is dev/test only. With the mock driver, production lookups and orders for Free Fire return 503.
 - [ ] Bakong: write the real `BakongDriver` (currently a stub), then set `BAKONG_DRIVER=bakong` + real credentials. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Bakong: confirm the NBC API with real credentials and the official document (unconfirmed today): that `POST /v1/check_transaction_by_md5` takes the MD5 of the full QR string, its response fields, its limits, the token lifetime, and whether a webhook exists. If NBC expects another hash, every paid order looks unpaid.
-- [ ] Smile.one delivery: write the real driver, then set `SUPPLIER_DRIVER=smileone` + real credentials. Mock is dev/test only. The driver must send `order_number` as its idempotency key, because a retry after a timeout could otherwise deliver twice. With the mock driver, paid production orders go to `manual_review`.
+- [ ] MLBB delivery: set `SUPPLIER_DRIVER=nexus` or `smileone` + real credentials. Both drivers are written, but were never tried with a real account, so buy every package once before customers see it. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Telegram: set `TG_DRIVER=real`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` on the server. The driver is ready and sent a real test message on 2026-12-23. Without these settings, nobody is told about orders in manual review, late payments or duplicate payments.
 - [ ] If webhooks are used, set `BAKONG_WEBHOOK_SECRET`, and check our signature formula against the real gateway. Without the secret, every payment webhook is rejected.
 
@@ -78,7 +78,7 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 - [ ] Set up HTTPS on the server (`DEPLOYMENT.md`, step 5). The configuration is ready. If a proxy such as Cloudflare handles it, Nginx must restore the real client IP address. Otherwise all customers share one rate limit.
 
 **Business decisions**
-- [ ] Replace the placeholder prices and SKUs of all MLBB and Free Fire packages with the real Smile.one list. Edit them in the admin panel, because `db:seed` never changes the price of an existing package.
+- [ ] Replace the placeholder prices and SKUs of all MLBB and Free Fire packages with those of the supplier (`API-CONTRACT.md`, section 7.1). Edit them in the admin panel, because `db:seed` never changes the price of an existing package. Do not run `db:seed` after that: it recognizes a package by its SKU, so it would add the placeholder packages again.
 - [ ] Double payments: a wrong amount or a second payment that we hear about flags the order and alerts the admin. But polling alone cannot see that the same QR was paid again after the first payment. Confirm with NBC whether it is possible. If it is, compare the Bakong account statement with `transactions` every day until an automatic reconciliation is built.
 - [x] Days are days in Cambodia: order numbers, the daily report and the order filter start a new day at midnight there (2026-12-23).
 - [x] The rate limit for order status checks counts per order, so customers who share an IP address do not block each other (2026-12-23). New orders are limited to 10 per minute and IP address. Raise this in `routes/api.php` when many customers of one mobile carrier get a 429.
