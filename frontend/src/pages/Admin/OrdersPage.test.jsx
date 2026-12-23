@@ -21,8 +21,17 @@ describe('orders', () => {
       '2025-01-01 19:00',
     ]);
     within(second).getByText('Manual review');
+    expect(within(second).queryByText('Payment problem')).toBeNull();
     screen.getByText('2 orders');
     expect(screen.queryByRole('navigation', { name: 'Pages' })).toBeNull();
+  });
+
+  it('marks an order with a wrong payment', async () => {
+    openAdmin('/admin/orders', { 'GET /orders': [orderList([{ ...COMPLETED, payment_mismatch_flag: true }])] });
+
+    const table = await screen.findByRole('table', { name: 'Orders' });
+    within(table).getByText('Completed');
+    within(table).getByText('Payment problem');
   });
 
   it('filters the list and keeps the filters on the next page', async () => {

@@ -19,7 +19,7 @@ enum AdminAlert: string
         return match ($this) {
             self::ManualReview => 'Order needs manual review',
             self::LatePayment => 'Late payment received, order needs manual review',
-            self::DuplicatePayment => 'Possible duplicate payment',
+            self::DuplicatePayment => 'Order was paid more than once, check if the customer needs a refund',
             self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',
             self::InvalidSignature => 'Payment webhook with an invalid signature',
             self::UnknownOrder => 'Payment received for an unknown order',

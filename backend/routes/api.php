@@ -32,6 +32,7 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
+        Route::patch('/orders/{id}/payment-mismatch', [AdminOrderController::class, 'resolvePaymentMismatch']);
         Route::get('/packages', [AdminPackageController::class, 'index']);
         Route::post('/packages', [AdminPackageController::class, 'store']);
         Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);

@@ -35,6 +35,8 @@ class Order extends Model
         'supplier_ref',
         'delivered_pin',
         'paid_at',
+        'payment_mismatch_flag',
+        'payment_mismatch_notes',
         'completed_at',
     ];
 
@@ -66,6 +68,7 @@ class Order extends Model
             'expires_at' => 'datetime',
             'status' => OrderStatus::class,
             'paid_at' => 'datetime',
+            'payment_mismatch_flag' => 'boolean',
             'completed_at' => 'datetime',
         ];
     }

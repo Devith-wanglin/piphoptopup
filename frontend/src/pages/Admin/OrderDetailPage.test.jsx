@@ -110,6 +110,50 @@ describe('order', () => {
     expect(screen.queryByText('The order is now failed.')).toBeNull();
   });
 
+  describe('payment problem', () => {
+    const NOTE = '[2025-01-01 19:40] Received another payment of 4000.00 KHR (transaction abc).';
+    const PROBLEM = { ...COMPLETED.data.data, payment_mismatch_flag: true, payment_mismatch_notes: NOTE };
+    const SETTLED = { ...PROBLEM, payment_mismatch_flag: false, payment_mismatch_notes: `${NOTE}\nSettled` };
+
+    it('is settled with a note, also for a completed order', async () => {
+      const { user, requestsTo } = await openOrder({
+        'GET /orders/7': [ok({ data: PROBLEM }), ok({ data: SETTLED })],
+        'PATCH /orders/7/payment-mismatch': [ok({ data: {} })],
+      });
+      screen.getByText(NOTE);
+      const button = screen.getByRole('button', { name: 'Mark payment problem as settled' });
+      expect(button.disabled).toBe(true);
+
+      await user.type(screen.getByLabelText('What did you do?'), ' Sent 4000 riel back ');
+      await user.dblClick(button);
+
+      await screen.findByText('The payment problem is settled.');
+      await screen.findByText('Payment problem (settled)');
+      expect(requestsTo('PATCH /orders/7/payment-mismatch').map(({ body }) => body)).toEqual([
+        { note: 'Sent 4000 riel back' },
+      ]);
+      expect(screen.queryByLabelText('What did you do?')).toBeNull();
+    });
+
+    it('keeps the note when it cannot be saved', async () => {
+      const { user } = await openOrder({
+        'GET /orders/7': [ok({ data: PROBLEM })],
+        'PATCH /orders/7/payment-mismatch': [fail(422, 'VALIDATION_FAILED')],
+      });
+      await user.type(screen.getByLabelText('What did you do?'), 'Refunded');
+      await user.click(screen.getByRole('button', { name: 'Mark payment problem as settled' }));
+
+      await screen.findByText('Someone has already settled this. Refresh the order.');
+      expect(screen.getByLabelText('What did you do?').value).toBe('Refunded');
+    });
+
+    it('is not shown for an order without one', async () => {
+      await openOrder({ 'GET /orders/7': [COMPLETED] });
+
+      expect(screen.queryByText(/payment problem/i)).toBeNull();
+    });
+  });
+
   it('reports an unknown order', async () => {
     openAdmin('/admin/orders/999', { 'GET /orders/999': [fail(404, 'ORDER_NOT_FOUND')] });
 

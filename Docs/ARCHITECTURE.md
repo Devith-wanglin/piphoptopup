@@ -127,6 +127,7 @@ project/
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
 │   │   │   │   ├── BakongDriver.php         # Real gateway, stub until Bakong credentials exist
 │   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
+│   │   │   │   ├── PaymentMismatchService.php # Flags orders with a wrong payment, and settles them
 │   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
 │   │   │   │   ├── BakongWebhookService.php # Checks the webhook signature, then confirms the payment
 │   │   │   │   ├── PaymentAlertService.php  # Admin alerts about payments
@@ -321,7 +322,8 @@ orders (1) ────< (N) pin_stocks        [Phase 3 only]
 - **Slow on Windows bind mounts:** when the project folder is on a Windows drive, starting PHP took about 34 seconds in our test, so polls run far less often than every 10 seconds. On the container's own disk, a poll took under 1 second.
 - The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
 - **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
-- **Known limitation, launch blocker:** polling cannot detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+- **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
+- **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
 **`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
@@ -654,6 +656,7 @@ php artisan payments:poll-pending     # check pending payments once
 | `GET` | `/api/admin/orders` | List + filter orders, with cost and profit |
 | `GET` | `/api/admin/orders/{id}` | One order with its payments |
 | `PATCH` | `/api/admin/orders/{id}/status` | Settle an order in manual review as completed or failed |
+| `PATCH` | `/api/admin/orders/{id}/payment-mismatch` | Settle a payment problem with a note |
 | `GET` | `/api/admin/packages?game={slug}` | List all packages with cost price, inactive included |
 | `POST` | `/api/admin/packages` | Create a package |
 | `PATCH` | `/api/admin/packages/{id}` | Edit a package |

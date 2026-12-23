@@ -65,6 +65,7 @@ class AdminOrderService
         return [
             ...$this->summary($order),
             'failure_reason' => $order->failure_reason,
+            'payment_mismatch_notes' => $order->payment_mismatch_notes,
             'payment_method' => $order->payment_method,
             'expires_at' => $order->expires_at?->toIso8601ZuluString(),
             'paid_at' => $order->paid_at?->toIso8601ZuluString(),
@@ -145,6 +146,7 @@ class AdminOrderService
             'cost_usd' => $this->profits->cost($order),
             'profit_usd' => $this->profits->profit($order),
             'supplier_ref' => $order->supplier_ref,
+            'payment_mismatch_flag' => $order->payment_mismatch_flag,
             'created_at' => $order->created_at->toIso8601ZuluString(),
             'completed_at' => $order->completed_at?->toIso8601ZuluString(),
         ];

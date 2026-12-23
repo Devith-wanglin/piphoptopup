@@ -686,11 +686,13 @@ md5_hash = md5(external_ref + "|" + amount + "|" + currency + "|" + BAKONG_WEBHO
 | Case | Transaction `status` | Order | Job |
 |---|---|---|---|
 | Same `external_ref` and same `transaction_hash` already stored | none | unchanged | none |
-| Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+| Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
 | `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob` |
-| `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review` | `NotifyAdminJob` |
-| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review` | `NotifyAdminJob` |
-| `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | unchanged | `NotifyAdminJob` |
+| `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review`, flagged | `NotifyAdminJob` |
+| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review`, flagged when the amount is wrong | `NotifyAdminJob` |
+| `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
+
+**Flagged** means `orders.payment_mismatch_flag = true`: we received more or less money than was due, and an admin has to settle the difference (Section 5.4.1). A line in `orders.payment_mismatch_notes` says what was received. An order that is already paid keeps its status, so its delivery goes on.
 
 The first payment is stored with `external_ref = order_number`. A second payment is stored with `external_ref = order_number:transaction_hash`, because the column is unique.
 
@@ -737,7 +739,8 @@ php artisan payments:poll-pending      # scheduled every 10 seconds
 - A payment found after `expires_at` takes the `late_payment` case. `expires_at` itself does not change.
 - One failed check is logged and does not stop the others.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
-- **Limitation:** a paid order is not checked again, so a second payment of the same QR is only noticed through a webhook.
+- A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
+- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
 
 **Bakong request**
 ```
@@ -865,6 +868,7 @@ The newest order comes first. A filter with a wrong format returns 400 `VALIDATI
       "cost_usd": "0.80",
       "profit_usd": "0.19",
       "supplier_ref": "SMLE-XYZ-123",
+      "payment_mismatch_flag": false,
       "created_at": "2025-01-01T12:00:00Z",
       "completed_at": "2025-01-01T12:01:33Z"
     }
@@ -902,9 +906,11 @@ GET /admin/orders/{id}
     "cost_usd": "0.80",
     "profit_usd": "0.19",
     "supplier_ref": null,
+    "payment_mismatch_flag": false,
     "created_at": "2025-01-01T12:00:00Z",
     "completed_at": null,
     "failure_reason": "late_payment",
+    "payment_mismatch_notes": null,
     "payment_method": "bakong",
     "expires_at": "2025-01-01T12:30:00Z",
     "paid_at": "2025-01-01T12:35:10Z",
@@ -928,6 +934,7 @@ GET /admin/orders/{id}
 - The first fields are the same as in the list (5.2).
 - `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed` or `null`.
 - `transactions[]` has every payment of the order. `amount` is a string with 2 decimals in the paid currency, KHR included. `status`: `verified`, `late_payment`, `duplicate_payment` or `amount_mismatch`.
+- `payment_mismatch_flag`: the order has an open payment problem. `payment_mismatch_notes`: its history, one entry per line, or `null` when there never was one. The times in the notes are Cambodian time.
 - `md5_hash` and `raw_payload` are only for admins.
 
 **Failure 404** `ORDER_NOT_FOUND`.
@@ -961,6 +968,32 @@ PATCH /admin/orders/{id}/status
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
 - The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
+
+#### 5.4.1 Settle a Payment Problem
+```
+PATCH /admin/orders/{id}/payment-mismatch
+```
+**Request**
+```json
+{ "note": "Sent 4000 riel back to the customer" }
+```
+`note` is required, up to 500 characters. It is stored and only shown to admins.
+**Success 200**
+```json
+{
+  "data": {
+    "order_number": "TKH-20250101-0007",
+    "payment_mismatch_flag": false,
+    "payment_mismatch_notes": "[2025-01-01 19:40] Received another payment of 4000.00 KHR (transaction abc123).\n[2025-01-01 20:05] Settled by admin #1: Sent 4000 riel back to the customer",
+    "updated_at": "2025-01-01T13:05:00Z"
+  }
+}
+```
+**Errors:** 422 `VALIDATION_FAILED` when the order has no open payment problem, 400 `VALIDATION_FAILED` without a note, 404 `ORDER_NOT_FOUND`.
+
+- This works for every order status and does not change the status. An order in manual review also needs its decision (5.4).
+- The endpoint only records what the admin did. It moves no money.
+- A further payment opens the problem again.
 
 ### 5.5 List and Edit Packages
 ```
@@ -1163,6 +1196,7 @@ TopUpKH/
 │       ├── List Orders
 │       ├── View Order
 │       ├── Update Order Status (manual)
+│       ├── Settle Payment Problem (nothing to settle)
 │       ├── List Packages (mlbb, with inactive)
 │       ├── Create Package
 │       ├── Edit Package
@@ -1319,6 +1353,7 @@ sequenceDiagram
 | v1.1 | 2026-12-22 | 2 | Add Free Fire lookup + game-aware order validation: orders with `game: "freefire"` need no `zone_id`. No change for MLBB |
 | v1.1.1 | 2026-12-23 | 2 | Add `public_token` to the answer of `POST /api/orders` and `GET /api/orders/t/{public_token}`. `GET /api/orders/{order_number}` still works, but is deprecated |
 | v1.1.2 | 2026-12-23 | 2 | Days are days in Cambodia instead of UTC days: order numbers, the order filter and the daily report. The shapes do not change |
+| v1.1.3 | 2026-12-23 | 2 | Orders with a wrong payment are flagged: `payment_mismatch_flag` and `payment_mismatch_notes` in the admin API, and `PATCH /admin/orders/{id}/payment-mismatch` |
 | v1.2 | Phase 3 | 3 | Add Roblox lookup + eligibility + PIN stock admin endpoints |
 
 ---

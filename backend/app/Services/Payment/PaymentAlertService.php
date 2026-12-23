@@ -12,10 +12,11 @@ class PaymentAlertService
 {
     /**
      * @param  array<string, mixed>  $payload
+     * @param  array<string, string>  $extra  further lines of the message
      */
-    public function send(AdminAlert $alert, array $payload): void
+    public function send(AdminAlert $alert, array $payload, array $extra = []): void
     {
-        NotifyAdminJob::dispatch($alert, $this->details($payload));
+        NotifyAdminJob::dispatch($alert, [...$this->details($payload), ...$extra]);
     }
 
     /**

@@ -863,6 +863,55 @@
               }
             },
             {
+              "name": "Settle Payment Problem (nothing to settle)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 422', () => pm.response.to.have.status(422));",
+                      "pm.test('no open problem', () => pm.expect(pm.response.json().error.code).to.eql('VALIDATION_FAILED'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "PATCH",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\n  \"note\": \"Sent the money back\"\n}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/admin/orders/{{order_id}}/payment-mismatch",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "orders",
+                    "{{order_id}}",
+                    "payment-mismatch"
+                  ]
+                }
+              }
+            },
+            {
               "name": "List Packages (mlbb, with inactive)",
               "event": [
                 {
@@ -1008,7 +1057,7 @@
                     "type": "text/javascript",
                     "exec": [
                       "// Today in UTC. Change it here to see another day.",
-                      "pm.variables.set('report_date', new Date().toISOString().slice(0, 10));"
+                      "pm.variables.set('report_date', new Date(Date.now() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10));"
                     ]
                   }
                 },

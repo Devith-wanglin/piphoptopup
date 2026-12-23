@@ -32,6 +32,9 @@ export default function OrderTable({ orders, query }) {
           </td>
           <td className="px-4 py-3">
             <StatusBadge status={order.status} />
+            {order.payment_mismatch_flag && (
+              <span className="mt-1 block whitespace-nowrap text-xs font-semibold text-red-700">Payment problem</span>
+            )}
           </td>
           <td className="px-4 py-3">
             <span className="block">{order.package_name}</span>
