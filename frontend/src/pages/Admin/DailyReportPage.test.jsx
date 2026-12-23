@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import km from '../../locales/km';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
 
@@ -72,7 +73,7 @@ describe('daily report', () => {
 
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2024-12-31' } });
     expect(screen.queryByText('$1,234.50')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: km.common.tryAgain }));
 
     await screen.findByText('No order was completed on this day.');
     expect(tile('Profit')).toBe('$0.00');

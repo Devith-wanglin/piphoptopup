@@ -1,5 +1,6 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
 import { ORDER, orderList } from '../../testing/adminData';
 import { OFFLINE, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -117,9 +118,9 @@ describe('orders', () => {
   it('refreshes the list and offers a new try after an error', async () => {
     const { user } = openAdmin('/admin/orders', { 'GET /orders': [orderList([]), OFFLINE, orderList([ORDER])] });
     await user.click(await screen.findByRole('button', { name: 'Refresh' }));
-    expect((await screen.findByRole('alert')).textContent).toMatch(/cannot reach the server/);
+    expect((await screen.findByRole('alert')).textContent).toContain(km.errors.NETWORK_ERROR);
 
-    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: km.common.tryAgain }));
     await screen.findByText('1 order');
   });
 });

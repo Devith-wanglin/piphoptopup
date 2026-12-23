@@ -6,6 +6,7 @@ import { FieldDescription, FieldGroup } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
 import { lookupPlayer } from '../../api/players';
 import NumberField from '../../components/NumberField';
+import km from '../../locales/km';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { splitPlayerId, validatePlayerId } from '../../utils/playerId';
 
@@ -13,15 +14,15 @@ import { splitPlayerId, validatePlayerId } from '../../utils/playerId';
 const FORMS = {
   uid_zone: {
     hasZone: true,
-    label: 'User ID',
+    label: km.fields.userId,
     example: '123456789',
-    hint: 'Open your profile in the game to find your ID. You can paste it as 123456789 (1234).',
+    hint: km.player.userIdHint,
   },
   uid: {
     hasZone: false,
-    label: 'Player ID (UID)',
+    label: km.player.uid,
     example: '1234567890',
-    hint: 'Open your profile in the game to find your UID. It is the same in Free Fire and Free Fire MAX.',
+    hint: km.player.uidHint,
   },
 };
 
@@ -96,7 +97,7 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
             {hasZone && (
               <NumberField
                 id="zone-id"
-                label="Zone ID"
+                label={km.fields.zoneId}
                 placeholder="1234"
                 value={zoneId}
                 error={fieldErrors.zoneId}
@@ -113,8 +114,8 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
           )}
           {!player && (
             <Button type="submit" size="lg" disabled={isChecking}>
-              {isChecking && <Spinner data-icon="inline-start" />}
-              {isChecking ? 'Checking player...' : 'Check player'}
+              {isChecking && <Spinner aria-hidden="true" data-icon="inline-start" />}
+              {isChecking ? km.player.checking : km.player.check}
             </Button>
           )}
         </FieldGroup>
@@ -124,14 +125,14 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
         <>
           <Alert role="status" variant="success">
             <CircleCheckIcon aria-hidden="true" />
-            <AlertTitle>Player found. Is this you?</AlertTitle>
+            <AlertTitle>{km.player.found}</AlertTitle>
             <AlertDescription>
               <p className="break-words text-xl font-bold">{player.name}</p>
-              {player.region && <p>Region: {player.region}</p>}
+              {player.region && <p>{km.player.regionOf(km.regions[player.region] ?? player.region)}</p>}
             </AlertDescription>
           </Alert>
           <Button size="lg" onClick={() => onConfirm(player)}>
-            Yes, choose a package
+            {km.player.confirm}
           </Button>
         </>
       )}

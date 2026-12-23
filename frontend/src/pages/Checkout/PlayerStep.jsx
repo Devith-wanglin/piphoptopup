@@ -8,7 +8,9 @@ import { listGames } from '../../api/games';
 import { hasLookup } from '../../api/players';
 import GameSelector from '../../components/GameSelector';
 import useFetch from '../../hooks/useFetch';
+import km from '../../locales/km';
 import { getErrorMessage } from '../../utils/errorMessages';
+import { translate } from '../../utils/translate';
 import PlayerForm from './PlayerForm';
 import RobloxForm from './RobloxForm';
 
@@ -25,13 +27,13 @@ export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }
     <Card>
       <CardHeader>
         <CardTitle>
-          <h2>Choose your game</h2>
+          <h2>{km.player.chooseGame}</h2>
         </CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {isLoading && (
           <div role="status" className="flex flex-col gap-4">
-            <span className="sr-only">Loading games...</span>
+            <span className="sr-only">{km.player.loadingGames}</span>
             <Skeleton className="h-12" />
             <Skeleton className="h-16" />
             <Skeleton className="h-32" />
@@ -42,7 +44,7 @@ export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }
             <AlertDescription className="flex flex-col items-start gap-3">
               {getErrorMessage(error)}
               <Button variant="outline" onClick={reload}>
-                Try again
+                {km.common.tryAgain}
               </Button>
             </AlertDescription>
           </Alert>
@@ -58,8 +60,8 @@ export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }
             {game.region_notice && (
               <Alert role="note">
                 <GlobeIcon aria-hidden="true" />
-                <AlertTitle>Region</AlertTitle>
-                <AlertDescription>{game.region_notice}</AlertDescription>
+                <AlertTitle>{km.player.region}</AlertTitle>
+                <AlertDescription>{translate(game.region_notice)}</AlertDescription>
               </Alert>
             )}
             <Form

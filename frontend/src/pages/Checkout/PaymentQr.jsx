@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
+import km from '../../locales/km';
 
 export default function PaymentQr({ payment }) {
   const [hasImageFailed, setHasImageFailed] = useState(false);
@@ -9,12 +10,12 @@ export default function PaymentQr({ payment }) {
       {payment.qr_image_url && !hasImageFailed ? (
         <img
           src={payment.qr_image_url}
-          alt="Payment QR"
+          alt={km.payment.qr}
           onError={() => setHasImageFailed(true)}
           className="h-auto w-full"
         />
       ) : (
-        <QRCodeSVG value={payment.qr_string} title="Payment QR" level="M" marginSize={2} className="h-auto w-full" />
+        <QRCodeSVG value={payment.qr_string} title={km.payment.qr} level="M" marginSize={2} className="h-auto w-full" />
       )}
     </div>
   );

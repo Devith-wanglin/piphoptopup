@@ -2,6 +2,7 @@ import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../api/client';
+import km from '../../locales/km';
 import { createFakeApi, fail, OFFLINE, ok } from '../../testing/fakeApi';
 import CheckoutPage from './CheckoutPage';
 
@@ -65,6 +66,7 @@ const ROBLOX_ORDER = {
 };
 const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
 const PIN = ok({ data: { order_number: ORDER_NUMBER, code: 'ABCD-1234-5678', value_usd: '10.00' } });
+const AGE = new RegExp(km.roblox.ageConfirm);
 
 // The token is only in the answer to POST /orders.
 const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
@@ -96,9 +98,9 @@ const openSavedOrder = async (order = ORDER) => {
 const findPlayer = async () => {
   render(<CheckoutPage />);
   await wait(0);
-  await user.click(screen.getByLabelText('User ID'));
+  await user.click(screen.getByLabelText(km.fields.userId));
   await user.paste('123456789 (1234)');
-  await click('button', 'Check player');
+  await click('button', km.player.check);
 };
 
 const chooseFreeFire = async () => {
@@ -111,14 +113,14 @@ const fillRobloxForm = async (username) => {
   render(<CheckoutPage />);
   await wait(0);
   await click('radio', 'Roblox');
-  await user.type(screen.getByLabelText('Roblox username'), username);
+  await user.type(screen.getByLabelText(km.roblox.username), username);
 };
 
 const choosePackage = async () => {
   await findPlayer();
-  await click('button', 'Yes, choose a package');
+  await click('button', km.player.confirm);
   await wait(0);
-  await click('radio', /56 Diamonds/);
+  await click('radio', /ពេជ្រ 56 គ្រាប់/);
 };
 
 beforeEach(() => {
@@ -148,18 +150,18 @@ describe('player and package', () => {
     answers[ORDER_URL] = [PENDING, PAID, COMPLETED];
     await findPlayer();
 
-    expect(screen.getByLabelText('Zone ID').value).toBe('1234');
+    expect(screen.getByLabelText(km.fields.zoneId).value).toBe('1234');
     expect(requestsTo('POST /mlbb/lookup')[0].body).toEqual({ user_id: '123456789', zone_id: '1234' });
     screen.getByText('Player6789');
 
-    await click('button', 'Yes, choose a package');
+    await click('button', km.player.confirm);
     await wait(0);
     expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'mlbb' });
     screen.getByText('$9.99 / 40,000៛');
-    screen.getByText('1x per account');
+    screen.getByText('ទិញបានម្ដងគត់ក្នុងមួយគណនី');
 
-    await click('radio', /56 Diamonds/);
-    await click('button', 'Pay $0.99 / 4,000៛');
+    await click('radio', /ពេជ្រ 56 គ្រាប់/);
+    await click('button', 'បង់ប្រាក់ $0.99 / 4,000៛');
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({
       game: 'mlbb',
@@ -167,17 +169,17 @@ describe('player and package', () => {
       player_id: '123456789',
       zone_id: '1234',
     });
-    screen.getByTitle('Payment QR');
+    screen.getByTitle(km.payment.qr);
     expect(screen.getByRole('timer').textContent).toMatch(/^(30:00|29:5\d)$/);
     expect(screen.getAllByText(ORDER_NUMBER).length).toBeGreaterThan(0);
 
     await wait(3);
-    screen.getByText('Payment received. Delivering...');
-    expect(screen.queryByTitle('Payment QR')).toBeNull();
+    screen.getByText(km.order.paid);
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
 
     await wait(3);
-    screen.getByText('Top-up complete');
-    screen.getByText('We sent 56 Diamonds to Player6789.');
+    screen.getByText(km.order.completed);
+    screen.getByText('យើងបានផ្ញើ ពេជ្រ 56 គ្រាប់ ទៅឱ្យ Player6789 ហើយ។');
     screen.getByText('REF-1');
 
     await wait(60);
@@ -185,41 +187,42 @@ describe('player and package', () => {
   });
 
   it.each([
-    ['an unknown player', fail(422, 'INVALID_PLAYER'), /could not find this player/],
-    ['a lookup outage', fail(503, 'LOOKUP_UNAVAILABLE'), /cannot check players right now/],
-    ['a lost connection', OFFLINE, /cannot reach the server/],
-    ['an answer without an error code', { status: 502, data: '<html>', headers: {} }, /went wrong on our side/],
+    ['an unknown player', fail(422, 'INVALID_PLAYER'), km.errors.INVALID_PLAYER],
+    ['a lookup outage', fail(503, 'LOOKUP_UNAVAILABLE'), km.errors.LOOKUP_UNAVAILABLE],
+    ['a lost connection', OFFLINE, km.errors.NETWORK_ERROR],
+    ['an error code without a text', fail(503, 'NEW_CODE'), km.errors.SERVER_ERROR],
+    ['an answer without an error code', { status: 502, data: '<html>', headers: {} }, km.errors.SERVER_ERROR],
   ])('explains %s', async (_, answer, message) => {
     answers['POST /mlbb/lookup'] = [answer];
     await findPlayer();
 
-    expect(screen.getByRole('alert').textContent).toMatch(message);
-    expect(screen.queryByRole('button', { name: 'Yes, choose a package' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Check player' }).disabled).toBe(false);
+    expect(screen.getByRole('alert').textContent).toBe(message);
+    expect(screen.queryByRole('button', { name: km.player.confirm })).toBeNull();
+    expect(screen.getByRole('button', { name: km.player.check }).disabled).toBe(false);
   });
 
   it('does not send IDs that cannot be valid', async () => {
     render(<CheckoutPage />);
     await wait(0);
-    await user.type(screen.getByLabelText('User ID'), '12345');
-    await click('button', 'Check player');
+    await user.type(screen.getByLabelText(km.fields.userId), '12345');
+    await click('button', km.player.check);
 
-    screen.getByText('Enter 6 to 15 digits.');
-    screen.getByText('Enter 2 to 5 digits.');
+    screen.getByText(km.player.playerIdRule);
+    screen.getByText(km.player.zoneIdRule);
     expect(requestsTo('POST /mlbb/lookup')).toHaveLength(0);
   });
 
   it('forgets the found player when the ID changes', async () => {
     await findPlayer();
-    await user.type(screen.getByLabelText('User ID'), '0');
+    await user.type(screen.getByLabelText(km.fields.userId), '0');
 
     expect(screen.queryByText('Player6789')).toBeNull();
-    screen.getByRole('button', { name: 'Check player' });
+    screen.getByRole('button', { name: km.player.check });
   });
 
   it('creates one order for a double click', async () => {
     await choosePackage();
-    await user.dblClick(screen.getByRole('button', { name: /^Pay/ }));
+    await user.dblClick(screen.getByRole('button', { name: /^បង់ប្រាក់/ }));
     await wait(0);
 
     expect(requestsTo('POST /orders')).toHaveLength(1);
@@ -228,24 +231,24 @@ describe('player and package', () => {
   it('lets the customer try again when no QR can be created', async () => {
     answers['POST /orders'] = [fail(503, 'PAYMENT_UNAVAILABLE'), ok(ORDER, 201)];
     await choosePackage();
-    await click('button', /^Pay/);
-    expect(screen.getByRole('alert').textContent).toMatch(/Payment is not available right now/);
+    await click('button', /^បង់ប្រាក់/);
+    expect(screen.getByRole('alert').textContent).toBe(km.errors.PAYMENT_UNAVAILABLE);
 
-    await click('button', /^Pay/);
+    await click('button', /^បង់ប្រាក់/);
     await wait(0);
-    screen.getByTitle('Payment QR');
+    screen.getByTitle(km.payment.qr);
   });
 
   it('loads the packages again when the chosen one is gone', async () => {
     answers['POST /orders'] = [fail(404, 'PACKAGE_NOT_FOUND')];
     answers['GET /packages'] = [ok(PACKAGES), ok({ packages: [PACKAGES.packages[1]] })];
     await choosePackage();
-    await click('button', /^Pay/);
+    await click('button', /^បង់ប្រាក់/);
     await wait(0);
 
-    expect(screen.getByRole('alert').textContent).toMatch(/no longer available/);
-    expect(screen.queryByRole('radio', { name: /56 Diamonds/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Pay/ })).toBeNull();
+    expect(screen.getByRole('alert').textContent).toBe(km.errors.PACKAGE_NOT_FOUND);
+    expect(screen.queryByRole('radio', { name: /ពេជ្រ 56 គ្រាប់/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^បង់ប្រាក់/ })).toBeNull();
   });
 });
 
@@ -255,25 +258,25 @@ describe('games', () => {
     answers[ORDER_URL] = [ok({ data: FREE_FIRE_ORDER })];
     await chooseFreeFire();
 
-    screen.getByText('Supports KH / SG / MY / PH accounts');
-    expect(screen.queryByLabelText('Zone ID')).toBeNull();
-    await user.type(screen.getByLabelText('Player ID (UID)'), '1234567890');
-    await click('button', 'Check player');
+    screen.getByText('គណនីកម្ពុជា សិង្ហបុរី ម៉ាឡេស៊ី និងហ្វីលីពីន');
+    expect(screen.queryByLabelText(km.fields.zoneId)).toBeNull();
+    await user.type(screen.getByLabelText(km.player.uid), '1234567890');
+    await click('button', km.player.check);
     expect(requestsTo('POST /freefire/lookup')[0].body).toEqual({ uid: '1234567890' });
     screen.getByText('FFPlayer7890');
-    screen.getByText('Region: KH');
+    screen.getByText('តំបន់៖ កម្ពុជា');
 
-    await click('button', 'Yes, choose a package');
+    await click('button', km.player.confirm);
     await wait(0);
     expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'freefire' });
     screen.getByText('Garena Free Fire');
     screen.getByText('1234567890');
 
-    await click('radio', /56 Diamonds/);
-    await click('button', /^Pay/);
+    await click('radio', /ពេជ្រ 56 គ្រាប់/);
+    await click('button', /^បង់ប្រាក់/);
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({ game: 'freefire', package_id: 3, player_id: '1234567890' });
-    screen.getByTitle('Payment QR');
+    screen.getByTitle(km.payment.qr);
     screen.getByText('FFPlayer7890 - 1234567890');
     expect(requestsTo('POST /mlbb/lookup')).toHaveLength(0);
   });
@@ -281,11 +284,11 @@ describe('games', () => {
   it('starts with the first game and keeps one game selected', async () => {
     render(<CheckoutPage />);
     await wait(0);
-    screen.getByText('Global / Cambodia');
+    screen.getByText('គណនី Global និងកម្ពុជា');
     await click('radio', 'Mobile Legends: Bang Bang');
 
     expect(screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang' }).getAttribute('aria-checked')).toBe('true');
-    screen.getByLabelText('Zone ID');
+    screen.getByLabelText(km.fields.zoneId);
   });
 
   it('forgets the ID and the player of the other game', async () => {
@@ -293,21 +296,21 @@ describe('games', () => {
     await click('radio', 'Garena Free Fire');
 
     expect(screen.queryByText('Player6789')).toBeNull();
-    expect(screen.getByLabelText('Player ID (UID)').value).toBe('');
-    await click('button', 'Check player');
-    screen.getByText('Enter 6 to 15 digits.');
-    expect(screen.queryByText('Enter 2 to 5 digits.')).toBeNull();
+    expect(screen.getByLabelText(km.player.uid).value).toBe('');
+    await click('button', km.player.check);
+    screen.getByText(km.player.playerIdRule);
+    expect(screen.queryByText(km.player.zoneIdRule)).toBeNull();
     expect(requestsTo('POST /freefire/lookup')).toHaveLength(0);
   });
 
   it('opens the form of the same game again for a new order', async () => {
     answers[ORDER_URL] = [EXPIRED];
     await openSavedOrder(FREE_FIRE_ORDER);
-    await click('checkbox', 'I have not paid for this order.');
-    await click('button', 'Create new order');
+    await click('checkbox', km.newOrder.notPaid);
+    await click('button', km.newOrder.create);
     await wait(0);
 
-    expect(screen.getByLabelText('Player ID (UID)').value).toBe('1234567890');
+    expect(screen.getByLabelText(km.player.uid).value).toBe('1234567890');
     screen.getByText('FFPlayer7890');
   });
 
@@ -317,7 +320,7 @@ describe('games', () => {
     await wait(0);
 
     expect(screen.getAllByRole('radio').map(({ textContent }) => textContent)).toEqual(['Garena Free Fire']);
-    screen.getByLabelText('Player ID (UID)');
+    screen.getByLabelText(km.player.uid);
   });
 
   it('sells a Roblox gift card and shows the code after the payment', async () => {
@@ -328,13 +331,13 @@ describe('games', () => {
       [PIN_URL]: [PIN],
     });
     await fillRobloxForm('Builder_KH');
-    await click('checkbox', /I am 16 or older/);
-    await click('button', 'Choose a gift card');
+    await click('checkbox', AGE);
+    await click('button', km.roblox.chooseCard);
     await wait(0);
     expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'roblox' });
 
-    await click('radio', /\$10 Gift Card/);
-    await click('button', 'Pay $10.79 / 43,200៛');
+    await click('radio', /កាត Roblox \$10/);
+    await click('button', 'បង់ប្រាក់ $10.79 / 43,200៛');
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({
       game: 'roblox',
@@ -343,7 +346,8 @@ describe('games', () => {
       age_verified: true,
     });
 
-    screen.getByText('Your gift card is ready');
+    screen.getByText(km.order.giftCardReady);
+    screen.getByText('លេខកូដកាត Roblox តម្លៃ $10');
     expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
     expect(requestsTo(PIN_URL)[0].body).toEqual({ public_token: PUBLIC_TOKEN });
     expect(localStorage.getItem('topupkh.active_order')).not.toContain('ABCD-1234-5678');
@@ -351,16 +355,16 @@ describe('games', () => {
 
   it('does not continue without the age and a possible username', async () => {
     await fillRobloxForm('a_b_c');
-    await click('button', 'Choose a gift card');
+    await click('button', km.roblox.chooseCard);
 
-    screen.getByText(/Enter your Roblox username/);
-    screen.getByText(/You must be 16 or older/);
+    screen.getByText(km.roblox.usernameRule);
+    screen.getByText(km.roblox.ageRule);
 
-    await user.clear(screen.getByLabelText('Roblox username'));
-    await user.type(screen.getByLabelText('Roblox username'), 'Builder_KH');
-    await click('button', 'Choose a gift card');
-    screen.getByText(/You must be 16 or older/);
-    expect(screen.queryByText(/Enter your Roblox username/)).toBeNull();
+    await user.clear(screen.getByLabelText(km.roblox.username));
+    await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
+    await click('button', km.roblox.chooseCard);
+    screen.getByText(km.roblox.ageRule);
+    expect(screen.queryByText(km.roblox.usernameRule)).toBeNull();
     expect(requestsTo('GET /packages')).toHaveLength(0);
   });
 
@@ -369,43 +373,43 @@ describe('games', () => {
     answers[PIN_URL] = [OFFLINE, PIN];
     await openSavedOrder(ROBLOX_ORDER);
     await wait(0);
-    expect(screen.getByRole('alert').textContent).toMatch(/cannot reach the server/);
+    expect(screen.getByRole('alert').textContent).toContain(km.errors.NETWORK_ERROR);
 
-    await click('button', 'Try again');
+    await click('button', km.common.tryAgain);
     await wait(0);
     expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
-    expect(screen.getByRole('button', { name: 'Buy again' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: km.newOrder.buyAgain }).disabled).toBe(true);
 
-    await click('checkbox', /I saved my code/);
-    await click('button', 'Buy again');
+    await click('checkbox', km.giftCard.saved);
+    await click('button', km.newOrder.buyAgain);
     await wait(0);
-    expect(screen.getByLabelText('Roblox username').value).toBe('Builder_KH');
-    expect(screen.getByRole('checkbox', { name: /I am 16 or older/ }).checked).toBe(false);
+    expect(screen.getByLabelText(km.roblox.username).value).toBe('Builder_KH');
+    expect(screen.getByRole('checkbox', { name: AGE }).checked).toBe(false);
   });
 
   it('explains that a gift card is out of stock', async () => {
     answers['GET /packages'] = [ok({ packages: [GIFT_CARD] })];
     answers['POST /orders'] = [fail(422, 'PIN_OUT_OF_STOCK')];
     await fillRobloxForm('Builder_KH');
-    await click('checkbox', /I am 16 or older/);
-    await click('button', 'Choose a gift card');
+    await click('checkbox', AGE);
+    await click('button', km.roblox.chooseCard);
     await wait(0);
-    await click('radio', /\$10 Gift Card/);
-    await click('button', /^Pay/);
+    await click('radio', /កាត Roblox \$10/);
+    await click('button', /^បង់ប្រាក់/);
     await wait(0);
 
-    expect(screen.getByRole('alert').textContent).toMatch(/out of stock/);
+    expect(screen.getByRole('alert').textContent).toBe(km.errors.PIN_OUT_OF_STOCK);
   });
 
   it('lets the customer try again when the games cannot be loaded', async () => {
     answers['GET /games'] = [OFFLINE, ok(GAMES)];
     render(<CheckoutPage />);
     await wait(0);
-    expect(screen.getByRole('alert').textContent).toMatch(/cannot reach the server/);
+    expect(screen.getByRole('alert').textContent).toContain(km.errors.NETWORK_ERROR);
 
-    await click('button', 'Try again');
+    await click('button', km.common.tryAgain);
     await wait(0);
-    screen.getByLabelText('User ID');
+    screen.getByLabelText(km.fields.userId);
   });
 });
 
@@ -423,18 +427,18 @@ describe('payment', () => {
     answers[ORDER_URL] = [PAID];
     await openSavedOrder();
 
-    screen.getByText('Checking your order...');
-    expect(screen.queryByTitle('Payment QR')).toBeNull();
+    screen.getByText(km.order.checking);
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
 
     await act(async () => answerPoll());
-    screen.getByText('Payment received. Delivering...');
-    expect(screen.queryByTitle('Payment QR')).toBeNull();
+    screen.getByText(km.order.paid);
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
   });
 
   it('starts over when the saved order has no token', async () => {
     await openSavedOrder({ ...ORDER, public_token: undefined });
 
-    screen.getByLabelText('User ID');
+    screen.getByLabelText(km.fields.userId);
     expect(requests.map(({ url }) => url)).toEqual(['GET /games']);
   });
 
@@ -442,16 +446,16 @@ describe('payment', () => {
     answers[ORDER_URL] = [EXPIRED];
     await openSavedOrder();
 
-    screen.getByText('This payment QR has expired');
-    screen.getByText('If you already paid, please wait or contact support. Do not pay twice.');
-    expect(screen.queryByTitle('Payment QR')).toBeNull();
-    const button = screen.getByRole('button', { name: 'Create new order' });
+    screen.getByText(km.order.expired);
+    screen.getByText(km.newOrder.dontPayTwice);
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
+    const button = screen.getByRole('button', { name: km.newOrder.create });
     expect(button.disabled).toBe(true);
 
-    await click('checkbox', 'I have not paid for this order.');
+    await click('checkbox', km.newOrder.notPaid);
     await user.click(button);
     await wait(0);
-    expect(screen.getByLabelText('User ID').value).toBe('123456789');
+    expect(screen.getByLabelText(km.fields.userId).value).toBe('123456789');
     expect(localStorage).toHaveLength(0);
     expect(requestsTo('POST /orders')).toHaveLength(0);
   });
@@ -461,14 +465,13 @@ describe('payment', () => {
     await openSavedOrder();
     await wait(3);
 
-    expect(screen.getByText(/We received your payment and are reviewing it manually/).textContent).toBe(
-      'We received your payment and are reviewing it manually. Please wait. Do NOT create a new order or pay again.',
-    );
-    expect(screen.queryByRole('button', { name: 'Create new order' })).toBeNull();
+    screen.getByText(km.order.reviewText);
+    screen.getByText(km.order.dontOrderAgain);
+    expect(screen.queryByRole('button', { name: km.newOrder.create })).toBeNull();
 
     await wait(60);
     expect(requestsTo(ORDER_URL)).toHaveLength(2);
-    await click('button', 'Check again');
+    await click('button', km.payment.checkAgain);
     expect(requestsTo(ORDER_URL)).toHaveLength(3);
   });
 
@@ -477,8 +480,8 @@ describe('payment', () => {
     await openSavedOrder();
     await wait(30 * 60);
 
-    expect(screen.queryByTitle('Payment QR')).toBeNull();
-    screen.getByText('The payment time is over. Checking your order...');
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
+    screen.getByText(km.payment.timeOver);
   });
 
   it('stops polling 5 minutes after the QR expired', async () => {
@@ -486,10 +489,10 @@ describe('payment', () => {
     await wait(30 * 60);
     answers[ORDER_URL] = [EXPIRED];
     await wait(4 * 60);
-    screen.getByText(/still checking for a late payment/);
+    screen.getByText(new RegExp(km.order.lateCheck));
 
     await wait(2 * 60);
-    expect(screen.queryByText(/still checking for a late payment/)).toBeNull();
+    expect(screen.queryByText(new RegExp(km.order.lateCheck))).toBeNull();
     const count = requestsTo(ORDER_URL).length;
     await wait(10 * 60);
     expect(requestsTo(ORDER_URL)).toHaveLength(count);
@@ -500,8 +503,8 @@ describe('payment', () => {
     await openSavedOrder();
     await wait(5 * 60 + 5);
 
-    screen.getByText('Delivery takes longer than usual');
-    screen.getByText(/Do NOT create a new order or pay again/);
+    screen.getByText(km.order.delayed);
+    screen.getByText(km.order.dontOrderAgain);
     const count = requestsTo(ORDER_URL).length;
     await wait(60);
     expect(requestsTo(ORDER_URL)).toHaveLength(count);
@@ -511,10 +514,12 @@ describe('payment', () => {
     answers[ORDER_URL] = [PENDING, OFFLINE, PAID];
     await openSavedOrder();
     await wait(3);
-    expect(screen.getByRole('alert').textContent).toMatch(/We keep trying.*do not pay again/);
+    expect(screen.getByRole('alert').textContent).toBe(
+      `${km.errors.NETWORK_ERROR} ${km.payment.keepTrying} ${km.payment.dontPayAgain}`,
+    );
 
     await wait(3);
-    screen.getByText('Payment received. Delivering...');
+    screen.getByText(km.order.paid);
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -533,18 +538,18 @@ describe('payment', () => {
     await openSavedOrder();
     await wait(30);
 
-    screen.getByText('We could not find this order');
-    screen.getByText('If you already paid, please wait or contact support. Do not pay twice.');
+    screen.getByText(km.order.missing);
+    screen.getByText(km.newOrder.dontPayTwice);
     expect(requestsTo(ORDER_URL)).toHaveLength(1);
   });
 
   it('shows the QR image of the gateway and falls back to the QR text', async () => {
     answers[ORDER_URL] = [ok({ data: { ...ORDER, payment: { ...ORDER.payment, qr_image_url: 'https://qr.test/1.png' } } })];
     await openSavedOrder();
-    const image = screen.getByRole('img', { name: 'Payment QR' });
+    const image = screen.getByRole('img', { name: km.payment.qr });
     expect(image.getAttribute('src')).toBe('https://qr.test/1.png');
 
     act(() => image.dispatchEvent(new Event('error')));
-    screen.getByTitle('Payment QR');
+    screen.getByTitle(km.payment.qr);
   });
 });

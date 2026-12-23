@@ -1,6 +1,7 @@
 import Spinner from '../../components/Spinner';
 import StatusPanel from '../../components/StatusPanel';
 import useCountdown from '../../hooks/useCountdown';
+import km from '../../locales/km';
 import { formatCountdown, formatPrice } from '../../utils/format';
 import NewOrderPrompt from './NewOrderPrompt';
 import PaymentQr from './PaymentQr';
@@ -9,33 +10,36 @@ export default function PendingPayment({ order, onNewOrder }) {
   const millisecondsLeft = useCountdown(order.localExpiresAt);
 
   if (millisecondsLeft === 0) {
-    return <StatusPanel tone="progress" title="The payment time is over. Checking your order..." />;
+    return <StatusPanel tone="progress" title={km.payment.timeOver} />;
   }
 
   return (
     <div className="space-y-4">
       <div className="text-center">
-        <h2 className="text-lg font-bold">Scan to pay with KHQR</h2>
+        <h2 className="text-lg font-bold">{km.payment.scan}</h2>
         <p className="text-xl font-bold text-indigo-700">{formatPrice(order.amount_usd, order.amount_khr)}</p>
       </div>
       <PaymentQr payment={order.payment} />
       <p className="text-center">
-        This QR expires in{' '}
+        {km.payment.timeLeft}{' '}
         <strong role="timer" className="tabular-nums">
           {formatCountdown(millisecondsLeft)}
         </strong>
       </p>
-      <p className="text-center text-sm text-slate-600">
-        Scan it with your bank app. Paying on this phone? Take a screenshot and open it in your bank app.
-      </p>
+      <ol className="list-decimal space-y-1 pl-6 text-sm text-slate-700">
+        {km.payment.instructions.map((instruction) => (
+          <li key={instruction}>{instruction}</li>
+        ))}
+      </ol>
+      <p className="text-sm text-slate-600">{km.payment.samePhone}</p>
       <div className="space-y-1 rounded-xl bg-indigo-50 p-3 text-sm text-indigo-900">
         <p role="status" className="flex items-center gap-2 font-semibold">
-          <Spinner /> Waiting for your payment...
+          <Spinner /> {km.payment.waiting}
         </p>
-        <p>Pay only once. This page updates by itself, up to a minute after you pay.</p>
+        <p>{km.payment.payOnce}</p>
       </div>
       <details className="text-sm">
-        <summary className="cursor-pointer py-1 text-slate-600">Wrong package or player?</summary>
+        <summary className="cursor-pointer py-1 text-slate-600">{km.payment.wrongOrder}</summary>
         <div className="pt-2">
           <NewOrderPrompt onConfirm={onNewOrder} />
         </div>

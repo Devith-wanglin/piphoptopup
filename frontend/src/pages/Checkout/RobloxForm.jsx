@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import km from '../../locales/km';
 import { isRobloxUsername } from '../../utils/playerId';
 
 const TERMS_URL = 'https://www.roblox.com/info/terms';
@@ -18,10 +19,8 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
   const handleSubmit = (event) => {
     event.preventDefault();
     const found = {
-      ...(!isRobloxUsername(username) && {
-        username: 'Enter your Roblox username: 3 to 20 letters, digits or one underscore.',
-      }),
-      ...(!isAgeConfirmed && { age: 'You must be 16 or older and accept the terms to buy this gift card.' }),
+      ...(!isRobloxUsername(username) && { username: km.roblox.usernameRule }),
+      ...(!isAgeConfirmed && { age: km.roblox.ageRule }),
     };
 
     setErrors(found);
@@ -34,7 +33,7 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
     <form noValidate onSubmit={handleSubmit}>
       <FieldGroup className="gap-4">
         <Field data-invalid={Boolean(errors.username)} className="gap-2">
-          <FieldLabel htmlFor="username">Roblox username</FieldLabel>
+          <FieldLabel htmlFor="username">{km.roblox.username}</FieldLabel>
           <Input
             id="username"
             type="text"
@@ -49,9 +48,7 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
           />
           {errors.username && <FieldError id="username-error">{errors.username}</FieldError>}
         </Field>
-        <FieldDescription>
-          You get a gift card code on this page after you pay. We never ask for your Roblox password.
-        </FieldDescription>
+        <FieldDescription>{km.roblox.hint}</FieldDescription>
         <Field data-invalid={Boolean(errors.age)} className="gap-2">
           <label className="flex items-start gap-3 text-sm">
             <input
@@ -63,17 +60,17 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
               className="h-5 w-5 shrink-0 accent-indigo-600"
             />
             <span>
-              I am 16 or older and I accept the{' '}
+              {km.roblox.ageConfirm}{' '}
               <a href={TERMS_URL} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 underline">
-                Roblox Terms of Use
+                {km.roblox.terms}
               </a>
-              .
+              ។
             </span>
           </label>
           {errors.age && <FieldError id="age-error">{errors.age}</FieldError>}
         </Field>
         <Button type="submit" size="lg">
-          Choose a gift card
+          {km.roblox.chooseCard}
         </Button>
       </FieldGroup>
     </form>

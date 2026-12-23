@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
 import { fail, OFFLINE, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
 
@@ -82,7 +83,7 @@ describe('packages', () => {
     expect(screen.getByLabelText('Price (USD)').value).toBe('0');
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByText(/cannot reach the server/);
+    await screen.findByText(km.errors.NETWORK_ERROR);
     expect(screen.queryByText('The price must be at least 0.01.')).toBeNull();
   });
 

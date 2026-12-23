@@ -9,6 +9,20 @@ export default {
   content: ['./index.html', './src/**/*.{js,jsx}'],
   theme: {
     extend: {
+      // The production CSP blocks fonts from other sites, so these are fonts that phones and computers already have.
+      // Latin letters use the first ones. Khmer letters use the Khmer font of Android, Apple or Windows.
+      fontFamily: {
+        sans: ['system-ui', '-apple-system', '"Segoe UI"', 'Roboto', '"Noto Sans Khmer"', '"Khmer Sangam MN"', '"Leelawadee UI"', '"Khmer UI"', 'sans-serif'],
+      },
+      // Khmer letters have parts above and below the line, so the lines need more room than in Tailwind.
+      fontSize: {
+        xs: ['0.8125rem', '1.375rem'],
+        sm: ['0.875rem', '1.5rem'],
+        base: ['1rem', '1.75rem'],
+        lg: ['1.125rem', '2rem'],
+        xl: ['1.25rem', '2.125rem'],
+        '2xl': ['1.5rem', '2.5rem'],
+      },
       colors: {
         background: themeColor('background'),
         foreground: themeColor('foreground'),

@@ -1,9 +1,11 @@
+import km from '../../locales/km';
+
 const SUPPORT_URL = import.meta.env.VITE_SUPPORT_URL;
 
 export default function SupportNote({ orderNumber }) {
   return (
     <p className="text-sm text-slate-600">
-      Need help?{' '}
+      {km.support.needHelp}{' '}
       {SUPPORT_URL ? (
         <a
           href={SUPPORT_URL}
@@ -11,12 +13,12 @@ export default function SupportNote({ orderNumber }) {
           rel="noreferrer"
           className="font-semibold text-indigo-700 underline"
         >
-          Contact support
+          {km.support.contact}
         </a>
       ) : (
-        'Contact support'
+        km.support.contact
       )}{' '}
-      and send this order number: <strong className="whitespace-nowrap">{orderNumber}</strong>
+      {km.support.sendNumber} <strong className="whitespace-nowrap">{orderNumber}</strong>
     </p>
   );
 }

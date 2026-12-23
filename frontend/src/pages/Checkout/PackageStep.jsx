@@ -6,6 +6,7 @@ import Button from '../../components/Button';
 import PackageCard from '../../components/PackageCard';
 import Spinner from '../../components/Spinner';
 import useFetch from '../../hooks/useFetch';
+import km from '../../locales/km';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { formatPrice } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
@@ -57,27 +58,27 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           onClick={onBack}
           className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
         >
-          Change
+          {km.packages.changePlayer}
         </button>
       </div>
 
-      <h2 className="text-lg font-bold">Choose a package</h2>
+      <h2 className="text-lg font-bold">{km.packages.choose}</h2>
       {isLoading && (
         <p role="status" className="flex items-center gap-2 text-slate-500">
-          <Spinner /> Loading packages...
+          <Spinner /> {km.packages.loading}
         </p>
       )}
       {listError && (
         <Alert>
           <p>{getErrorMessage(listError)}</p>
           <Button variant="secondary" onClick={reload}>
-            Try again
+            {km.common.tryAgain}
           </Button>
         </Alert>
       )}
-      {data?.packages.length === 0 && <p className="text-slate-500">No packages are available right now.</p>}
+      {data?.packages.length === 0 && <p className="text-slate-500">{km.packages.none}</p>}
       {data && (
-        <div role="radiogroup" aria-label="Packages" className="grid grid-cols-2 gap-3">
+        <div role="radiogroup" aria-label={km.fields.package} className="grid grid-cols-2 gap-3">
           {data.packages.map((pkg) => (
             <PackageCard
               key={pkg.id}
@@ -96,8 +97,8 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           {selected && (
             <Button isLoading={isCreating} onClick={handleCreateOrder}>
               {isCreating
-                ? 'Creating your order...'
-                : `Pay ${formatPrice(selected.sell_price_usd, selected.sell_price_khr)}`}
+                ? km.packages.creatingOrder
+                : km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}
             </Button>
           )}
         </div>

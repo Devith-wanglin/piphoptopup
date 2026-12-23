@@ -1,5 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
 import { orderList } from '../../testing/adminData';
 import { fail, OFFLINE, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -34,9 +35,9 @@ describe('login', () => {
   });
 
   it.each([
-    ['a wrong password', fail(401, 'UNAUTHENTICATED'), 'Wrong email or password.'],
-    ['too many attempts', fail(429, 'RATE_LIMITED'), 'Too many requests. Please wait a minute and try again.'],
-    ['a lost connection', OFFLINE, 'We cannot reach the server. Please check your internet connection.'],
+    ['a wrong password', fail(401, 'UNAUTHENTICATED'), km.errors.UNAUTHENTICATED],
+    ['too many attempts', fail(429, 'RATE_LIMITED'), km.errors.RATE_LIMITED],
+    ['a lost connection', OFFLINE, km.errors.NETWORK_ERROR],
   ])('explains %s', async (_, answer, message) => {
     const { user } = openAdmin('/admin/login', { 'POST /login': [answer] }, { isLoggedIn: false });
     await logIn(user);

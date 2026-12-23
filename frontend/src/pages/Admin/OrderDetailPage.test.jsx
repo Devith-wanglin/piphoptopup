@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
 import { ORDER } from '../../testing/adminData';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -157,7 +158,7 @@ describe('order', () => {
   it('reports an unknown order', async () => {
     openAdmin('/admin/orders/999', { 'GET /orders/999': [fail(404, 'ORDER_NOT_FOUND')] });
 
-    await screen.findByText('We could not find this order.');
+    await screen.findByText(km.errors.ORDER_NOT_FOUND);
   });
 
   it('shows how a Roblox order was delivered, with a masked PIN', async () => {
