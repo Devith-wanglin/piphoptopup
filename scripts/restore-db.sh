@@ -71,7 +71,7 @@ The shop takes no orders for one or two minutes.
 load() {
   local loaded special
 
-  say 'Loading the backup into a second database. The shop still runs.'
+  say 'Loading the backup into a second database. The shop does not change yet.'
   sql "DROP DATABASE IF EXISTS \`$new\`; DROP DATABASE IF EXISTS \`$old\`; CREATE DATABASE \`$new\`"
   gzip -dc -- "$1" | in_mysql mysql -u root "$new" || fail 'MySQL could not load the backup.'
 
