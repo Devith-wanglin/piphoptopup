@@ -45,9 +45,13 @@ No component contains Khmer words of its own.
 | to deliver | `ផ្ញើ` | | |
 | gift card | `កាត Roblox` | | |
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
+| how a game is delivered, on its card | `តាម ID`, `កូដ USD` | | Three cards stand next to each other on a phone, so these two must be very short |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |
+| receipt | `បង្កាន់ដៃ` | | |
+| instantly | `ភ្លាមៗ` | | |
+| password | `ពាក្យសម្ងាត់` | | We only write it to say that we never ask for it |
 | expired | `ផុតកំណត់` | | |
 | to choose, to check | `ជ្រើសរើស`, `ពិនិត្យ` | | |
 | to copy, copied | `ចម្លង`, `បានចម្លង` | | |

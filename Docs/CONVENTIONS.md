@@ -192,7 +192,7 @@ src/
 ├── pages/        ← route-level components
 ├── components/   ← reusable UI
 │   └── ui/       ← shadcn/ui components
-├── lib/          ← cn() for the shadcn/ui components
+├── lib/          ← cn() for the shadcn/ui components, spring animation
 ├── api/          ← axios client + endpoint functions
 ├── hooks/        ← custom hooks
 ├── utils/        ← pure helpers
