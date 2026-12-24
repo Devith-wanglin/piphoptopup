@@ -4,17 +4,17 @@ import ChoiceCard from '../../components/ChoiceCard';
 import km from '../../locales/km';
 import GameEmblem from './GameEmblem';
 
-const LOOKS = {
-  mlbb: { gradient: 'from-amber-400/40 via-cyan-500/20', delivery: km.games.direct },
-  freefire: { gradient: 'from-orange-500/45 via-rose-700/20', delivery: km.games.direct },
-  roblox: { gradient: 'from-red-500/40 via-slate-400/20', delivery: km.games.code },
+const GRADIENTS = {
+  mlbb: 'from-amber-400/40 via-cyan-500/20',
+  freefire: 'from-orange-500/45 via-rose-700/20',
+  roblox: 'from-red-500/40 via-slate-400/20',
 };
 
 export default function GamePicker({ games, value, onChange }) {
   return (
     <AnimatedBackgroundGroup>
       <div role="radiogroup" aria-label={km.fields.game} className="grid auto-cols-fr grid-flow-col gap-2.5 sm:gap-4">
-        {games.map(({ slug, name }) => (
+        {games.map(({ slug, name, delivery_types: deliveryTypes }) => (
           <ChoiceCard
             key={slug}
             name="game"
@@ -28,7 +28,7 @@ export default function GamePicker({ games, value, onChange }) {
           >
             <span
               aria-hidden="true"
-              className={`absolute inset-0 -z-20 rounded-[inherit] bg-gradient-to-b to-transparent opacity-60 transition-opacity duration-300 peer-checked:opacity-100 ${LOOKS[slug].gradient}`}
+              className={`absolute inset-0 -z-20 rounded-[inherit] bg-gradient-to-b to-transparent opacity-60 transition-opacity duration-300 peer-checked:opacity-100 ${GRADIENTS[slug]}`}
             />
             <GameEmblem slug={slug} className="size-12 drop-shadow-lg sm:size-16" />
             <span
@@ -38,7 +38,7 @@ export default function GamePicker({ games, value, onChange }) {
               {name}
             </span>
             <Badge id={`game-${slug}-delivery`} variant="outline" className="mt-auto border-white/15 bg-black/30 px-2">
-              {LOOKS[slug].delivery}
+              {deliveryTypes.includes('pin_stock') ? km.games.code : km.games.direct}
             </Badge>
           </ChoiceCard>
         ))}

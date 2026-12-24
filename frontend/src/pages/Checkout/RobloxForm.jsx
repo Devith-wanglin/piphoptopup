@@ -10,10 +10,10 @@ import CtaButton from './CtaButton';
 const TERMS_URL = 'https://www.roblox.com/info/terms';
 
 /**
- * Roblox is sold as a gift card code, which works for every account. So the username is not looked up,
- * but the customer has to confirm the age and the terms first. The server checks both again.
+ * The username is not looked up here. A gift card works for every account, and for Robux the server checks the name when
+ * the order is created. The customer has to confirm the age and the terms first. The server checks both again.
  */
-export default function RobloxForm({ initialPlayer, onConfirm }) {
+export default function RobloxForm({ game, initialPlayer, onConfirm }) {
   const [username, setUsername] = useState(initialPlayer?.playerId ?? '');
   const [isAgeConfirmed, setIsAgeConfirmed] = useState(false);
   const [hasTried, setHasTried] = useState(false);
@@ -57,7 +57,9 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
           />
           {errors.username && <FieldError id="username-error">{errors.username}</FieldError>}
         </Field>
-        <FieldDescription>{km.roblox.hint}</FieldDescription>
+        <FieldDescription>
+          {game.delivery_types.includes('pin_stock') && km.roblox.codeHint} {km.roblox.passwordHint}
+        </FieldDescription>
         <Field data-invalid={Boolean(errors.age)} className="gap-2">
           <CheckboxCard
             id="age"
@@ -79,7 +81,9 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
           </CheckboxCard>
           {errors.age && <FieldError id="age-error">{errors.age}</FieldError>}
         </Field>
-        <CtaButton type="submit">{km.roblox.chooseCard}</CtaButton>
+        <CtaButton type="submit">
+          {game.delivery_types.includes('api_direct') ? km.packages.choose : km.roblox.chooseCard}
+        </CtaButton>
       </FieldGroup>
     </form>
   );

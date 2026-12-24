@@ -24,6 +24,7 @@ class FreeFireOrderTest extends TestCase
         'status' => 'pending_payment',
         'game' => 'freefire',
         'package_name' => '100 Diamonds',
+        'delivery_type' => 'api_direct',
         'player_id' => '1234567890',
         'zone_id' => null,
         'player_name' => 'FFPlayer7890',

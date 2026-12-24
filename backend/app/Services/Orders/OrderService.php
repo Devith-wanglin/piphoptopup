@@ -17,9 +17,11 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Services\Games\FreeFireService;
 use App\Services\Games\MlbbService;
+use App\Services\Games\RobloxService;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Supplier\RobloxPinDriver;
+use App\Services\Supplier\SmileOneService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -32,10 +34,12 @@ class OrderService
     public function __construct(
         private readonly MlbbService $mlbb,
         private readonly FreeFireService $freeFire,
+        private readonly RobloxService $roblox,
         private readonly BakongService $bakong,
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
         private readonly RobloxPinDriver $robloxPins,
+        private readonly SmileOneService $supplier,
     ) {}
 
     /**
@@ -53,13 +57,12 @@ class OrderService
     public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId, bool $ageVerified = false): array
     {
         $package = $this->findActivePackage($gameSlug, $packageId);
-        $isRoblox = $gameSlug === Game::ROBLOX;
 
-        if ($isRoblox) {
+        if ($package->isGiftCard()) {
             $this->robloxPins->assertCanDeliver($package);
         }
 
-        $player = $this->verifyPlayer($gameSlug, $playerId, $zoneId);
+        $player = $this->verifyPlayer($package, $playerId, $zoneId);
 
         $order = new Order([
             'order_number' => $this->orderNumbers->nextFor(now()),
@@ -70,7 +73,7 @@ class OrderService
             'payment_method' => 'bakong',
             'expires_at' => now()->addMinutes(self::EXPIRY_MINUTES),
             'status' => OrderStatus::PendingPayment,
-            'age_verified' => $isRoblox && $ageVerified,
+            'age_verified' => $gameSlug === Game::ROBLOX && $ageVerified,
         ]);
         $order->game()->associate($package->game);
         $order->package()->associate($package);
@@ -82,6 +85,12 @@ class OrderService
             'qr_image_url' => $payment['qr_image_url'],
             'expires_at' => $payment['expires_at'],
         ]);
+
+        // Last, because it may ask the supplier over the network. The customer has not seen the QR yet.
+        if (! $package->isGiftCard()) {
+            $this->supplier->assertCanDeliver($package);
+        }
+
         DB::transaction(fn (): bool => $order->save());
 
         // The only answer with the token, which also opens the PIN of a gift card.
@@ -190,14 +199,20 @@ class OrderService
      * @throws InvalidPlayerException
      * @throws LookupUnavailableException
      */
-    private function verifyPlayer(string $gameSlug, string $playerId, ?string $zoneId): array
+    private function verifyPlayer(Package $package, string $playerId, ?string $zoneId): array
     {
         // A gift card works for every account, so the username is only a help for support and is not looked up.
-        if ($gameSlug === Game::ROBLOX) {
+        if ($package->isGiftCard()) {
             return ['player_id' => $playerId, 'zone_id' => null, 'player_name' => $playerId];
         }
 
-        if ($gameSlug === 'freefire') {
+        if ($package->game->slug === Game::ROBLOX) {
+            $player = $this->roblox->lookupPlayer($playerId);
+
+            return ['player_id' => $player['username'], 'zone_id' => null, 'player_name' => $player['display_name']];
+        }
+
+        if ($package->game->slug === 'freefire') {
             $player = $this->freeFire->lookupPlayer($playerId);
 
             return ['player_id' => $player['uid'], 'zone_id' => null, 'player_name' => $player['nickname']];
@@ -259,6 +274,7 @@ class OrderService
             'status' => $order->status->value,
             'game' => $order->game->slug,
             'package_name' => $order->package->name,
+            'delivery_type' => $order->package->delivery_type,
             'player_id' => $order->player_id,
             'zone_id' => $order->zone_id,
             'player_name' => $order->player_name,

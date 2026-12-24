@@ -47,6 +47,7 @@ class CreateOrderTest extends TestCase
                 'status' => 'pending_payment',
                 'game' => 'mlbb',
                 'package_name' => '56 Diamonds',
+                'delivery_type' => 'api_direct',
                 'player_id' => '123456789',
                 'zone_id' => '1234',
                 'player_name' => 'Player6789',

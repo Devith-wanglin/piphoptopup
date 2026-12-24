@@ -9,6 +9,7 @@ use App\Exceptions\PackageNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Suppliers\TopixCatalog;
 
 class AdminPackageService
 {
@@ -43,7 +44,7 @@ class AdminPackageService
         $package = $game->packages()->create([
             'is_active' => true,
             ...$this->toColumns($data),
-            'delivery_type' => $game->slug === Game::ROBLOX ? 'pin_stock' : 'api_direct',
+            'delivery_type' => $this->deliveryType($game, $data['primary_sku']),
         ]);
 
         return $this->present($package);
@@ -59,10 +60,20 @@ class AdminPackageService
      */
     public function update(string $id, array $data): array
     {
-        $package = Package::find($id) ?? throw new PackageNotFoundException;
-        $package->update($this->toColumns($data));
+        $package = Package::with('game')->find($id) ?? throw new PackageNotFoundException;
+        $package->fill($this->toColumns($data));
+        $package->delivery_type = $this->deliveryType($package->game, $package->primary_sku);
+        $package->save();
 
         return $this->present($package);
+    }
+
+    /**
+     * For Roblox, the SKU decides: Robux go to the account of the player, and everything else is a gift card.
+     */
+    private function deliveryType(Game $game, string $sku): string
+    {
+        return $game->slug === Game::ROBLOX && ! TopixCatalog::isRobux($sku) ? Package::GIFT_CARD : Package::TOP_UP;
     }
 
     /**

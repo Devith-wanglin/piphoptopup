@@ -163,7 +163,8 @@ const kmAdmin = {
     priceUsd: 'តម្លៃលក់ (USD)',
     profitPerSale: 'ប្រាក់ចំណេញក្នុងការលក់ម្ដង៖',
     backupSku: 'Backup SKU (បើមាន)',
-    robloxSku: 'SKU កំណត់តម្លៃកាត។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។',
+    robloxSku:
+      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក ហើយ robux_viaid:100 ផ្ញើ 100 Robux តាម Topix។',
     badgeNote: 'កំណត់ចំណាំលើកញ្ចប់ (បើមាន)',
     badgeNoteExample: 'ទិញបានម្ដងគត់ក្នុងមួយគណនី',
     isActive: 'កំពុងលក់៖ អតិថិជនអាចទិញកញ្ចប់នេះបាន',

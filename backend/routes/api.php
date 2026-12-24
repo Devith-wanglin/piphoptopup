@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\MlbbController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
+use App\Http\Controllers\Api\TopixWebhookController;
 use Illuminate\Support\Facades\Route;
 
 // Limits are per IP address. The third value gives a limit its own counter. Without it, all of them would share one.
@@ -31,6 +32,9 @@ Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken'])->
 
 // POST, because the token that opens a PIN must not be part of the address. Addresses end up in logs.
 Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->middleware('throttle:20,1,order-pin');
+
+// Protected by its signature. All requests come from the servers of Topix, so the limit is higher than for a customer.
+Route::post('/webhooks/topix', TopixWebhookController::class)->middleware('throttle:300,1,topix-webhook');
 
 Route::prefix('admin')->group(function (): void {
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');

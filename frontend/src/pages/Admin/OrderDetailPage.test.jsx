@@ -121,12 +121,12 @@ describe('order', () => {
 
   // The supplier may have delivered it already, so the usual advice could deliver or refund it a second time.
   it.each([
-    ['mlbb', kmAdmin.review.byHandUnclear, kmAdmin.review.byHand],
-    ['roblox', kmAdmin.review.withPinUnclear, kmAdmin.review.withPin],
-  ])('sends the admin to the supplier first when the delivery of a %s order is unclear', async (game, advice, usual) => {
-    await openOrder({
-      'GET /orders/7': [ok({ data: { ...ORDER, game, failure_reason: 'delivery_unclear', transactions: [] } })],
-    });
+    ['top-up', 'mlbb', 'api_direct', kmAdmin.review.byHandUnclear, kmAdmin.review.byHand],
+    ['Robux', 'roblox', 'api_direct', kmAdmin.review.byHandUnclear, kmAdmin.review.byHand],
+    ['gift card', 'roblox', 'pin_stock', kmAdmin.review.withPinUnclear, kmAdmin.review.withPin],
+  ])('sends the admin to the supplier first when the delivery of a %s is unclear', async (_, game, deliveryType, advice, usual) => {
+    const order = { ...ORDER, game, delivery_type: deliveryType, failure_reason: 'delivery_unclear', transactions: [] };
+    await openOrder({ 'GET /orders/7': [ok({ data: order })] });
 
     screen.getByText(kmAdmin.review.reasons.delivery_unclear);
     screen.getByText(advice);
@@ -210,9 +210,17 @@ describe('order', () => {
     within(success).getByText('$10.00');
   });
 
+  it('shows our own reference when the supplier has not given one', async () => {
+    const order = { ...ORDER, failure_reason: 'delivery_unclear', fulfillment_ref: null, transactions: [] };
+    await openOrder({ 'GET /orders/7': [ok({ data: { ...order, fulfillment_request_ref: 'TOPUKH-1-a' } })] });
+
+    expect(screen.getByText(kmAdmin.order.supplierReference).nextSibling.textContent).toBe('TOPUKH-1-a');
+  });
+
   it('asks for codes before a Roblox order without a PIN can be completed', async () => {
+    const order = { ...ORDER, game: 'roblox', delivery_type: 'pin_stock', failure_reason: 'out_of_stock', transactions: [] };
     const { user } = await openOrder({
-      'GET /orders/7': [ok({ data: { ...ORDER, game: 'roblox', failure_reason: 'out_of_stock', transactions: [] } })],
+      'GET /orders/7': [ok({ data: order })],
       'PATCH /orders/7/status': [fail(422, 'PIN_OUT_OF_STOCK')],
     });
     screen.getByText(kmAdmin.review.reasons.out_of_stock);

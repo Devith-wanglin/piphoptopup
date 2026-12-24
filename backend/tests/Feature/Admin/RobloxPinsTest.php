@@ -192,6 +192,33 @@ class RobloxPinsTest extends TestCase
         $this->postJson(self::URL, ['value_usd' => 50, 'codes' => ['AAAA-1111-2222']])->assertStatus(201);
     }
 
+    public function test_the_sku_decides_whether_a_roblox_package_is_a_gift_card(): void
+    {
+        $id = $this->postJson('/api/admin/packages', [
+            'game_id' => $this->createRobloxOrder()->game_id,
+            'name' => '100 Robux',
+            'primary_sku' => 'robux_viaid:100',
+            'cost_price' => '1.00',
+            'sell_price_usd' => '1.20',
+        ])->assertStatus(201)->assertJsonPath('data.delivery_type', 'api_direct')->json('data.id');
+
+        $this->patchJson("/api/admin/packages/{$id}", ['primary_sku' => 'RBX-PIN-50'])->assertJsonPath('data.delivery_type', 'pin_stock');
+        $this->patchJson("/api/admin/packages/{$id}", ['primary_sku' => 'robux_viaid:200'])->assertJsonPath('data.delivery_type', 'api_direct');
+        $this->patchJson("/api/admin/packages/{$id}", ['name' => '200 Robux'])->assertJsonPath('data.delivery_type', 'api_direct');
+    }
+
+    public function test_robux_that_were_sent_by_hand_take_no_pin_from_the_stock(): void
+    {
+        $order = $this->createRobloxOrder(['status' => OrderStatus::ManualReview]);
+        $order->package->update(['primary_sku' => 'robux_viaid:100', 'delivery_type' => 'api_direct']);
+        $pin = PinCode::factory()->create();
+
+        $this->settle($order, 'completed')->assertStatus(200);
+
+        $this->assertSame(OrderStatus::Completed, $order->fresh()->status);
+        $this->assertSame(PinCodeStatus::Available, $pin->fresh()->status);
+    }
+
     public function test_the_test_codes_only_exist_in_local_development(): void
     {
         foreach (['production', 'staging', 'testing'] as $environment) {

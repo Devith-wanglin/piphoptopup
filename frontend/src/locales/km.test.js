@@ -116,13 +116,16 @@ describe('texts of the server', () => {
     ['2195 Diamonds', 'ពេជ្រ 2195 គ្រាប់'],
     ['$10 Gift Card', 'កាត Roblox $10'],
     ['1-5 seconds', '1-5 វិនាទី'],
+    ['1-3 minutes', '1-3 នាទី'],
+    ['Up to 7 days', 'យ៉ាងយូរ 7 ថ្ងៃ'],
+    ['First top-up bonus', 'បន្ថែមពេជ្រ ពេលបញ្ចូលលើកដំបូង'],
     ['Max stack 10 weeks', 'ទិញបន្តគ្នាបានយ៉ាងច្រើន 10 សប្ដាហ៍'],
     ['Gift card code in USD. You redeem it yourself at roblox.com/redeem', 'កាតជាប្រាក់ដុល្លារ (USD)។ អ្នកបំពេញលេខកូដដោយខ្លួនឯងនៅ roblox.com/redeem'],
   ])('translates %s', (english, khmer) => {
     expect(translate(english)).toBe(khmer);
   });
 
-  it.each(['Weekly Diamond Pass', '100 Diamonds + 10 Bonus', 'ពេជ្រ 100', null])('keeps %s', (text) => {
+  it.each(['Weekly Diamond Pass', '100 Robux', '100 Diamonds + 10 Bonus', 'ពេជ្រ 100', null])('keeps %s', (text) => {
     expect(translate(text)).toBe(text);
   });
 });

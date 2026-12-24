@@ -54,6 +54,7 @@ class AdminOrdersTest extends TestCase
                     'status' => 'completed',
                     'game' => 'mlbb',
                     'package_name' => '56 Diamonds',
+                    'delivery_type' => 'api_direct',
                     'player_id' => '123456789',
                     'zone_id' => '1234',
                     'player_name' => 'ProGamerKH',
@@ -183,6 +184,7 @@ class AdminOrdersTest extends TestCase
                 'payment_mismatch_notes' => null,
                 'game' => 'mlbb',
                 'package_name' => '56 Diamonds',
+                'delivery_type' => 'api_direct',
                 'player_id' => '123456789',
                 'zone_id' => '1234',
                 'player_name' => 'ProGamerKH',
@@ -201,6 +203,7 @@ class AdminOrdersTest extends TestCase
                 'fulfillment_method' => null,
                 'fulfillment_supplier' => null,
                 'fulfillment_ref' => null,
+                'fulfillment_request_ref' => null,
                 'pin' => null,
                 'fulfillment_attempts' => [],
                 'transactions' => [

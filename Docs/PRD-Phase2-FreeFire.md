@@ -38,8 +38,9 @@ POST /api/freefire/lookup   → { valid, nickname, uid, server, region }
 
 ## Launch Blockers
 Free Fire has the same blockers as Phase 1. The complete list is in `PRD-Phase1-MLBB.md`. Two of them are new:
-- The mock lookup must be replaced: `FREE_FIRE_LOOKUP_DRIVER=smileone` + real credentials. With the mock driver, production lookups and orders for Free Fire return 503.
-- The package prices are placeholders until the real Smile.one list is known.
+- The mock lookup and the mock delivery must be replaced. Topix can do both (`FREE_FIRE_LOOKUP_DRIVER=topix` and `SUPPLIER_DRIVER=topix`, with its product `freefire_sg` for the SG server). With the mock driver, production lookups and orders for Free Fire return 503.
+- Topix does not say from which region an account is. Check with real Cambodian accounts that `freefire_sg` finds and tops them up.
+- The package prices are placeholders until the real list of the supplier is known.
 
 ## Definition of Done
 Both games live, shared order flow, admin can filter by game

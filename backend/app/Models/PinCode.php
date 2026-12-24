@@ -9,6 +9,7 @@ use Database\Factories\PinCodeFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use SensitiveParameter;
 
 /**
  * A gift card code from our own stock. Whoever knows the code can use it, so never log or show it in full.
@@ -55,7 +56,7 @@ class PinCode extends Model
      * Value of code_hash. The same code with other dashes or letter case has the same hash. The key keeps anyone with a copy of the
      * database from finding short codes by trying all of them.
      */
-    public static function hashOf(string $code): string
+    public static function hashOf(#[SensitiveParameter] string $code): string
     {
         return hash_hmac('sha256', strtoupper(str_replace('-', '', $code)), (string) config('app.key'));
     }

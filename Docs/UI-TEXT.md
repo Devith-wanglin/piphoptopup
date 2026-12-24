@@ -44,8 +44,9 @@ No component contains Khmer words of its own.
 | to fill in a form | `បំពេញ` | `បញ្ចូល` | That word means "to top up" here |
 | to deliver | `ផ្ញើ` | | |
 | gift card | `កាត Roblox` | | |
+| Robux | `100 Robux` | `កាត` | Robux go into the account. A gift card is a code |
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
-| how a game is delivered, on its card | `តាម ID`, `កូដ USD` | | Three cards stand next to each other on a phone, so these two must be very short |
+| how a game is delivered, on its card | `តាម ID` (into the account), `កូដ USD` (a gift card) | | Three cards stand next to each other on a phone, so these two must be very short |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |
@@ -81,7 +82,7 @@ No component contains Khmer words of its own.
 | `pending_payment` | `ស្កេន KHQR ដើម្បីបង់ប្រាក់` | `រង់ចាំបង់ប្រាក់` |
 | `paid` | `បានទទួលប្រាក់ហើយ។ កំពុងផ្ញើជូនអ្នក...` | `បានបង់ប្រាក់` |
 | `processing` | the same as for `paid` | `កំពុងផ្ញើ` |
-| `completed` | `បញ្ចូលបានជោគជ័យ`, for Roblox `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
+| `completed` | `បញ្ចូលបានជោគជ័យ`, for a Roblox gift card `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
 | `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
 | `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
@@ -93,7 +94,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 ## 5. What Stays English
 
 - Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong and KHQR.
-- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there.
+- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, Robux, Gamepass and Pending stay as Roblox writes them.
 - Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.
 - What the server writes down for admins: error messages of suppliers and notes about payment problems.
 

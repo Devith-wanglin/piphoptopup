@@ -39,6 +39,7 @@ class Order extends Model
         'fulfillment_method',
         'fulfillment_supplier',
         'fulfillment_ref',
+        'fulfillment_request_ref',
         'age_verified',
         'paid_at',
         'payment_mismatch_flag',
@@ -60,6 +61,17 @@ class Order extends Model
         static::creating(function (Order $order): void {
             $order->public_token ??= (string) Str::uuid();
         });
+    }
+
+    /**
+     * What a supplier uses to recognize this order when it is sent again, so it must never change.
+     *
+     * Order numbers start again in another database, for example on a test server with the same supplier account. The end
+     * of the key keeps such orders apart. It is a hash, because the token itself is a secret.
+     */
+    public function idempotencyKey(): string
+    {
+        return $this->order_number.'-'.substr(hash('sha256', (string) $this->public_token), 0, 12);
     }
 
     /**

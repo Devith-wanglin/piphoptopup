@@ -10,9 +10,11 @@ import useFetch from '../../hooks/useFetch';
 import km from '../../locales/km';
 import { formatPrice } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
+import { isRobux } from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
+import RobuxNotice from './RobuxNotice';
 
 const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 
@@ -79,6 +81,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
       )}
       {listError && <ErrorAlert error={listError} onRetry={reload} />}
       {data?.packages.length === 0 && <p className="text-muted-foreground">{km.packages.none}</p>}
+      {data?.packages.some((pkg) => isRobux(game.slug, pkg.delivery_type)) && <RobuxNotice username={player.playerId} />}
       {data && (
         <AnimatedBackgroundGroup>
           <div

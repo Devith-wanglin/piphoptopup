@@ -14,7 +14,7 @@ export default function ReviewActions({ order, onSettled }) {
     <>
       <Alert tone="warning">
         <p className="font-semibold">{kmAdmin.review.reasons[order.failure_reason] ?? kmAdmin.review.otherReason}</p>
-        <p>{order.game === 'roblox' ? withPin : byHand}</p>
+        <p>{order.delivery_type === 'pin_stock' ? withPin : byHand}</p>
         <div className="flex flex-wrap gap-3">
           <Button size="small" onClick={() => setStatus('completed')}>
             {kmAdmin.review.markCompleted}

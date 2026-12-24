@@ -6,6 +6,7 @@ namespace Tests\Feature\Api;
 
 use App\Models\Game;
 use Database\Seeders\GameSeeder;
+use Database\Seeders\PackageSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -27,6 +28,7 @@ class ListGamesTest extends TestCase
                         'input_type' => 'uid_zone',
                         'region_notice' => 'Global / Cambodia',
                         'is_active' => true,
+                        'delivery_types' => [],
                     ],
                     [
                         'slug' => 'freefire',
@@ -34,6 +36,7 @@ class ListGamesTest extends TestCase
                         'input_type' => 'uid',
                         'region_notice' => 'Supports KH / SG / MY / PH accounts',
                         'is_active' => true,
+                        'delivery_types' => [],
                     ],
                     [
                         'slug' => 'roblox',
@@ -41,9 +44,31 @@ class ListGamesTest extends TestCase
                         'input_type' => 'username',
                         'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
                         'is_active' => true,
+                        'delivery_types' => [],
                     ],
                 ],
             ]);
+    }
+
+    public function test_it_says_how_the_active_packages_of_a_game_are_delivered(): void
+    {
+        $this->seed([GameSeeder::class, PackageSeeder::class]);
+        $deliveryTypes = fn (): array => $this->getJson('/api/games')->json('games.*.delivery_types');
+
+        $this->assertSame([['api_direct'], ['api_direct'], ['pin_stock']], $deliveryTypes());
+
+        $robux = Game::where('slug', 'roblox')->firstOrFail()->packages()->create([
+            'name' => '100 Robux',
+            'primary_sku' => 'robux_viaid:100',
+            'delivery_type' => 'api_direct',
+            'cost_price' => '1.00',
+            'sell_price' => '1.20',
+            'is_active' => false,
+        ]);
+        $this->assertSame(['pin_stock'], $deliveryTypes()[2]);
+
+        $robux->update(['is_active' => true]);
+        $this->assertSame(['api_direct', 'pin_stock'], $deliveryTypes()[2]);
     }
 
     public function test_it_excludes_inactive_games(): void

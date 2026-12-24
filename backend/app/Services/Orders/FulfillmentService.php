@@ -7,12 +7,12 @@ namespace App\Services\Orders;
 use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
+use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
 use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
-use App\Models\Game;
 use App\Models\Order;
 use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
@@ -25,6 +25,11 @@ use Throwable;
 class FulfillmentService
 {
     private const string REASON_SUPPLIER_FAILED = 'supplier_failed';
+
+    /**
+     * The supplier has the order or may have it. An admin must ask the supplier before delivering it by hand.
+     */
+    private const string REASON_DELIVERY_UNCLEAR = 'delivery_unclear';
 
     public function __construct(
         private readonly SmileOneService $supplier,
@@ -52,8 +57,8 @@ class FulfillmentService
     }
 
     /**
-     * For an admin who completes an order by hand. A Roblox customer still needs a PIN, so this takes one from the
-     * stock. Other games return nothing, because the admin has delivered the order outside this app.
+     * For an admin who completes an order by hand. The customer of a gift card still needs a PIN, so this takes one from
+     * the stock. Everything else returns nothing, because the admin has delivered the order outside this app.
      *
      * @return array<string, string|null> the columns to save with the order
      *
@@ -62,14 +67,19 @@ class FulfillmentService
      */
     public function deliverByHand(Order $order): array
     {
-        if ($order->game->slug !== Game::ROBLOX) {
+        if (! $order->package->isGiftCard()) {
             return [];
         }
 
+        // Without a PIN of its own, the order gets one from our stock, whatever supplier has tried it before.
+        if ($order->pinCode === null) {
+            $order->fill(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
+        }
+
         try {
-            $columns = $this->deliver($order);
+            $columns = $this->deliver($order, byHand: true);
         } catch (PermanentSupplierException $e) {
-            throw $e->reason === RobloxPinDriver::OUT_OF_STOCK
+            throw $e->reason === PermanentSupplierException::OUT_OF_STOCK
                 ? new PinOutOfStockException
                 : new DeliveryUnavailableException($e);
         }
@@ -80,30 +90,136 @@ class FulfillmentService
 
     public function markSupplierFailed(Order $order, ?Throwable $exception = null): void
     {
-        $reason = $exception instanceof PermanentSupplierException && $exception->reason !== null
-            ? $exception->reason
-            : self::REASON_SUPPLIER_FAILED;
-
-        $flagged = DB::transaction(function () use ($order, $reason): bool {
+        $flagged = DB::transaction(function () use ($order, $exception): ?Order {
             $fresh = $this->lock($order);
 
             if (! $this->isInProgress($fresh)) {
-                return false;
+                return null;
+            }
+            if ($exception instanceof DeliveryPendingException) {
+                $this->recordFailure($fresh, $exception->getMessage());
             }
 
-            return $fresh->update([
+            $fresh->update([
                 'status' => OrderStatus::ManualReview,
-                'failure_reason' => $reason,
+                'failure_reason' => $this->failureReason($fresh, $exception),
             ]);
+
+            return $fresh;
         });
 
         // Sent after the commit, so that a queue problem cannot undo the status change.
-        if ($flagged) {
-            NotifyAdminJob::dispatch(AdminAlert::ManualReview, [
-                'order_number' => $order->order_number,
-                'reason' => $reason,
+        if ($flagged !== null) {
+            $this->alertAdmin($flagged);
+        }
+    }
+
+    /**
+     * For a supplier that reports the result later: it has delivered the order. Safe to call again.
+     *
+     * An order that waits for an admin is completed too, because nobody knew whether the supplier had it.
+     *
+     * @return bool whether this has changed the order
+     */
+    public function completeReported(Order $order): bool
+    {
+        [$fresh, $isCompleted] = DB::transaction(function () use ($order): array {
+            $fresh = $this->lock($order);
+
+            if (! $this->isInProgress($fresh) && $fresh->status !== OrderStatus::ManualReview) {
+                return [$fresh, false];
+            }
+
+            $fresh->update([
+                ...$this->recordSuccess($fresh, ['supplier_ref' => $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref]),
+                'status' => OrderStatus::Completed,
+                'completed_at' => now(),
+            ]);
+
+            return [$fresh, true];
+        });
+
+        // Somebody has read that this order failed, so the admin may be about to pay the money back.
+        if ($fresh->status === OrderStatus::Failed) {
+            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, [
+                'order_number' => $fresh->order_number,
+                'reason' => 'The supplier says that this failed order was delivered.',
+                'supplier' => $fresh->fulfillment_supplier,
+                'supplier_ref' => $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref,
             ]);
         }
+
+        return $isCompleted;
+    }
+
+    /**
+     * For a supplier that reports the result later: it could not deliver the order and has given our money back. Safe to
+     * call again.
+     *
+     * An order that waits for an admin stays there, because the admin may be delivering it by hand right now.
+     *
+     * @return bool whether this has changed the order
+     */
+    public function failReported(Order $order, string $report): bool
+    {
+        $failed = DB::transaction(function () use ($order, $report): ?Order {
+            $fresh = $this->lock($order);
+            $isWithAdmin = $fresh->status === OrderStatus::ManualReview
+                && $fresh->failure_reason === self::REASON_DELIVERY_UNCLEAR;
+
+            if (! $this->isInProgress($fresh) && ! $isWithAdmin) {
+                return null;
+            }
+
+            $this->recordFailure($fresh, $report);
+            $fresh->update([
+                'status' => $isWithAdmin ? OrderStatus::ManualReview : OrderStatus::Failed,
+                'failure_reason' => self::REASON_SUPPLIER_FAILED,
+            ]);
+
+            return $fresh;
+        });
+
+        if ($failed !== null) {
+            NotifyAdminJob::dispatch(AdminAlert::DeliveryFailed, [
+                'order_number' => $failed->order_number,
+                'status' => $failed->status->value,
+                'supplier' => $failed->fulfillment_supplier,
+                'supplier_ref' => $failed->fulfillment_ref ?? $failed->fulfillment_request_ref,
+                'error' => $report,
+            ]);
+        }
+
+        return $failed !== null;
+    }
+
+    /**
+     * The admin must not deliver an order that the supplier may have, so that alert says where to look first.
+     */
+    private function alertAdmin(Order $order): void
+    {
+        $details = ['order_number' => $order->order_number, 'reason' => $order->failure_reason];
+
+        if ($order->failure_reason === self::REASON_DELIVERY_UNCLEAR) {
+            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, [
+                ...$details,
+                'supplier' => $order->fulfillment_supplier,
+                'supplier_ref' => $order->fulfillment_ref ?? $order->fulfillment_request_ref,
+            ]);
+
+            return;
+        }
+
+        NotifyAdminJob::dispatch(AdminAlert::ManualReview, $details);
+    }
+
+    private function failureReason(Order $order, ?Throwable $exception): string
+    {
+        return match (true) {
+            $order->fulfillment_supplier !== null => self::REASON_DELIVERY_UNCLEAR,
+            $exception instanceof PermanentSupplierException => $exception->reason ?? self::REASON_SUPPLIER_FAILED,
+            default => self::REASON_SUPPLIER_FAILED,
+        };
     }
 
     private function start(Order $order): ?Order
@@ -122,46 +238,66 @@ class FulfillmentService
     }
 
     /**
-     * Every call is recorded in fulfillment_attempts, also when it fails.
+     * Every call is recorded in fulfillment_attempts, also when it fails. Only waiting for a supplier is not a result
+     * yet: markSupplierFailed() records it when the supplier takes too long.
      *
      * @return array<string, string|null> the columns to save with the order
      *
      * @throws SupplierException
      */
-    private function deliver(Order $order): array
+    private function deliver(Order $order, bool $byHand = false): array
     {
-        $isRoblox = $order->game->slug === Game::ROBLOX;
-        $attempt = ['method' => $order->package->delivery_type];
-
         try {
-            $result = ($isRoblox ? $this->robloxPins : $this->supplier)->fulfill($order);
+            $result = match (true) {
+                ! $order->package->isGiftCard() => $this->supplier->fulfill($order),
+                $byHand => $this->robloxPins->fulfillFromStock($order),
+                default => $this->robloxPins->fulfill($order),
+            };
 
             if (! $result['success']) {
                 throw new SupplierException("The supplier rejected order {$order->order_number}.");
             }
+        } catch (DeliveryPendingException $e) {
+            throw $e;
         } catch (Throwable $e) {
-            $order->fulfillmentAttempts()->create([
-                ...$attempt,
-                'status' => FulfillmentAttemptStatus::Failed,
-                'error_message' => Str::limit($e->getMessage(), 500),
-            ]);
+            $this->recordFailure($order, $e->getMessage());
 
             throw $e;
         }
 
+        return $this->recordSuccess($order, $result);
+    }
+
+    /**
+     * @param  array{supplier_ref: string|null, cost_usd?: string|null}  $result
+     * @return array<string, string|null> the columns to save with the order
+     */
+    private function recordSuccess(Order $order, array $result): array
+    {
         $order->fulfillmentAttempts()->create([
-            ...$attempt,
+            'method' => $order->package->delivery_type,
             'status' => FulfillmentAttemptStatus::Success,
-            'cost_usd' => $order->cost_price_snapshot,
+            'cost_usd' => $result['cost_usd'] ?? $order->cost_price_snapshot,
             'supplier_ref' => $result['supplier_ref'],
         ]);
 
+        // A real supplier has already saved its name and its reference with the order.
         return [
             'supplier_ref' => $result['supplier_ref'],
-            'fulfillment_method' => $attempt['method'],
-            'fulfillment_supplier' => (string) config($isRoblox ? 'services.roblox.pin_driver' : 'services.supplier.driver'),
-            'fulfillment_ref' => $result['supplier_ref'],
+            'fulfillment_method' => $order->package->delivery_type,
+            'fulfillment_supplier' => $order->fulfillment_supplier
+                ?? (string) config($order->package->isGiftCard() ? 'services.roblox.pin_driver' : 'services.supplier.driver'),
+            'fulfillment_ref' => $order->fulfillment_ref ?? $result['supplier_ref'],
         ];
+    }
+
+    private function recordFailure(Order $order, string $error): void
+    {
+        $order->fulfillmentAttempts()->create([
+            'method' => $order->package->delivery_type,
+            'status' => FulfillmentAttemptStatus::Failed,
+            'error_message' => Str::limit($error, 500),
+        ]);
     }
 
     /**

@@ -33,7 +33,7 @@ flowchart TB
 
     subgraph External["External Services"]
         Bakong[Bakong Open API<br/>KHQR]
-        Supplier[Supplier API<br/>Smile.one]
+        Supplier[Supplier APIs<br/>Topix / The Nexus / Smile.one / FazerCards]
         Telegram[Telegram Bot API]
         GameAPI[Game Lookup APIs<br/>MLBB / FF / Roblox]
     end
@@ -51,6 +51,7 @@ flowchart TB
     Queue -->|fulfill order| Supplier
     Queue -->|alert admin| Telegram
     Bakong -->|webhook| PHP
+    Supplier -->|webhook, only Topix| PHP
     Queue --> MySQL
 ```
 
@@ -93,6 +94,12 @@ sequenceDiagram
         F->>L: GET /api/orders/{no}
         L-->>F: completed
         F-->>U: ✅ Success screen
+    else Supplier reports later (Topix)
+        S-->>W: accepted, { order_id }
+        S->>L: POST /api/webhooks/topix (HMAC)
+        L->>L: verify signature, order.status = completed or failed
+        F->>L: GET /api/orders/{no}
+        L-->>F: completed or failed
     else Supplier fail / timeout
         S-->>W: error
         W->>L: order.status = manual_review
@@ -214,6 +221,7 @@ stateDiagram-v2
     paid --> processing: FulfillOrderJob dispatched
     processing --> completed: supplier success
     processing --> manual_review: supplier fail / timeout
+    processing --> failed: Topix reports an error, admin refunds
 
     manual_review --> completed: admin resolves manually
     manual_review --> failed: admin marks failed + refund
@@ -520,10 +528,25 @@ BAKONG_MERCHANT_ID=
 BAKONG_WEBHOOK_SECRET=
 
 # ── Supplier ──
-SUPPLIER_PRIMARY=smileone
-SMILEONE_API_URL=
-SMILEONE_API_KEY=
+MLBB_LOOKUP_DRIVER=mock
+FREE_FIRE_LOOKUP_DRIVER=mock
+ROBLOX_LOOKUP_DRIVER=mock
+SUPPLIER_DRIVER=mock
 SUPPLIER_MARKUP_PERCENT=10
+TOPIX_BASE_URL=https://api.topix.one
+TOPIX_API_KEY=
+TOPIX_WEBHOOK_SECRET=
+TOPIX_ORIGIN=https://preabdevith.site
+TOPIX_PREFIX=TOPUKH
+NEXUS_BASE_URL=https://thenexus.store/api/reseller/v1
+NEXUS_API_KEY=
+SMILE_ONE_BASE_URL=
+SMILE_ONE_UID=
+SMILE_ONE_EMAIL=
+SMILE_ONE_API_KEY=
+ROBLOX_PIN_SUPPLIER=stock
+FAZERCARDS_BASE_URL=https://api.fzr.cards/api/v2
+FAZERCARDS_API_KEY=
 
 # ── Telegram ──
 TELEGRAM_BOT_TOKEN=

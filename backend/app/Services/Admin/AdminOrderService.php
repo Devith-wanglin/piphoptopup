@@ -83,6 +83,7 @@ class AdminOrderService
             'fulfillment_method' => $order->fulfillment_method,
             'fulfillment_supplier' => $order->fulfillment_supplier,
             'fulfillment_ref' => $order->fulfillment_ref,
+            'fulfillment_request_ref' => $order->fulfillment_request_ref,
             'pin' => $order->pinCode === null ? null : [
                 'id' => $order->pinCode->id,
                 'masked_code' => $order->pinCode->maskedCode(),
@@ -115,7 +116,7 @@ class AdminOrderService
      * Settle an order by hand. The lock makes a second click, a second admin and a late payment wait,
      * and they then see the new status.
      *
-     * A completed Roblox order gets a PIN from the stock. A failed one gives its reserved PIN back.
+     * A completed order for a gift card gets a PIN from the stock. A failed one gives its reserved PIN back.
      *
      * @return array{order_number: string, status: string, updated_at: string}
      *
@@ -177,6 +178,7 @@ class AdminOrderService
             'status' => $order->status->value,
             'game' => $order->game->slug,
             'package_name' => $order->package->name,
+            'delivery_type' => $order->package->delivery_type,
             'player_id' => $order->player_id,
             'zone_id' => $order->zone_id,
             'player_name' => $order->player_name,

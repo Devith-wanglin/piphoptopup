@@ -11,6 +11,8 @@ use Throwable;
  */
 class PermanentSupplierException extends SupplierException
 {
+    public const string OUT_OF_STOCK = 'out_of_stock';
+
     /**
      * @param  string|null  $reason  goes to orders.failure_reason, when it says more than "supplier_failed"
      */

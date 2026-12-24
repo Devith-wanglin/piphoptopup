@@ -135,7 +135,7 @@ class LookupMlbbTest extends TestCase
 
     public function test_it_returns_503_when_the_configured_driver_is_not_implemented(): void
     {
-        config(['services.mlbb.lookup_driver' => 'smileone']);
+        config(['services.mlbb.lookup_driver' => 'moogold']);
 
         $this->postJson('/api/mlbb/lookup', ['user_id' => '123456789', 'zone_id' => '1234'])
             ->assertStatus(503)

@@ -1,4 +1,4 @@
-import { GemIcon, GiftIcon, TicketIcon, ZapIcon } from 'lucide-react';
+import { GemIcon, GiftIcon, HexagonIcon, TicketIcon, ZapIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import km from '../locales/km';
 import { translate } from '../utils/translate';
@@ -8,16 +8,21 @@ import Price from './Price';
 const ICONS = {
   giftCard: { Icon: GiftIcon, className: 'from-red-500/30 to-slate-500/20 text-red-300' },
   pass: { Icon: TicketIcon, className: 'from-amber-500/30 to-orange-600/20 text-amber-300' },
+  robux: { Icon: HexagonIcon, className: 'from-emerald-400/30 to-teal-600/20 text-emerald-300' },
   diamonds: { Icon: GemIcon, className: 'from-cyan-400/30 to-indigo-500/20 text-cyan-300' },
 };
 
-/** Only the name says whether a package is a pass, for example "Weekly Diamond Pass" or "Monthly Membership". */
+/** Only the name says what a top-up contains, for example "Weekly Diamond Pass", "Monthly Membership" or "100 Robux". */
 const getKind = ({ name, delivery_type: deliveryType }) => {
   if (deliveryType === 'pin_stock') {
     return 'giftCard';
   }
 
-  return /pass|membership/i.test(name) ? 'pass' : 'diamonds';
+  if (/robux/i.test(name)) {
+    return 'robux';
+  }
+
+  return /pass|membership|pack/i.test(name) ? 'pass' : 'diamonds';
 };
 
 export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {

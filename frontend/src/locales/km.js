@@ -67,14 +67,25 @@ const km = {
   },
 
   roblox: {
-    howItWorks: 'របៀបប្រើកាត',
+    howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',
-    hint: 'បង់ប្រាក់រួច លេខកូដកាតនឹងបង្ហាញនៅលើទំព័រនេះ។ យើងមិនដែលសុំពាក្យសម្ងាត់ Roblox របស់អ្នកទេ។',
+    codeHint: 'បង់ប្រាក់រួច លេខកូដកាតនឹងបង្ហាញនៅលើទំព័រនេះ។',
+    passwordHint: 'យើងមិនដែលសុំពាក្យសម្ងាត់ Roblox របស់អ្នកទេ។',
     ageConfirm: 'ខ្ញុំមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាម',
     terms: 'លក្ខខណ្ឌប្រើប្រាស់របស់ Roblox',
     ageRule: 'អ្នកទិញត្រូវមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាមលក្ខខណ្ឌ។ បើត្រឹមត្រូវ សូមធីកប្រអប់នេះ។',
     chooseCard: 'ជ្រើសរើសកាត',
+  },
+
+  // Robux are sent to the account of the customer. A Roblox gift card is a code instead.
+  robux: {
+    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក',
+    title: 'សូមអានមុនទិញ Robux',
+    toAccount: (username) => `Robux នឹងផ្ញើទៅគណនី ${username}។ សូមពិនិត្យឈ្មោះនេះឱ្យច្បាស់ ព្រោះផ្ញើហើយ ដកវិញមិនបានទេ។`,
+    gamepass:
+      'Roblox អាចត្រូវការ Gamepass ដែលកំពុងដាក់លក់ក្នុងគណនីនេះ។ បើអ្នកមិនទាន់មាន សូមទាក់ទងមកយើងមុនបង់ប្រាក់។',
+    pending: 'Roblox អាចដាក់ Robux ក្នុង Pending ពី 5 ទៅ 7 ថ្ងៃ មុនពេលអ្នកប្រើវាបាន។',
   },
 
   packages: {
@@ -124,7 +135,7 @@ const km = {
     checkFailed: 'ពិនិត្យការបញ្ជាទិញមិនបានទេ',
     missing: 'រកមិនឃើញការបញ្ជាទិញនេះទេ',
     paid: 'បានទទួលប្រាក់ហើយ។ កំពុងផ្ញើជូនអ្នក...',
-    paidText: 'ជាធម្មតាចំណាយពេលតែប៉ុន្មានវិនាទីប៉ុណ្ណោះ។ សូមកុំបង់ប្រាក់ម្ដងទៀត។',
+    paidText: 'ជាធម្មតាចំណាយពេលពីប៉ុន្មានវិនាទី ទៅ 3 នាទី។ សូមកុំបង់ប្រាក់ម្ដងទៀត។',
     delayed: 'ការផ្ញើយឺតជាងធម្មតា',
     delayedText: 'យើងបានទទួលប្រាក់របស់អ្នកហើយ។ សូមរង់ចាំ ឬទាក់ទងមកយើង។',
     completed: 'បញ្ចូលបានជោគជ័យ',
@@ -157,7 +168,7 @@ const km = {
   // By `error.code` (API-CONTRACT.md, Section 1). SERVER_ERROR also stands for every code that is not in this list.
   errors: {
     VALIDATION_FAILED: 'ព័ត៌មានខ្លះមិនត្រឹមត្រូវទេ។ សូមពិនិត្យ រួចព្យាយាមម្ដងទៀត។',
-    INVALID_PLAYER: 'រកមិនឃើញអ្នកលេងនេះទេ។ សូមពិនិត្យហ្គេម និងលេខ ID ម្ដងទៀត។',
+    INVALID_PLAYER: 'រកមិនឃើញអ្នកលេងនេះទេ។ សូមពិនិត្យហ្គេម និងលេខ ID ឬឈ្មោះគណនី ម្ដងទៀត។',
     ACCOUNT_NOT_ELIGIBLE: 'គណនីហ្គេមនេះទិញកញ្ចប់នេះមិនបានទេ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង។',
     LOOKUP_UNAVAILABLE: 'ឥឡូវនេះពិនិត្យឈ្មោះអ្នកលេងមិនបានទេ។ សូមរង់ចាំប៉ុន្មាននាទី រួចព្យាយាមម្ដងទៀត។',
     GAME_NOT_FOUND: 'ឥឡូវនេះមិនទាន់មានលក់សម្រាប់ហ្គេមនេះទេ។',
@@ -185,12 +196,15 @@ const km = {
     PH: 'ហ្វីលីពីន',
   },
 
-  // Names and notes that the server sends in English (GameSeeder, PackageSeeder, PackageService). A text that is not
-  // in this list, for example a package name that an admin typed, is shown as it is.
+  // Names and notes that the server sends in English (GameSeeder, PackageSeeder, TopixPackageSeeder, PackageService).
+  // A text that is not in this list, for example a package name that an admin typed, is shown as it is.
   serverTexts: [
     [/^(\d+) Diamonds$/, 'ពេជ្រ $1 គ្រាប់'],
     [/^\$(\d+) Gift Card$/, 'កាត Roblox $$$1'],
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
+    [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
+    [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],
+    [/^First top-up bonus$/, 'បន្ថែមពេជ្រ ពេលបញ្ចូលលើកដំបូង'],
     [/^1x per account$/, 'ទិញបានម្ដងគត់ក្នុងមួយគណនី'],
     [/^Max stack (\d+) weeks$/, 'ទិញបន្តគ្នាបានយ៉ាងច្រើន $1 សប្ដាហ៍'],
     [/^Global \/ Cambodia$/, 'គណនី Global និងកម្ពុជា'],
