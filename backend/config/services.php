@@ -51,6 +51,7 @@ return [
 
     'supplier' => [
         'driver' => env('SUPPLIER_DRIVER', 'mock'),
+        'markup_percent' => (float) env('SUPPLIER_MARKUP_PERCENT', 10),
     ],
 
     // The suppliers. SupplierClient knows which of these settings each of them needs.
