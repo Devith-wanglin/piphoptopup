@@ -40,13 +40,23 @@ class SupplierClient
             'email' => 'SMILE_ONE_EMAIL',
             'api_key' => 'SMILE_ONE_API_KEY',
         ],
+        'topix' => ['api_key' => 'TOPIX_API_KEY'],
     ];
 
     /**
-     * These suppliers take JSON, a key in this header, and an Idempotency-Key with every order. Smile.one has none of
-     * that: it takes a signed form.
+     * These suppliers take the key in this header, and an Idempotency-Key with every order.
      */
     private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key'];
+
+    /**
+     * Takes the key inside the JSON, and requests only from a domain that is registered in our account.
+     */
+    private const string TOPIX = 'topix';
+
+    /**
+     * Takes a signed form instead of JSON, and cannot recognize an order that it gets twice.
+     */
+    private const string SMILE_ONE = 'smileone';
 
     private const int CONNECT_TIMEOUT_SECONDS = 5;
 
@@ -55,7 +65,7 @@ class SupplierClient
     /**
      * Longer than usual: after a timeout, nobody knows whether the supplier has the order.
      */
-    private const int ORDER_TIMEOUT_SECONDS = 25;
+    public const int ORDER_TIMEOUT_SECONDS = 25;
 
     private const int TOO_MANY_REQUESTS = 429;
 
@@ -104,22 +114,54 @@ class SupplierClient
     }
 
     /**
-     * For questions only. Use order() for everything that costs money.
+     * For questions. Everything that costs money needs order(), or a claim() before it.
      *
      * @param  array<string, string>  $data
+     * @param  list<int>  $accept  the statuses of errors that the caller reads itself
      * @return array<mixed>
      *
      * @throws SupplierException
      */
-    public function post(string $supplier, string $path, array $data): array
-    {
-        return $this->read($supplier, $this->send($supplier, 'POST', $path, $data));
+    public function post(
+        string $supplier,
+        string $path,
+        array $data,
+        array $accept = [],
+        int $timeout = self::TIMEOUT_SECONDS,
+    ): array {
+        return $this->read($supplier, $this->send($supplier, 'POST', $path, $data, timeout: $timeout), $accept);
     }
 
     /**
-     * Send an order. Nothing else may do that, because an order must never be delivered twice:
+     * Save that this supplier gets the order. This has to happen before the request: while `fulfillment_supplier` is
+     * set, the supplier has the order or may have it.
      *
-     * - `fulfillment_supplier` is saved before the request. While it is set, this supplier has the order or may have it.
+     * @param  array<string, string>  $columns  saved together with the claim
+     * @return bool whether this is the first try
+     *
+     * @throws PermanentSupplierException when sending the order now could deliver it twice
+     */
+    public function claim(string $supplier, Order $order, array $columns = []): bool
+    {
+        $isFirstTry = Order::whereKey($order->id)
+            ->whereNull('fulfillment_supplier')
+            ->update(['fulfillment_supplier' => $supplier, ...$columns]) === 1;
+        $order->refresh();
+
+        if (! $isFirstTry && ($order->fulfillment_supplier !== $supplier || $supplier === self::SMILE_ONE)) {
+            throw new PermanentSupplierException(
+                "UNKNOWN: this order was already sent to {$order->fulfillment_supplier}, so it is not sent again.",
+            );
+        }
+
+        return $isFirstTry;
+    }
+
+    /**
+     * Send an order. Nothing else may do that, because an order must never be delivered twice. Topix has rules of its
+     * own, see TopixSupplierDriver.
+     *
+     * - claim() comes before the request.
      * - A supplier with idempotency keys gets the same key on every try, so it recognizes the order. When it clearly
      *   refuses the first try, nobody has the order, and `fulfillment_supplier` is removed again.
      * - A supplier without them gets the order only once, whatever the answer is.
@@ -138,16 +180,7 @@ class SupplierClient
         $this->assertConfigured($supplier);
 
         $isRepeatable = isset(self::KEY_HEADERS[$supplier]);
-        $isFirstTry = Order::whereKey($order->id)
-            ->whereNull('fulfillment_supplier')
-            ->update(['fulfillment_supplier' => $supplier]) === 1;
-        $order->refresh();
-
-        if (! $isFirstTry && ($order->fulfillment_supplier !== $supplier || ! $isRepeatable)) {
-            throw new PermanentSupplierException(
-                "UNKNOWN: this order was already sent to {$order->fulfillment_supplier}, so it is not sent again.",
-            );
-        }
+        $isFirstTry = $this->claim($supplier, $order);
 
         try {
             $response = $this->send(
@@ -234,10 +267,17 @@ class SupplierClient
     ): Response {
         $this->assertConfigured($supplier);
 
-        $keyHeader = self::KEY_HEADERS[$supplier] ?? null;
+        if (isset(self::KEY_HEADERS[$supplier])) {
+            $headers[self::KEY_HEADERS[$supplier]] = config("services.{$supplier}.api_key");
+        }
+        if ($supplier === self::TOPIX) {
+            $headers['Origin'] = config('services.topix.origin');
+            $data['api_key'] = config('services.topix.api_key');
+        }
+
         $request = Http::baseUrl(config("services.{$supplier}.base_url"))
             ->acceptJson()
-            ->withHeaders($keyHeader === null ? $headers : [...$headers, $keyHeader => config("services.{$supplier}.api_key")])
+            ->withHeaders($headers)
             ->connectTimeout(self::CONNECT_TIMEOUT_SECONDS)
             ->timeout($timeout)
             // A redirect to another server would take the key with it.
@@ -246,7 +286,7 @@ class SupplierClient
         try {
             return match (true) {
                 $method === 'GET' => $request->get($path, $data),
-                $keyHeader === null => $request->asForm()->post($path, $data),
+                $supplier === self::SMILE_ONE => $request->asForm()->post($path, $data),
                 default => $request->post($path, $data),
             };
         } catch (ConnectionException $e) {
@@ -255,16 +295,17 @@ class SupplierClient
     }
 
     /**
+     * @param  list<int>  $accept
      * @return array<mixed>
      *
      * @throws SupplierException
      */
-    private function read(string $supplier, Response $response): array
+    private function read(string $supplier, Response $response, array $accept = []): array
     {
         $answer = $response->json();
         $status = $response->status();
 
-        if ($response->successful() && is_array($answer)) {
+        if (is_array($answer) && ($response->successful() || in_array($status, $accept, true))) {
             return $answer;
         }
 

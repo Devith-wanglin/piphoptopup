@@ -71,6 +71,16 @@ return [
         'api_key' => env('SMILE_ONE_API_KEY'),
     ],
 
+    'topix' => [
+        'base_url' => env('TOPIX_BASE_URL') ?: 'https://api.topix.one',
+        'api_key' => env('TOPIX_API_KEY'),
+        'webhook_secret' => env('TOPIX_WEBHOOK_SECRET'),
+        // Topix refuses every request from a domain that is not registered in our account there.
+        'origin' => env('TOPIX_ORIGIN') ?: 'https://preabdevith.site',
+        'prefix' => env('TOPIX_PREFIX') ?: 'TOPUKH',
+        'allow_mock_payments' => env('TOPIX_ALLOW_MOCK_PAYMENTS', false),
+    ],
+
     'telegram' => [
         'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'real' : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
