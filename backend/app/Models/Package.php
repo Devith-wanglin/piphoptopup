@@ -10,6 +10,10 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Package extends Model
 {
+    public const string TOP_UP = 'api_direct';
+
+    public const string GIFT_CARD = 'pin_stock';
+
     /**
      * @var list<string>
      */
@@ -35,6 +39,14 @@ class Package extends Model
             'sell_price' => 'decimal:2',
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * A gift card is a code for the customer. Everything else goes directly into the account of the player.
+     */
+    public function isGiftCard(): bool
+    {
+        return $this->delivery_type === self::GIFT_CARD;
     }
 
     /**

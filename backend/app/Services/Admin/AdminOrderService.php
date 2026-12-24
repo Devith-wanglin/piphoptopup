@@ -177,6 +177,7 @@ class AdminOrderService
             'status' => $order->status->value,
             'game' => $order->game->slug,
             'package_name' => $order->package->name,
+            'delivery_type' => $order->package->delivery_type,
             'player_id' => $order->player_id,
             'zone_id' => $order->zone_id,
             'player_name' => $order->player_name,
