@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Games;
 
+use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\LookupUnavailableException;
 use App\Interfaces\GameLookupInterface;
 use Illuminate\Contracts\Container\Container;
@@ -28,6 +29,7 @@ class PlayerLookupService
      * @param  array<string, string>  $input
      * @return array<string, mixed>|null
      *
+     * @throws AccountNotEligibleException
      * @throws LookupUnavailableException
      */
     public function find(string $gameSlug, array $drivers, array $input): ?array
@@ -48,6 +50,10 @@ class PlayerLookupService
                 self::CACHE_SECONDS,
                 fn (): array => $this->callDriver($gameSlug, $driver, $drivers, $input),
             );
+        } catch (AccountNotEligibleException $e) {
+            Log::info("{$gameSlug}.lookup", ['driver' => $driver, ...$input, 'refused' => $e->errorCode]);
+
+            throw $e;
         } catch (Throwable $e) {
             report($e);
 

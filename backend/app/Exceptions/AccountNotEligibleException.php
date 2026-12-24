@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Exceptions;
+
+use Illuminate\Contracts\Debug\ShouldntReport;
+
+/**
+ * The account exists, but nobody can top it up.
+ */
+class AccountNotEligibleException extends ApiException implements ShouldntReport
+{
+    public static function banned(): self
+    {
+        return new self('ACCOUNT_BANNED', 422, 'គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ');
+    }
+
+    public static function refusedBySupplier(): self
+    {
+        return new self('ACCOUNT_NOT_ELIGIBLE', 422, 'This Roblox account cannot receive Robux');
+    }
+}

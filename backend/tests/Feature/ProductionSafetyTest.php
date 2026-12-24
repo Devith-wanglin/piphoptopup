@@ -50,6 +50,7 @@ class ProductionSafetyTest extends TestCase
         config([
             'services.mlbb.lookup_driver' => 'mock',
             'services.freefire.lookup_driver' => 'mock',
+            'services.roblox.lookup_driver' => 'mock',
             'services.bakong.driver' => 'mock',
         ]);
         $this->seed(DatabaseSeeder::class);
@@ -68,6 +69,7 @@ class ProductionSafetyTest extends TestCase
         return [
             'MLBB lookup' => ['/api/mlbb/lookup', ['user_id' => '123456789', 'zone_id' => '1234'], 'LOOKUP_UNAVAILABLE'],
             'Free Fire lookup' => ['/api/freefire/lookup', ['uid' => '1234567890'], 'LOOKUP_UNAVAILABLE'],
+            'Roblox lookup' => ['/api/roblox/lookup', ['username' => 'Builder_KH'], 'LOOKUP_UNAVAILABLE'],
             'order' => ['/api/orders', ['game' => 'mlbb', 'package_id' => 1, 'player_id' => '123456789', 'zone_id' => '1234'], 'LOOKUP_UNAVAILABLE'],
         ];
     }

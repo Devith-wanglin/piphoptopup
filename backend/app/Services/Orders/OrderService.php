@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\OrderStatus;
+use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
@@ -49,6 +50,7 @@ class OrderService
      *
      * @throws PackageNotFoundException
      * @throws InvalidPlayerException
+     * @throws AccountNotEligibleException
      * @throws LookupUnavailableException
      * @throws PaymentUnavailableException
      * @throws DeliveryUnavailableException
@@ -197,6 +199,7 @@ class OrderService
      * @return array{player_id: string, zone_id: string|null, player_name: string}
      *
      * @throws InvalidPlayerException
+     * @throws AccountNotEligibleException
      * @throws LookupUnavailableException
      */
     private function verifyPlayer(Package $package, string $playerId, ?string $zoneId): array

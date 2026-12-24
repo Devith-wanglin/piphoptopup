@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\MlbbController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
+use App\Http\Controllers\Api\RobloxController;
 use App\Http\Controllers\Api\TopixWebhookController;
 use Illuminate\Support\Facades\Route;
 
@@ -25,6 +26,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
 // These call other services or create data, so they allow less.
 Route::post('/mlbb/lookup', [MlbbController::class, 'lookup'])->middleware('throttle:20,1,mlbb-lookup');
 Route::post('/freefire/lookup', [FreeFireController::class, 'lookup'])->middleware('throttle:20,1,freefire-lookup');
+Route::post('/roblox/lookup', [RobloxController::class, 'lookup'])->middleware('throttle:20,1,roblox-lookup');
 Route::post('/orders', [OrderController::class, 'store'])->middleware('throttle:10,1,create-order');
 
 // The limit is per order, see AppServiceProvider.

@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Games\Lookup;
 
 use App\Interfaces\GameLookupInterface;
-use App\Models\Game;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
 
 /**
- * Finds the name of a player at Topix, for all three games. Topix does not say from which region an account is.
+ * Finds the name of a Mobile Legends or Free Fire player at Topix. Topix does not say from which region an account is.
+ * Roblox has a driver of its own, because Roblox itself knows more about its accounts.
  */
 class TopixLookupDriver implements GameLookupInterface
 {
@@ -20,7 +20,7 @@ class TopixLookupDriver implements GameLookupInterface
     {
         $player = $this->topix->validatePlayer(
             TopixCatalog::GAMES[$gameSlug],
-            $input['user_id'] ?? $input['uid'] ?? $input['username'],
+            $input['user_id'] ?? $input['uid'],
             $input['zone_id'] ?? null,
         );
 
@@ -34,7 +34,6 @@ class TopixLookupDriver implements GameLookupInterface
             ...match ($gameSlug) {
                 'mlbb' => ['ign' => $player['username'], 'region' => null],
                 'freefire' => ['nickname' => $player['username'], 'server' => 'freefire', 'region' => null],
-                Game::ROBLOX => ['display_name' => $player['username']],
             },
         ];
     }
