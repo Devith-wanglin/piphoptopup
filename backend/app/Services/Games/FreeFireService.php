@@ -8,6 +8,7 @@ use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
 use App\Interfaces\GameLookupInterface;
 use App\Services\Games\Lookup\MockFreeFireDriver;
+use App\Services\Games\Lookup\TopixLookupDriver;
 
 class FreeFireService
 {
@@ -18,6 +19,7 @@ class FreeFireService
      */
     private const array DRIVERS = [
         'mock' => MockFreeFireDriver::class,
+        'topix' => TopixLookupDriver::class,
     ];
 
     public function __construct(private readonly PlayerLookupService $lookup) {}

@@ -10,6 +10,7 @@ use App\Interfaces\GameLookupInterface;
 use App\Services\Games\Lookup\MockMlbbLookupDriver;
 use App\Services\Games\Lookup\SmileOneMlbbLookupDriver;
 use App\Services\Games\Lookup\TheNexusLookupDriver;
+use App\Services\Games\Lookup\TopixLookupDriver;
 
 class MlbbService
 {
@@ -22,6 +23,7 @@ class MlbbService
         'mock' => MockMlbbLookupDriver::class,
         'smileone' => SmileOneMlbbLookupDriver::class,
         'nexus' => TheNexusLookupDriver::class,
+        'topix' => TopixLookupDriver::class,
     ];
 
     public function __construct(private readonly PlayerLookupService $lookup) {}
