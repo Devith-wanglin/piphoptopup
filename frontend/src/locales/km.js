@@ -9,6 +9,8 @@ const km = {
   common: {
     loading: 'កំពុងផ្ទុក...',
     tryAgain: 'ព្យាយាមម្ដងទៀត',
+    close: 'បិទ',
+    understood: 'យល់ហើយ',
   },
 
   copy: {
@@ -67,6 +69,9 @@ const km = {
   },
 
   roblox: {
+    product: 'ជ្រើសរើសអ្វីដែលអ្នកចង់ទិញ',
+    giftCard: 'កាត Roblox',
+    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯង',
     howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',
@@ -81,11 +86,68 @@ const km = {
   // Robux are sent to the account of the customer. A Roblox gift card is a code instead.
   robux: {
     direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក',
+    inStock: 'មានស្តុក — ផ្ញើ Robux រហ័ស (Robux Send)',
+    outOfStock: 'អស់ស្តុកបណ្តោះអាសន្ន',
+    joinGroup: 'ចូល Group ដើម្បីដឹងពេលមានស្តុកវិញ',
     title: 'សូមអានមុនទិញ Robux',
     toAccount: (username) => `Robux នឹងផ្ញើទៅគណនី ${username}។ សូមពិនិត្យឈ្មោះនេះឱ្យច្បាស់ ព្រោះផ្ញើហើយ ដកវិញមិនបានទេ។`,
     gamepass:
       'Roblox អាចត្រូវការ Gamepass ដែលកំពុងដាក់លក់ក្នុងគណនីនេះ។ បើអ្នកមិនទាន់មាន សូមទាក់ទងមកយើងមុនបង់ប្រាក់។',
     pending: 'Roblox អាចដាក់ Robux ក្នុង Pending ពី 5 ទៅ 7 ថ្ងៃ មុនពេលអ្នកប្រើវាបាន។',
+  },
+
+  // Which Roblox accounts can get Robux, and how customers check their own.
+  robloxAccount: {
+    checkBeforeBuying: 'ពិនិត្យគណនី Roblox របស់អ្នកជាមុន',
+    noRefund: 'មិនអាចសងលុយវិញបានទេ!',
+    cannotBuy: 'ធ្វើមិនបាន',
+    canBuy: 'ទិញបាន',
+    readMore: 'អានបន្ថែម',
+    rules: [
+      'មានតែគណនី ROBLOX ធម្មតា ដែលបានពិនិត្យអាយុរួចហើយ ទើបទទួល Robux Send បាន។',
+      'ROBLOX KIDS និង ROBLOX SELECT ជាគណនីសម្រាប់ក្មេងអាយុក្រោម 16 ឆ្នាំ។ គណនីទាំងពីរនេះទទួល Robux Send មិនបានទេ។',
+      'Unchecked គឺជាគណនីដែលមិនទាន់បានពិនិត្យអាយុក្នុង Roblox។ សូមពិនិត្យអាយុជាមុនសិន។',
+      'បើអ្នកបំពេញឈ្មោះខុស ឬប្រើគណនីដែលទទួលមិនបាន យើងមិនអាចសងលុយវិញបានទេ។',
+    ],
+    checkMine: 'ឆែកគណនីខ្ញុំ — AGE + LIMIT',
+    enterUsername: 'វាយ Username ហើយយើងពិនិត្យឈ្មោះ និងរូបភាពឲ្យភ្លាម',
+    check: 'ពិនិត្យ',
+    checkFirst: 'សូមពិនិត្យ Username របស់អ្នកជាមុនសិន។',
+    seeExample: 'មើលរូបស្អាត',
+    whereIsUsername: 'រកឈ្មោះនៅឯណា?',
+    valid: 'គណនីត្រឹមត្រូវ — អាចទិញ Robux Send បាន',
+    kindUnknown:
+      'Roblox មិនប្រាប់យើងថាគណនីនេះជា KIDS, SELECT ឬ Unchecked ទេ។ សូមមើលដោយខ្លួនឯងឱ្យច្បាស់ មុនបង់ប្រាក់។',
+    age: 'អាយុគណនី',
+    years: (count) => `${count} ឆ្នាំ`,
+    days: (count) => `${count} ថ្ងៃ`,
+    use: 'ប្រើគណនីនេះ',
+
+    lookYourself: 'មើលដោយខ្លួនឯងក្នុង Roblox',
+    settingsSteps: [
+      'ចូល Settings (រូបកង់ធ្មេញ)។ ក្នុងទូរស័ព្ទ សូមចុច More (•••) ជាមុនសិន។',
+      'ចុច Account Info ហើយមើលអាយុរបស់អ្នក។ គណនីត្រូវមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយបានពិនិត្យអាយុរួច។',
+      'ចុច Security ហើយបើក 2-Step Verification។',
+    ],
+    limits:
+      'Roblox កំណត់ចំនួន Robux ដែលគណនីមួយអាចទទួលបាន តាមអាយុគណនី។ បើចំនួនច្រើន គណនីត្រូវបើក 2-Step Verification។',
+
+    exampleTitle: 'Profile Roblox ដែលត្រឹមត្រូវ',
+    exampleSigns: [
+      'ឃើញរូបតួអង្គ និងឈ្មោះច្បាស់',
+      'មាន @username នៅក្រោមឈ្មោះ',
+      'គ្មានពាក្យ KIDS ឬ SELECT នៅជាប់ពាក្យ ROBLOX',
+    ],
+    drawing: 'រូបគំនូរ Profile របស់ CoolKid។ នៅក្រោមឈ្មោះ CoolKid មាន @CoolKid123។',
+    drawingHint: 'នេះជារូបគំនូរ។ App Roblox របស់អ្នកអាចខុសពីនេះបន្តិច។',
+    notThisName: 'មិនមែនឈ្មោះនេះទេ',
+    thisName: 'ចម្លងឈ្មោះនេះ',
+    findSteps: [
+      'បើក App Roblox ឬ roblox.com រួចចូល Profile របស់អ្នក។',
+      'មើលឈ្មោះដែលមានសញ្ញា @ នៅខាងមុខ។ វានៅក្រោមឈ្មោះធំ (Display Name)។',
+      'ចុចសង្កត់លើឈ្មោះនោះដើម្បីចម្លង រួចយកមកដាក់ទីនេះ។ បើចម្លងមិនបាន សូមវាយឱ្យដូចគ្នា។',
+    ],
+    findInSettings: 'រកមិនឃើញមែនទេ? សូមចូល Settings រួចចុច Account Info ដើម្បីមើល Username។',
   },
 
   packages: {
@@ -169,7 +231,8 @@ const km = {
   errors: {
     VALIDATION_FAILED: 'ព័ត៌មានខ្លះមិនត្រឹមត្រូវទេ។ សូមពិនិត្យ រួចព្យាយាមម្ដងទៀត។',
     INVALID_PLAYER: 'រកមិនឃើញអ្នកលេងនេះទេ។ សូមពិនិត្យហ្គេម និងលេខ ID ឬឈ្មោះគណនី ម្ដងទៀត។',
-    ACCOUNT_NOT_ELIGIBLE: 'គណនីហ្គេមនេះទិញកញ្ចប់នេះមិនបានទេ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង។',
+    ACCOUNT_BANNED: 'គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ។',
+    ACCOUNT_NOT_ELIGIBLE: 'គណនី Roblox នេះទទួល Robux មិនបានទេ។ សូមប្រើគណនី ROBLOX ធម្មតា ដែលបានពិនិត្យអាយុរួចហើយ។',
     LOOKUP_UNAVAILABLE: 'ឥឡូវនេះពិនិត្យឈ្មោះអ្នកលេងមិនបានទេ។ សូមរង់ចាំប៉ុន្មាននាទី រួចព្យាយាមម្ដងទៀត។',
     GAME_NOT_FOUND: 'ឥឡូវនេះមិនទាន់មានលក់សម្រាប់ហ្គេមនេះទេ។',
     PACKAGE_NOT_FOUND: 'កញ្ចប់នេះឈប់លក់ហើយ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង។',

@@ -22,7 +22,7 @@ export default function Modal({ title, isLocked = false, onClose, children }) {
       aria-labelledby={titleId}
       onCancel={(event) => isLocked && event.preventDefault()}
       onClose={onClose}
-      className="!m-auto w-[calc(100%-2rem)] max-w-lg space-y-4 rounded-2xl p-4 text-slate-900 shadow-xl backdrop:bg-slate-900/50 sm:p-6"
+      className="!m-auto w-[calc(100%-2rem)] max-w-lg space-y-4 overscroll-contain rounded-2xl bg-card p-4 text-card-foreground shadow-xl backdrop:bg-slate-900/50 dark:border dark:border-white/10 dark:backdrop:bg-black/70 sm:p-6"
     >
       <h2 id={titleId} className="text-lg font-bold">
         {title}

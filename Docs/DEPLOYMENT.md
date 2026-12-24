@@ -106,6 +106,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `BAKONG_*` | Token, account and shop name |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
+| `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
 | `TELEGRAM_*` | Without them, every alert fails and nobody hears about paid orders with a problem |
 
 **In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
@@ -179,7 +180,7 @@ It never changes a package that exists, so you can run it again when Topix has n
 
 **Right after the first start**
 1. Log in at `https://<domain>/admin`.
-2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. Read "Robux" in `PRD-Phase3-Roblox.md` before you sell Robux.
+2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. Read "Robux Send" in `PRD-Phase3-Roblox.md` before you sell Robux.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
 4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
 
@@ -344,6 +345,8 @@ curl -s https://topupkh.com/healthz
 | "Set DOMAIN in .env.production" | The option `--env-file ../.env.production` is missing. Use the alias `dc` |
 | 502 Bad Gateway | `dc ps php` and `dc logs php` |
 | Every player check answers 503 | The lookup driver is `mock`, or a setting of the supplier is missing or wrong. Run `topix:check` |
+| Only the check of Roblox accounts answers 503, for a moment | Roblox allows about 30 new accounts per minute for one server. It works again in the next minute |
+| Customers read that Robux are out of stock | No `robux_viaid:` package is active, or somebody has paused the sale. Look at `/admin/packages?game=roblox` |
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks after 3 minutes, and after 20 minutes an admin gets an alert (Robux: 8 days) |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |

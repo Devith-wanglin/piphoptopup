@@ -47,6 +47,7 @@ class RateLimitTest extends TestCase
             'create order' => ['/api/orders', 10],
             'MLBB lookup' => ['/api/mlbb/lookup', 20],
             'Free Fire lookup' => ['/api/freefire/lookup', 20],
+            'Roblox lookup' => ['/api/roblox/lookup', 20],
         ];
     }
 

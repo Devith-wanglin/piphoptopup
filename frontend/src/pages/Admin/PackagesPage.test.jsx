@@ -136,6 +136,64 @@ describe('packages', () => {
     expect(requestsTo('GET /packages')[2].params).toEqual({ game: 'freefire' });
   });
 
+  describe('sale of Robux', () => {
+    const ROBUX = { ...PACKAGE, id: 40, game_id: 3, name: '100 Robux', primary_sku: 'robux_viaid:100' };
+    const list = (isPaused, packages = [ROBUX]) =>
+      ok({ data: packages, game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: isPaused } });
+
+    const openRoblox = async (answers) => {
+      const page = openAdmin('/admin/packages?game=roblox', answers);
+      await screen.findByText('Robux Send');
+
+      return page;
+    };
+
+    it('stops and starts again', async () => {
+      const { user, requestsTo } = await openRoblox({
+        'GET /packages': [list(false), list(true), list(false)],
+        'PATCH /roblox/robux': [ok({ data: { robux_paused: true } }), ok({ data: { robux_paused: false } })],
+      });
+      screen.getByText(kmAdmin.robux.onSale);
+
+      await user.click(screen.getByRole('button', { name: kmAdmin.robux.stop }));
+      await screen.findByText(kmAdmin.robux.stopped);
+      await screen.findByText(kmAdmin.robux.paused);
+
+      await user.click(screen.getByRole('button', { name: kmAdmin.robux.start }));
+      await screen.findByText(kmAdmin.robux.started);
+      await screen.findByText(kmAdmin.robux.onSale);
+      expect(requestsTo('PATCH /roblox/robux').map(({ body }) => body)).toEqual([
+        { robux_paused: true },
+        { robux_paused: false },
+      ]);
+    });
+
+    it('explains an error and can be tried again', async () => {
+      const { user } = await openRoblox({ 'GET /packages': [list(false)], 'PATCH /roblox/robux': [OFFLINE] });
+      await user.click(screen.getByRole('button', { name: kmAdmin.robux.stop }));
+
+      expect((await screen.findByRole('alert')).textContent).toBe(km.errors.NETWORK_ERROR);
+      expect(screen.getByRole('button', { name: kmAdmin.robux.stop }).disabled).toBe(false);
+      screen.getByText(kmAdmin.robux.onSale);
+    });
+
+    it.each([
+      ['no package', []],
+      ['only a hidden one', [{ ...ROBUX, is_active: false }]],
+      ['only gift cards', [{ ...ROBUX, primary_sku: 'RBX-PIN-10' }]],
+    ])('says why customers read "out of stock" with %s', async (_, packages) => {
+      await openRoblox({ 'GET /packages': [list(false, packages)] });
+
+      screen.getByText(kmAdmin.robux.noPackage);
+    });
+
+    it('is only for Roblox', async () => {
+      await openPackages();
+
+      expect(screen.queryByText('Robux Send')).toBeNull();
+    });
+  });
+
   it('opens the game of the address', async () => {
     const { requestsTo } = openAdmin('/admin/packages?game=freefire', { 'GET /packages': [LIST] });
     await screen.findByRole('table', { name: kmAdmin.nav.packages });

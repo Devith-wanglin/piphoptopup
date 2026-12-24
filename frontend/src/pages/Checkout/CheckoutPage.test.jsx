@@ -31,6 +31,7 @@ const ROBLOX = {
   input_type: 'username',
   region_notice: 'Gift card code in USD',
   delivery_types: ['pin_stock'],
+  robux_send: { in_stock: false, group_url: null },
 };
 const GAMES = { games: [MLBB, FREE_FIRE, ROBLOX] };
 const PLAYER = { valid: true, ign: 'Player6789', user_id: '123456789', zone_id: '1234', region: 'KH' };
@@ -72,15 +73,6 @@ const ROBLOX_ORDER = {
   player_id: 'Builder_KH',
   zone_id: null,
   player_name: 'Builder_KH',
-};
-const ROBUX = {
-  id: 40,
-  name: '100 Robux',
-  sell_price_usd: '1.20',
-  sell_price_khr: 4800,
-  badge_note: null,
-  delivery_type: 'api_direct',
-  delivery_time: 'Up to 7 days',
 };
 const ROBUX_ORDER = { ...ROBLOX_ORDER, package_name: '100 Robux', delivery_type: 'api_direct', player_name: 'Builder' };
 const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
@@ -135,10 +127,12 @@ const chooseFreeFire = async () => {
   await click('radio', 'Garena Free Fire');
 };
 
-const fillRobloxForm = async (username) => {
+/** Robux are the first product of Roblox (Roblox/RobuxForm.test.jsx), and gift cards the second. */
+const fillGiftCardForm = async (username) => {
   render(<CheckoutPage />);
   await wait(0);
   await click('radio', 'Roblox');
+  await click('radio', km.roblox.giftCard);
   await user.type(screen.getByLabelText(km.roblox.username), username);
 };
 
@@ -395,6 +389,7 @@ describe('games', () => {
     answers['GET /games'] = [ok({ games: [{ ...ROBLOX, region_notice: notice }] })];
     render(<CheckoutPage />);
     await wait(0);
+    await click('radio', km.roblox.giftCard);
 
     const items = within(screen.getByRole('note')).getAllByRole('listitem');
     expect(items.map(({ textContent }) => textContent)).toEqual([
@@ -410,7 +405,7 @@ describe('games', () => {
       [ORDER_URL]: [COMPLETED],
       [PIN_URL]: [PIN],
     });
-    await fillRobloxForm('Builder_KH');
+    await fillGiftCardForm('Builder_KH');
     await click('checkbox', AGE);
     await click('button', km.roblox.chooseCard);
     await wait(0);
@@ -434,7 +429,7 @@ describe('games', () => {
   });
 
   it('does not continue without the age and a possible username', async () => {
-    await fillRobloxForm('a_b_c');
+    await fillGiftCardForm('a_b_c');
     await click('button', km.roblox.chooseCard);
 
     screen.getByText(km.roblox.usernameRule);
@@ -453,7 +448,7 @@ describe('games', () => {
     ['the Enter key in the name', () => user.type(screen.getByLabelText(km.roblox.username), '{Enter}')],
     ['the Enter key on the button', () => user.type(screen.getByRole('button', { name: km.roblox.chooseCard }), '{Enter}', { skipClick: true })],
   ])('asks for the age when a customer continues with %s', async (_, submit) => {
-    await fillRobloxForm('Builder_KH');
+    await fillGiftCardForm('Builder_KH');
     await submit();
     await wait(0);
 
@@ -470,7 +465,7 @@ describe('games', () => {
   });
 
   it('continues with the Enter key in the checkbox, like every form of the browser', async () => {
-    await fillRobloxForm('Builder_KH');
+    await fillGiftCardForm('Builder_KH');
     await click('checkbox', AGE);
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: AGE }));
     await user.keyboard('{Enter}');
@@ -501,7 +496,7 @@ describe('games', () => {
   it('explains that a gift card is out of stock', async () => {
     answers['GET /packages'] = [ok({ packages: [GIFT_CARD] })];
     answers['POST /orders'] = [fail(422, 'PIN_OUT_OF_STOCK')];
-    await fillRobloxForm('Builder_KH');
+    await fillGiftCardForm('Builder_KH');
     await click('checkbox', AGE);
     await click('button', km.roblox.chooseCard);
     await wait(0);
@@ -512,68 +507,9 @@ describe('games', () => {
     expect(screen.getByRole('alert').textContent).toBe(km.errors.PIN_OUT_OF_STOCK);
   });
 
-  it('says what a customer has to know before paying for Robux', async () => {
-    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: ['api_direct', 'pin_stock'] }] })];
-    answers['GET /packages'] = [ok({ packages: [GIFT_CARD, ROBUX] })];
-    answers['POST /orders'] = [ok(ROBUX_ORDER, 201)];
-    await fillRobloxForm('Builder_KH');
-    expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
-      'Gift card code in USD',
-      km.robux.direct,
-    ]);
-    screen.getByText(new RegExp(km.roblox.codeHint));
-    await click('checkbox', AGE);
-    await click('button', km.packages.choose);
-    await wait(0);
-
-    expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
-      km.robux.toAccount('Builder_KH'),
-      km.robux.gamepass,
-      km.robux.pending,
-    ]);
-    await click('radio', /100 Robux.*យ៉ាងយូរ 7 ថ្ងៃ/);
-    await click('button', /^បង់ប្រាក់/);
-    await wait(0);
-    expect(requestsTo('POST /orders')[0].body).toMatchObject({ game: 'roblox', package_id: 40, player_id: 'Builder_KH' });
-  });
-
-  it('does not speak about gift cards when only Robux are sold', async () => {
-    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: ['api_direct'] }] })];
-    await fillRobloxForm('Builder_KH');
-
-    screen.getByRole('radio', { name: 'Roblox', description: km.games.direct });
-    expect(within(screen.getByRole('note')).getByRole('listitem').textContent).toBe(km.robux.direct);
-    expect(screen.queryByText(new RegExp(km.roblox.codeHint))).toBeNull();
-    screen.getByText(km.roblox.passwordHint);
-  });
-
-  it('has nothing to explain when no Roblox package is on sale', async () => {
-    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: [] }] })];
-    await fillRobloxForm('Builder_KH');
-
-    expect(screen.queryByRole('note')).toBeNull();
-  });
-
-  it('leads back to the username when Roblox does not know it', async () => {
-    answers['GET /packages'] = [ok({ packages: [ROBUX] })];
-    answers['POST /orders'] = [fail(422, 'INVALID_PLAYER')];
-    await fillRobloxForm('Builder_KH');
-    await click('checkbox', AGE);
-    await click('button', km.roblox.chooseCard);
-    await wait(0);
-    await click('radio', /100 Robux/);
-    await click('button', /^បង់ប្រាក់/);
-    await wait(0);
-    expect(screen.getByRole('alert').textContent).toBe(km.errors.INVALID_PLAYER);
-
-    await click('button', km.packages.changePlayer);
-    await wait(0);
-    expect(screen.getByLabelText(km.roblox.username).value).toBe('Builder_KH');
-  });
-
   it('shows no notice about Robux when only gift cards are sold', async () => {
     answers['GET /packages'] = [ok({ packages: [{ ...GIFT_CARD, delivery_type: 'pin_stock' }] })];
-    await fillRobloxForm('Builder_KH');
+    await fillGiftCardForm('Builder_KH');
     await click('checkbox', AGE);
     await click('button', km.roblox.chooseCard);
     await wait(0);
@@ -743,6 +679,7 @@ describe('on a phone', () => {
       game: ROBLOX,
       order: ROBLOX_ORDER,
       confirmPlayer: async () => {
+        await tap('radio', km.roblox.giftCard);
         await fill(km.roblox.username, 'Builder_KH');
         await tap('checkbox', AGE);
         await tap('button', km.roblox.chooseCard);

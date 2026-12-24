@@ -16,7 +16,7 @@
 **Content-Type:** `application/json`
 **Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** 2026-12-24, Phase 3 (Topix and Robux, see Sections 4.3 and 7.1)
+**Last updated:** 2026-12-24, Phase 3 (Robux Send, see Sections 2.1, 3.3 and 5.9)
 
 ---
 
@@ -52,7 +52,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `VALIDATION_FAILED` | 400 | FormRequest validation failed |
 | `VALIDATION_FAILED` | 422 | admin asked for an order status change that is not allowed (see 5.4) |
 | `INVALID_PLAYER` | 422 | Game lookup says ID invalid |
-| `LOOKUP_UNAVAILABLE` | 503 | The player cannot be checked right now: no answer from the supplier, a missing or rejected key, or a mock driver in production |
+| `LOOKUP_UNAVAILABLE` | 503 | The player cannot be checked right now: no answer from the supplier or from Roblox, a missing or rejected key, or a mock driver in production |
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
@@ -60,8 +60,9 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
 | `PIN_OUT_OF_STOCK` | 422 | Roblox: our stock has no code of this value, and we cannot buy one either |
-| `DELIVERY_UNAVAILABLE` | 503 | This package cannot be delivered right now, so no order is saved: a mock driver in production, a missing or rejected key, a wrong SKU, or a supplier that does not have the product (see 7.1) |
-| `ACCOUNT_NOT_ELIGIBLE` | 422 | Roblox <16 / Kids / Select (reserved, nothing sends it yet) |
+| `DELIVERY_UNAVAILABLE` | 503 | This package cannot be delivered right now, so no order is saved: a mock driver in production, a missing or rejected key, a wrong SKU, a supplier that does not have the product (see 7.1), or Robux while an admin has paused their sale (see 5.9) |
+| `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it |
 | `RATE_LIMITED` | 429 | too many requests |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, or a Topix signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
@@ -79,6 +80,7 @@ Every line has its own counter, so a customer who waits for a payment does not u
 | `POST /api/orders` | 10 / minute / IP |
 | `POST /api/mlbb/lookup` | 20 / minute / IP |
 | `POST /api/freefire/lookup` | 20 / minute / IP |
+| `POST /api/roblox/lookup` | 20 / minute / IP |
 | `GET /api/orders/t/{public_token}` | 60 / minute / order and IP, and 600 / minute / IP for all orders together |
 | `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
 
@@ -135,7 +137,7 @@ Order numbers are sequential, so anyone can guess them. Every order therefore al
 ```
 GET /api/games
 ```
-Returns active games with their `input_type`, `region_notice` and `delivery_types`. Frontend uses this to render the game selector and adapt the checkout form.
+Returns active games with their `input_type`, `region_notice` and `delivery_types`. Roblox also has `robux_send`. Frontend uses this to render the game selector and adapt the checkout form.
 
 **Success 200**
 ```json
@@ -163,7 +165,11 @@ Returns active games with their `input_type`, `region_notice` and `delivery_type
       "input_type": "username",
       "region_notice": "Gift card code in USD. You redeem it yourself at roblox.com/redeem",
       "is_active": true,
-      "delivery_types": ["api_direct", "pin_stock"]
+      "delivery_types": ["api_direct", "pin_stock"],
+      "robux_send": {
+        "in_stock": true,
+        "group_url": "https://t.me/your_group"
+      }
     }
   ]
 }
@@ -171,12 +177,18 @@ Returns active games with their `input_type`, `region_notice` and `delivery_type
 
 `delivery_types` says how the active packages of the game are delivered: `api_direct` goes into the account of the player, `pin_stock` is a gift card code. Only Roblox can have both, for Robux and gift cards. The list is empty while no package is active.
 
+`robux_send` is only about Robux. The stock of gift cards is separate.
+| Field | Meaning |
+|---|---|
+| `in_stock` | `true` when an active package has a SKU that starts with `robux_viaid:`, and no admin has paused the sale (5.9). It does not look at our balance at Topix. `POST /api/orders` does |
+| `group_url` | The group where customers read when Robux are back in stock (`ROBLOX_STOCK_GROUP_URL`). `null` when it is not set, and the page then shows no link |
+
 **Checkout form per `input_type`**
 | `input_type` | Fields | Lookup |
 |---|---|---|
 | `uid_zone` | User ID + Zone ID | `POST /api/mlbb/lookup` |
 | `uid` | one Player ID (UID) | `POST /api/freefire/lookup` |
-| `username` | Roblox username, age confirmation | None. For Robux, `POST /api/orders` checks the username |
+| `username` | Roblox username, age confirmation | Robux: `POST /api/roblox/lookup`. Gift card: none |
 
 The frontend does not show a game that it does not know.
 
@@ -332,7 +344,7 @@ POST /api/orders
   }
 }
 ```
-For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox username not found`.
+For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox username not found`. Robux can also answer 422 `ACCOUNT_BANNED` and `ACCOUNT_NOT_ELIGIBLE` (3.3).
 
 **Failure 404 — package not found**
 ```json
@@ -368,7 +380,8 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
 - Free Fire: `player_name` is the nickname from the lookup, and `zone_id` is `null` in every response.
 - `delivery_type` says whether the order is a gift card (`pin_stock`) or goes into the account of the player (`api_direct`).
-- Robux: the username is looked up with `ROBLOX_LOOKUP_DRIVER`, and `player_name` is the name that this lookup returns. An unknown username → 422 `INVALID_PLAYER`.
+- Robux: the account is checked again as in 3.3, with the same errors. `player_id` is the username that the account has now, also when the customer sent a previous one. The supplier gets this username. `player_name` is the display name.
+- Robux: while an admin has paused the sale → 503 `DELIVERY_UNAVAILABLE` (5.9).
 - Gift card: it works for every account, so the username is not looked up. `player_name` is the username too, and it only helps support.
 - Gift card: the customer reads the PIN with the `public_token` of this answer (2.6), so keep it on the device.
 - Gift card: an order needs at least one available code of its value, or a card that FazerCards can sell us now. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
@@ -623,70 +636,61 @@ POST /api/freefire/lookup
 
 ---
 
-### 3.3 Roblox Lookup (not built)
-
-> Only a plan. Robux are sold without this endpoint: `POST /api/orders` checks the username with `ROBLOX_LOOKUP_DRIVER` (`mock` or `topix`), but it does not know the age or the type of the account. Gift cards need no lookup.
-
+### 3.3 Roblox Lookup (Phase 3, only for Robux)
 ```
 POST /api/roblox/lookup
 ```
+Robux cannot be taken back, so customers must see their own account before they pay. `POST /api/orders` does the same check again. A gift card works for every account and needs no lookup.
 
 **Request**
 ```json
 {
-  "username": "ProGamerKH"
+  "username": "CoolKid123"
 }
 ```
 
 **Validation**
-- `username`: required, string, 3–20 chars, alphanumeric + underscore
+- `username`: required, string, 3–20 letters and digits, one underscore allowed, not at the start or the end
+- An `@` at the start is removed, because Roblox shows usernames like that. `POST /api/orders` does not do this, so send it the `username` of the answer.
 
-**Success 200 — eligible for Send**
+**Success 200**
 ```json
 {
   "valid": true,
   "user_id": 123456789,
-  "display_name": "ProGamerKH",
-  "username": "ProGamerKH",
+  "username": "CoolKid123",
+  "display_name": "CoolKid",
+  "has_verified_badge": false,
   "avatar_url": "https://tr.rbxcdn.com/...",
-  "eligible_16plus": true,
-  "account_type": "ROBLOX",
-  "delivery_methods_available": ["send", "giftcard"]
+  "created_at": "2020-01-01T00:00:00Z",
+  "account_age_days": 2549,
+  "account_age_years": 6
 }
 ```
+| Field | Meaning |
+|---|---|
+| `username` | The name that the account has now. Roblox also finds an account by a previous name, so it can differ from the request |
+| `avatar_url` | Round picture of the face, 150 × 150. `null` when Roblox has no finished picture or does not answer in time. The account is valid all the same |
+| `created_at`, `account_age_days`, `account_age_years` | The age of the account, not of the player |
 
-**Success 200 — NOT eligible for Send (under-16 / Kids / Select)**
-```json
-{
-  "valid": true,
-  "user_id": 987654321,
-  "display_name": "KidPlayer",
-  "username": "KidPlayer",
-  "avatar_url": "https://tr.rbxcdn.com/...",
-  "eligible_16plus": false,
-  "account_type": "ROBLOX_KIDS",
-  "delivery_methods_available": ["giftcard"],
-  "eligibility_note": "This account cannot receive Robux Send. Only 16+ accounts are eligible. Use Gift Card instead."
-}
-```
+**Failures**
+| Code | HTTP | When |
+|---|---|---|
+| `VALIDATION_FAILED` | 400 | The username breaks the rules above |
+| `INVALID_PLAYER` | 422 | No account has this name. The message is `Roblox username not found` |
+| `ACCOUNT_BANNED` | 422 | Roblox has closed the account. The message is in Khmer: `គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ` |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Topix cannot deliver to this account. The message is `This Roblox account cannot receive Robux` |
+| `LOOKUP_UNAVAILABLE` | 503 | Roblox or Topix does not answer, or the driver is `mock` in production |
 
-**Failure 422 — username not found**
-```json
-{
-  "error": {
-    "code": "INVALID_PLAYER",
-    "message": "Roblox username not found"
-  }
-}
-```
+**What this lookup cannot know:** Roblox does not publish whether an account is Roblox Kids, Roblox Select or not age-checked ("Unchecked"), and not how many Robux it may receive. So `valid` is no promise that the delivery works. The page must tell customers to look at this themselves before they pay.
 
 **Backend notes**
-- Use Roblox Public API: `users/by-username`, `users/{id}`, `avatar` endpoints.
-- Eligibility rules:
-  - `account_type = ROBLOX` (16+) → eligible for both
-  - `account_type = ROBLOX_KIDS` / `ROBLOX_SELECT` / `UNCHECKED` → only `giftcard`
-- Cache 5 minutes per `username`.
-- Frontend MUST show eligibility status clearly BEFORE payment.
+- `RobloxService::lookupPlayer()`. Cache 5 minutes per `username`.
+- `RobloxProfileService` reads the public API of Roblox, without a key: `POST https://users.roblox.com/v1/usernames/users`, then `GET https://users.roblox.com/v1/users/{id}` and `GET https://thumbnails.roblox.com/v1/users/avatar-headshot` at the same time. It waits up to 5 seconds for an answer, and up to 3 seconds for the picture.
+- On 24 December 2026, Roblox allowed 30 profiles per minute for the IP address of our server. Above that, the lookup and new orders for Robux answer 503 until the next minute. An account that is still in the cache needs no request.
+- `ROBLOX_LOOKUP_DRIVER=mock` (default) accepts every username, without a picture. It does not find names that start with `000`, and names that start with `banned` are banned. It is for dev and test only. In production it is refused with 503 `LOOKUP_UNAVAILABLE`.
+- `ROBLOX_LOOKUP_DRIVER=topix` asks Roblox, and then Topix (`/checkid` with the game `robux_viaid`) about the `username` of the answer. See 7.1.
+- `ROBLOX_LOOKUP_DRIVER=roblox` only asks Roblox. It shows real accounts before Topix is set up. Do not use it for real orders: an account that Topix refuses is then only noticed after the payment.
 
 ---
 
@@ -1142,7 +1146,7 @@ Returns all packages of a game with their cost price, inactive packages included
   "game": { "id": 1, "slug": "mlbb", "name": "Mobile Legends: Bang Bang" }
 }
 ```
-Each item is an **admin package object**. The other package endpoints return the same object.
+Each item is an **admin package object**. The other package endpoints return the same object. With `game=roblox`, `game` also has `robux_paused` (5.9).
 **Errors:** 400 `VALIDATION_FAILED` without `game`, 404 `GAME_NOT_FOUND`.
 
 ```
@@ -1289,6 +1293,25 @@ POST /admin/roblox/pins
 ```
 - `skipped`: codes that were ever added before, used ones included. Dashes and letter case do not matter.
 
+### 5.9 Pause the Sale of Robux
+```
+PATCH /admin/roblox/robux
+```
+**Request**
+```json
+{ "robux_paused": true }
+```
+`robux_paused` is required. `true` stops the sale, `false` starts it again.
+**Success 200**
+```json
+{ "data": { "robux_paused": true } }
+```
+**Errors:** 400 `VALIDATION_FAILED`, 404 `GAME_NOT_FOUND` when the database has no Roblox.
+
+- While the sale is paused, `robux_send.in_stock` (2.1) is `false`, and a new order for Robux answers 503 `DELIVERY_UNAVAILABLE`.
+- The packages do not change, and gift cards stay on sale. Orders that exist already can still be paid and are delivered.
+- The application log keeps every change with the ID of the admin (`admin.robux.paused`).
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1338,9 +1361,16 @@ TopUpKH/
 │   └── Poll Order (freefire)
 ├── Phase 3 - Roblox/
 │   ├── List Packages (roblox)
+│   ├── Roblox Lookup (success)
+│   ├── Roblox Lookup (auto-strip "@")
+│   ├── Roblox Lookup (invalid)
+│   ├── Roblox Lookup (banned)
 │   ├── Login
 │   ├── Add PINs
 │   ├── List PINs
+│   ├── Pause Robux
+│   ├── List Games (Robux paused)
+│   ├── Sell Robux Again
 │   ├── Create Order (roblox)
 │   ├── Create Order (age not confirmed)
 │   ├── Poll Order (roblox)
@@ -1392,7 +1422,8 @@ Environment variables per collection:
 |---|---|---|
 | `MLBB_LOOKUP_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who finds the name of an MLBB player. `nexus` always answers 503, because The Nexus has no player lookup |
 | `FREE_FIRE_LOOKUP_DRIVER` | `mock`, `topix` | Who finds the name of a Free Fire player |
-| `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix` | Who checks the username of a customer who buys Robux. Gift cards never use it |
+| `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix`, `roblox` | Who checks the account of a customer who buys Robux (3.3). `topix` asks Roblox and then Topix. `roblox` only asks Roblox, and is for development. Gift cards never use it |
+| `ROBLOX_STOCK_GROUP_URL` | a link with `https://`, or empty | The Telegram or Facebook group where customers read when Robux are back in stock (2.1) |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
 | `ROBLOX_PIN_DRIVER` | `mock`, `stock` | Whether the codes in our stock are invented or real |
@@ -1558,6 +1589,7 @@ sequenceDiagram
 | v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` in orders, `POST /api/orders/{order_number}/pin` with the `public_token`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
 | v1.2.1 | 2026-12-24 | 3 | Real suppliers (7.1). No new field and no new error code. `DELIVERY_UNAVAILABLE` can now answer an order of every game. New `failure_reason` `delivery_unclear`. `fulfillment_supplier` and `fulfillment_ref` are set as soon as a real supplier may have the order. `region` in the MLBB lookup can be `null` |
 | v1.3 | 2026-12-24 | 3 | Topix as supplier and player lookup for MLBB, Free Fire and Robux (7.1), and `POST /api/webhooks/topix` (4.3). New fields: `delivery_types` in the games, `delivery_type` in every order, `fulfillment_request_ref` in the admin order. A Roblox package can now be `api_direct` (Robux), so look at `delivery_type` and not at the game. `delivery_time` depends on the package. A paid order can become `failed` with `supplier_failed` |
+| v1.4 | 2026-12-24 | 3 | Robux Send. Add `POST /api/roblox/lookup` (3.3). It replaces the older plan with `eligible_16plus` and `account_type`, because Roblox does not publish these. Add `robux_send` in the games (2.1), and `PATCH /admin/roblox/robux` with `robux_paused` (5.9). New error code `ACCOUNT_BANNED`, and `ACCOUNT_NOT_ELIGIBLE` is now in use. In an order for Robux, `player_id` is the current username of the account and `player_name` its display name |
 
 ---
 
@@ -1576,10 +1608,11 @@ sequenceDiagram
 | **Section 2.4** | Response សម្រាប់ **completed / manual_review / failed** |
 | **Section 2.6** | អាន PIN របស់ Roblox ដោយប្រើ `public_token` |
 | **Section 3** | Lookup endpoints ទាំង **៣ games** (MLBB + FF + Roblox) |
-| **Section 3.3** | Roblox lookup (គម្រោងប៉ុណ្ណោះ មិនទាន់ធ្វើ) |
+| **Section 3.3** | Roblox lookup សម្រាប់ Robux៖ ឈ្មោះ រូបភាព និងអាយុគណនី |
 | **Section 4.3** | Webhook របស់ Topix និងការពិនិត្យការបញ្ជាទិញដោយស្វ័យប្រវត្តិ |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
+| **Section 5.9** | ផ្អាកលក់ Robux ឬលក់ឡើងវិញ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |
@@ -1591,7 +1624,7 @@ sequenceDiagram
 
 1. **Phase 1 only** → Agent អាន Sections 1, 2, 3.1, 4, 5.1–5.7 តែប៉ុណ្ណោះ
 2. **Phase 2** → បន្ថែម 3.2 និង Free Fire request body ក្នុង 2.3
-3. **Phase 3** → បន្ថែម 2.6, 5.8 និង age_verified
+3. **Phase 3** → បន្ថែម 2.6, 3.3, 5.8, 5.9 និង age_verified
 4. **Errors** → ប្រើ `error.code` enum តែប៉ុណ្ណោះ (កុំបង្កើតថ្មីដោយគ្មានការកែ file នេះ)
 
 តើអ្នកចង់ឱ្យខ្ញុំសរសេរ **`ROADMAP.md`** (week-by-week schedule) ឬ **`.gitignore`** ពេញលេញបន្ថែមទេ?

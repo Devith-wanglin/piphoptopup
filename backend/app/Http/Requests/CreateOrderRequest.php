@@ -5,13 +5,11 @@ declare(strict_types=1);
 namespace App\Http\Requests;
 
 use App\Models\Game;
+use App\Services\Games\RobloxService;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CreateOrderRequest extends FormRequest
 {
-    // 3 to 20 letters and digits. One underscore is allowed, but not at the start or the end.
-    private const string ROBLOX_USERNAME = 'regex:/^(?=.{3,20}$)[A-Za-z0-9]+(_[A-Za-z0-9]+)?$/D';
-
     /**
      * Whether the package exists and is active is checked by OrderService, because it is a 404 and not a 400.
      *
@@ -25,7 +23,7 @@ class CreateOrderRequest extends FormRequest
             'player_id' => [
                 'required',
                 'string',
-                $this->input('game') === Game::ROBLOX ? self::ROBLOX_USERNAME : 'digits_between:6,15',
+                $this->input('game') === Game::ROBLOX ? RobloxService::USERNAME_RULE : 'digits_between:6,15',
             ],
             // Only MLBB has zones. A zone sent for another game is ignored.
             'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],

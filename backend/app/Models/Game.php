@@ -20,6 +20,7 @@ class Game extends Model
         'input_type',
         'region_notice',
         'is_active',
+        'robux_paused',
     ];
 
     /**
@@ -29,6 +30,7 @@ class Game extends Model
     {
         return [
             'is_active' => 'boolean',
+            'robux_paused' => 'boolean',
         ];
     }
 

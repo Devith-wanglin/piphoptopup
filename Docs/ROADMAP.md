@@ -40,7 +40,8 @@
 - [x] Concurrency test (40 parallel → 0 duplicate PIN)
 - [x] PIN stock admin page
 - [ ] Real gift card codes and one real purchase
-- [ ] Send method, with RobloxService::lookupPlayer() + eligibility
+- [x] Send method (Robux through Topix), with RobloxService::lookupPlayer(): picture, name, age of the account, banned or not. Roblox does not say whether an account is Kids or Select
+- [ ] One real order for Robux
 - [x] Buy PINs automatically (FazerCards). Not tried with a real account yet
 
 ## Post-MVP (Phase 4+)

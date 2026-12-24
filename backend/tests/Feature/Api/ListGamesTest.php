@@ -45,6 +45,7 @@ class ListGamesTest extends TestCase
                         'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
                         'is_active' => true,
                         'delivery_types' => [],
+                        'robux_send' => ['in_stock' => false, 'group_url' => null],
                     ],
                 ],
             ]);
@@ -69,6 +70,34 @@ class ListGamesTest extends TestCase
 
         $robux->update(['is_active' => true]);
         $this->assertSame(['api_direct', 'pin_stock'], $deliveryTypes()[2]);
+    }
+
+    public function test_it_says_whether_robux_are_in_stock(): void
+    {
+        $this->seed([GameSeeder::class, PackageSeeder::class]);
+        config(['services.roblox.stock_group_url' => 'https://t.me/robux_stock']);
+        $roblox = Game::where('slug', 'roblox')->firstOrFail();
+        $robux = $roblox->packages()->create([
+            'name' => '100 Robux',
+            'primary_sku' => 'robux_viaid:100',
+            'delivery_type' => 'api_direct',
+            'cost_price' => '1.00',
+            'sell_price' => '1.20',
+            'is_active' => false,
+        ]);
+        $assertStock = fn (bool $inStock) => $this->getJson('/api/games')->assertJsonPath(
+            'games.2.robux_send',
+            ['in_stock' => $inStock, 'group_url' => 'https://t.me/robux_stock'],
+        );
+
+        // Gift cards are on sale, but they are not Robux.
+        $assertStock(false);
+
+        $robux->update(['is_active' => true]);
+        $assertStock(true);
+
+        $roblox->update(['robux_paused' => true]);
+        $assertStock(false);
     }
 
     public function test_it_excludes_inactive_games(): void

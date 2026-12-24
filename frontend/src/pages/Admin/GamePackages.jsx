@@ -8,6 +8,7 @@ import kmAdmin from '../../locales/kmAdmin';
 import { getGameName } from '../../utils/games';
 import PackageFormModal from './PackageFormModal';
 import PackageTable from './PackageTable';
+import RobuxSale from './RobuxSale';
 
 export default function GamePackages({ gameSlug }) {
   const loadPackages = useCallback(() => listPackages(gameSlug), [gameSlug]);
@@ -21,9 +22,9 @@ export default function GamePackages({ gameSlug }) {
     setOpenPackage(pkg);
   };
 
-  const handleSaved = (pkg) => {
+  const handleSaved = (text) => {
     setOpenPackage(null);
-    setMessage(kmAdmin.packages.saved(pkg.name));
+    setMessage(text);
     reload();
   };
 
@@ -37,13 +38,16 @@ export default function GamePackages({ gameSlug }) {
       </div>
       {message && <Alert tone="success">{message}</Alert>}
       {!data && <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />}
+      {data && gameSlug === 'roblox' && (
+        <RobuxSale isPaused={data.game.robux_paused} packages={data.data} onSaved={handleSaved} />
+      )}
       {data?.data.length === 0 && <p className="py-6 text-center text-slate-600">{kmAdmin.packages.none}</p>}
       {data?.data.length > 0 && <PackageTable packages={data.data} onEdit={handleOpen} />}
       {openPackage && (
         <PackageFormModal
           pkg={openPackage}
           game={data.game}
-          onSaved={handleSaved}
+          onSaved={(pkg) => handleSaved(kmAdmin.packages.saved(pkg.name))}
           onClose={() => setOpenPackage(null)}
         />
       )}
