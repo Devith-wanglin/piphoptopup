@@ -118,6 +118,8 @@ const km = {
 
   order: {
     summary: 'ព័ត៌មានការបញ្ជាទិញ',
+    copyReceipt: 'ចម្លងបង្កាន់ដៃ',
+    receiptLine: (label, value) => `${label}៖ ${value}`,
     checking: 'កំពុងពិនិត្យការបញ្ជាទិញ...',
     checkFailed: 'ពិនិត្យការបញ្ជាទិញមិនបានទេ',
     missing: 'រកមិនឃើញការបញ្ជាទិញនេះទេ',

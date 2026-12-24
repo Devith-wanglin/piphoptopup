@@ -696,6 +696,31 @@ describe('copy buttons', () => {
     expect(screen.queryByText(km.copy.copied)).toBeNull();
   });
 
+  it('copy a receipt of a completed order, but never the gift card code in it', async () => {
+    answers[ORDER_URL] = [COMPLETED];
+    answers[PIN_URL] = [PIN];
+    await openSavedOrder(ROBLOX_ORDER);
+    await wait(0);
+    screen.getByText('ABCD-1234-5678');
+
+    expect(await copy(km.order.copyReceipt)).toBe(km.copy.copied);
+    expect((await navigator.clipboard.readText()).split('\n')).toEqual([
+      `${km.fields.orderNumber}៖ ${ORDER_NUMBER}`,
+      `${km.fields.game}៖ Roblox`,
+      `${km.fields.package}៖ កាត Roblox $10`,
+      `${km.fields.player}៖ Builder_KH`,
+      `${km.fields.amount}៖ $0.99 / 4,000៛`,
+      `${km.fields.reference}៖ REF-1`,
+    ]);
+  });
+
+  it('offer no receipt before the order is completed', async () => {
+    await openSavedOrder();
+
+    screen.getByRole('button', { name: COPY_NUMBER });
+    expect(screen.queryByRole('button', { name: km.order.copyReceipt })).toBeNull();
+  });
+
   it('tell what to do when the browser refuses, and work again later', async () => {
     await openSavedOrder();
     const writeText = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('NotAllowedError'));

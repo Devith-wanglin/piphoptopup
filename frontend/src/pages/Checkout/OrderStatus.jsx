@@ -1,7 +1,7 @@
-import Button from '../../components/Button';
 import StatusPanel from '../../components/StatusPanel';
 import km from '../../locales/km';
 import { translate } from '../../utils/translate';
+import CtaButton from './CtaButton';
 import GiftCardPin from './GiftCardPin';
 import NewOrderPrompt from './NewOrderPrompt';
 import PendingPayment from './PendingPayment';
@@ -27,12 +27,12 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
     case 'processing':
       return isPolling ? (
         <StatusPanel tone="progress" title={km.order.paid}>
-          <p className="text-center text-slate-600">{km.order.paidText}</p>
+          <p className="text-center text-muted-foreground">{km.order.paidText}</p>
         </StatusPanel>
       ) : (
         <StatusPanel tone="warning" title={km.order.delayed}>
-          <p className="text-center text-slate-600">
-            {km.order.delayedText} <strong>{km.order.dontOrderAgain}</strong>
+          <p className="text-center text-muted-foreground">
+            {km.order.delayedText} <strong className="text-foreground">{km.order.dontOrderAgain}</strong>
           </p>
         </StatusPanel>
       );
@@ -44,18 +44,18 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
         </StatusPanel>
       ) : (
         <StatusPanel tone="success" title={km.order.completed}>
-          <p className="text-center text-slate-600">
+          <p className="text-center text-muted-foreground">
             {km.order.completedText(translate(order.package_name), order.player_name)}
           </p>
-          <Button onClick={onNewOrder}>{km.newOrder.buyAgain}</Button>
+          <CtaButton onClick={onNewOrder}>{km.newOrder.buyAgain}</CtaButton>
         </StatusPanel>
       );
 
     case 'manual_review':
       return (
         <StatusPanel tone="warning" title={km.order.review}>
-          <p className="text-center text-slate-600">
-            {km.order.reviewText} <strong>{km.order.dontOrderAgain}</strong>
+          <p className="text-center text-muted-foreground">
+            {km.order.reviewText} <strong className="text-foreground">{km.order.dontOrderAgain}</strong>
           </p>
         </StatusPanel>
       );
@@ -68,7 +68,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
           tone="warning"
           title={isExpired ? km.order.expired : km.order.failed}
         >
-          <p className="text-center text-slate-600">
+          <p className="text-center text-muted-foreground">
             {isExpired ? km.order.expiredText : km.order.failedText} {isExpired && isPolling && km.order.lateCheck}
           </p>
           <NewOrderPrompt onConfirm={onNewOrder} />
