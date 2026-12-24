@@ -506,6 +506,54 @@ describe('help on every step', () => {
   });
 });
 
+describe('steps', () => {
+  const readSteps = () =>
+    within(screen.getByRole('list', { name: km.checkout.stepsLabel }))
+      .getAllByRole('listitem')
+      .map((item) => [item.textContent, item.getAttribute('aria-current')]);
+
+  it('are marked as done, and only the current one is on the page', async () => {
+    const [first, second, third] = km.checkout.steps;
+    await findPlayer();
+    expect(readSteps()).toEqual([
+      [`1. ${first}`, 'step'],
+      [`2. ${second}`, null],
+      [`3. ${third}`, null],
+    ]);
+
+    await click('button', km.player.confirm);
+    await wait(0);
+    expect(readSteps()).toEqual([
+      [`1. ${first} ${km.checkout.stepDone}`, null],
+      [`2. ${second}`, 'step'],
+      [`3. ${third}`, null],
+    ]);
+    expect(screen.queryByLabelText(km.fields.userId)).toBeNull();
+    expect(screen.getAllByRole('region')).toHaveLength(1);
+  });
+
+  // jsdom has neither media queries nor animations. The other tests run without both.
+  it.each([
+    ['come in with a movement', true],
+    ['stand still for customers who turned animations off', false],
+  ])('%s', async (_, isMotionAllowed) => {
+    const animate = vi.fn(() => ({ cancel() {}, commitStyles() {} }));
+    const list = { matches: isMotionAllowed, addEventListener() {}, removeEventListener() {} };
+    vi.stubGlobal('matchMedia', () => list);
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    Element.prototype.animate = animate;
+
+    await findPlayer();
+    animate.mockClear();
+    await click('button', km.player.confirm);
+    await wait(0);
+    delete Element.prototype.animate;
+
+    screen.getByRole('radio', { name: /ពេជ្រ 56 គ្រាប់/ });
+    expect(animate.mock.calls.some(([keyframes]) => 'transform' in keyframes)).toBe(isMotionAllowed);
+  });
+});
+
 // jsdom has no layout, so nothing here notices a page that is wider than the screen.
 describe('on a phone', () => {
   const tap = (role, name) => user.pointer({ keys: '[TouchA]', target: screen.getByRole(role, { name }) });

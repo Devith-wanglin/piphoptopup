@@ -14,12 +14,12 @@ export default function SupportNote({ hasOrder = false }) {
   }
 
   return (
-    <div className="flex flex-col gap-3 text-sm text-slate-600">
+    <div className="flex flex-col gap-3 text-sm text-muted-foreground">
       <p>
         {km.support.needHelp} {hasOrder && km.support.sendNumber}
       </p>
       {supportUrl && (
-        <Button asChild variant="outline" size="lg">
+        <Button asChild variant="outline" size="lg" className="text-foreground">
           <a href={supportUrl} target="_blank" rel="noreferrer">
             <MessageCircleIcon aria-hidden="true" />
             {km.support.contact}
