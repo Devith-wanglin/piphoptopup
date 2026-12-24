@@ -10,24 +10,28 @@ Roblox has no public API to top up an account. So the PIN was the first delivery
 - The customer enters a Roblox username. It only helps support to find the order. It is not looked up, because a gift card works for every account.
 - Age gate, encrypted PIN stock, admin page for the stock, alerts when few PINs are left.
 - Buying a code from FazerCards for one order when our own stock has none (`ROBLOX_PIN_SUPPLIER=fazercards`, off by default).
-- Robux by username through Topix (`SUPPLIER_DRIVER=topix`, off by default). See "Robux" below.
+- Robux by username through Topix (`SUPPLIER_DRIVER=topix`, off by default), called "Robux Send" on the page. See "Robux Send" below.
+- A check of the Roblox account before the payment: picture, names, user ID, age of the account, and whether it is banned. Only for Robux.
 
 ## Not Built
-- **A Roblox lookup of our own** with the avatar and the check for Roblox Kids / Select accounts. `API-CONTRACT.md` Section 3.3 keeps the plan. For Robux, Topix only says whether the username exists.
+- **Finding out whether an account is Roblox Kids, Roblox Select or not age-checked.** Roblox does not publish this. The page explains the difference and asks customers to look at their own account.
 - **Refilling the stock automatically.** FazerCards is only asked when an order needs a code. `FazerCardsPinSupplier` follows their public documentation and was not tried with a real account yet.
 - **A button to void a PIN.** `PinStockService::markVoid()` exists, but a developer has to call it.
 
 ## Age Gate
 - The customer must tick "I am 16 or older and I accept the Roblox Terms of Use" before choosing a gift card. The age is 16, not 18.
 - The server checks it again: an order without `age_verified: true` is rejected with 400, and `orders.age_verified` keeps the answer.
-- This is a promise of the customer and no proof. We do not check documents or the Roblox account.
+- This is a promise of the customer and no proof. We do not check documents, and Roblox does not tell us the age of a player.
 
-## Robux
-A package whose SKU starts with `robux_viaid:` sends Robux. Every other Roblox package is a gift card. Both can be on sale at the same time.
+## Robux Send
+A package whose SKU starts with `robux_viaid:` sends Robux. Every other Roblox package is a gift card. Both can be on sale at the same time: the customer then chooses between them first.
 
-1. **Before the payment:** Topix checks the username, and the order is only created when it exists. The customer sees a notice with three points: check the username again, Roblox may need a Gamepass that is on sale in this account, and Roblox may hold the Robux in "Pending" for 5 to 7 days.
-2. **After the payment:** Topix gets the order and reports the result later (`API-CONTRACT.md`, Section 4.3). There is no PIN.
-3. **When Topix could not deliver:** the order becomes `failed`, and the admin gets an alert to pay the money back.
+1. **Stock:** the page says whether Robux are on sale. They are out of stock when no `robux_viaid:` package is active, or when an admin has paused the sale on `/admin/packages?game=roblox`. The page then links to the group in `ROBLOX_STOCK_GROUP_URL`, and nobody can order.
+2. **Which accounts:** the page shows that ROBLOX KIDS, ROBLOX SELECT and "Unchecked" accounts cannot get Robux, and that there is no refund. Since June 2026, Roblox Kids is for ages 5 to 8, Roblox Select for ages 9 to 15, and the standard account for 16 and older after an age check.
+3. **Check of the account:** the customer enters the username and sees the picture, both names, the user ID and the age of the account. The way to the packages stays closed until this has worked. Roblox says whether the account exists and is not banned, and Topix says whether it can deliver to it. The server repeats this check for the order.
+4. **Before the payment:** a notice with three points: check the username again, Roblox may need a Gamepass that is on sale in this account, and Roblox may hold the Robux in "Pending" for 5 to 7 days.
+5. **After the payment:** Topix gets the order and reports the result later (`API-CONTRACT.md`, Section 4.3). There is no PIN.
+6. **When Topix could not deliver:** the order becomes `failed`, and the admin gets an alert to pay the money back.
 
 **Unconfirmed:** the public documents of Topix say "Robux by username" and nothing about a Gamepass or the waiting time. Before you switch a Robux package on, run `php artisan topix:check --game=robux_viaid --userid=<username>`. It shows the notes of Topix for this product. When Topix needs more than the username, the app refuses the order before the payment.
 
@@ -56,16 +60,19 @@ pin_codes:            id, code (encrypted), code_hash (unique), value_usd, statu
                       order_id, used_at, timestamps
 fulfillment_attempts: id, order_id, method, status (success/failed), error_message, cost_usd, supplier_ref, timestamps
 orders:             + fulfillment_method, fulfillment_supplier, fulfillment_ref, fulfillment_request_ref, age_verified
+games:              + robux_paused
 ```
 
 ## API Endpoints
 ```
-POST /api/orders                      game = roblox, player_id = username, age_verified = true. Returns public_token
-POST /api/orders/{order_number}/pin   { public_token } → { code, value_usd }
-GET  /api/admin/roblox/pins           masked codes + stock per value
-POST /api/admin/roblox/pins           { value_usd, codes[] }
+POST  /api/roblox/lookup              { username } → name, picture and age of the account. Only for Robux
+POST  /api/orders                     game = roblox, player_id = username, age_verified = true. Returns public_token
+POST  /api/orders/{order_number}/pin  { public_token } → { code, value_usd }
+GET   /api/admin/roblox/pins          masked codes + stock per value
+POST  /api/admin/roblox/pins          { value_usd, codes[] }
+PATCH /api/admin/roblox/robux         { robux_paused }
 ```
-Details: `API-CONTRACT.md` Sections 2.3, 2.6, 5.4 and 5.8.
+Details: `API-CONTRACT.md` Sections 2.1, 2.3, 2.6, 3.3, 5.4, 5.8 and 5.9.
 
 ## Security Rules (critical)
 - Two buyers must NEVER get the same PIN: row locks, and a unique hash that stops the same code from being added twice.
@@ -80,7 +87,8 @@ Details: `API-CONTRACT.md` Sections 2.3, 2.6, 5.4 and 5.8.
 | `ROBLOX_PIN_SUPPLIER` | `stock` (default): a value without codes is sold out. `fazercards`: the app buys the missing code. This needs `ROBLOX_PIN_DRIVER=stock` |
 | `FAZERCARDS_API_KEY` | Only for `fazercards`. Without it, all gift cards answer 503 and the admin gets an alert |
 | `FAZERCARDS_BASE_URL` | Only to change the address. The default is `https://api.fzr.cards/api/v2` |
-| `ROBLOX_LOOKUP_DRIVER` | Only for Robux: who checks the username. `mock` for development, `topix` in production |
+| `ROBLOX_LOOKUP_DRIVER` | Only for Robux: who checks the account. `mock` for development, `topix` in production. `roblox` shows real accounts without a Topix key |
+| `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the Telegram or Facebook group where customers read when they are back in stock. Without it, the page shows no link |
 | `SUPPLIER_DRIVER`, `TOPIX_*` | Only for Robux: `topix` and its settings (`API-CONTRACT.md` Section 7.1) |
 
 `db:seed` adds 20 invented codes per value (`TEST-0010-0001`), and only when `APP_ENV=local`.
@@ -90,7 +98,9 @@ Details: `API-CONTRACT.md` Sections 2.3, 2.6, 5.4 and 5.8.
 - [ ] Never start production with a copy of a development database: it contains invented codes that look like real stock.
 - [ ] Replace the placeholder prices of the three packages with real ones.
 - [ ] Only for `ROBLOX_PIN_SUPPLIER=fazercards`: open an account, pay in a balance, and set the backup SKU of every package to `category_id:card_id` (`API-CONTRACT.md` Section 7.1). FazerCards has cards for many countries and names most of them in Robux, so choose the one that fits the name of the package. Then buy one card with a real order.
-- [ ] Only for Robux: run `topix:check` for `robux_viaid`, read the notes of Topix, and buy the smallest package for your own account. Look at how long the Robux are "Pending", and correct the notice in `km.js` (`robux`) when it is not right. The seven-day text on the packages comes from `PackageService`.
+- [ ] Only for Robux: run `topix:check` for `robux_viaid`, read the notes of Topix, and buy the smallest package for your own account. Look at how long the Robux are "Pending", and correct the notice in `km.js` (`robux`) when it is not right. The seven-day text on the packages comes from `PackageService`. The green sign on the page says that Robux are sent fast (`robux.inStock`), so one of the two texts has to change.
+- [ ] Only for Robux: create the group for `ROBLOX_STOCK_GROUP_URL`, and tell the admins to pause the sale when Topix has no Robux.
+- [ ] Only for Robux: more than 30 customers per minute with a new username are too many for the public API of Roblox (measured on 24 December 2026). Roblox also says that these addresses can change without a notice. Look for "status code 429" in the log after a promotion.
 - [ ] Check that we may resell Roblox gift cards and Robux in Cambodia, and that codes from this supplier work for accounts there.
 - [ ] Decide what to do when a customer says that a code does not work. A code cannot be returned, and `used_at` only proves when we showed it.
 
@@ -99,8 +109,10 @@ Details: `API-CONTRACT.md` Sections 2.3, 2.6, 5.4 and 5.8.
 - [x] The PIN appears after the payment, and only for the customer who ordered
 - [x] Concurrency: 40 parallel deliveries for 20 PINs on MySQL 8 gave 20 orders 20 different PINs, and 20 orders went to `manual_review`. Three runs on 2026-12-23. Ten workers with the same order used one PIN
 - [x] An alert when fewer than 5 PINs are left
+- [x] Robux Send: with an unknown, banned or refused account, or while the sale is paused, nobody gets to the payment. The page and the server both stop it
 - [x] An admin can add PINs and see the stock
 - [ ] One real purchase with a real code
+- [ ] One real order for Robux
 
 ## Definition of Done
 Real codes in the stock, one real purchase tested, and an admin knows how to refill the stock.

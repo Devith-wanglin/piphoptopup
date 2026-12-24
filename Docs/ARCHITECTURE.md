@@ -115,23 +115,26 @@ project/
 │   │   │   ├── Admin/
 │   │   │   │   ├── AdminAuthService.php     # Admin login with a 12-hour token, and logout
 │   │   │   │   ├── AdminOrderService.php    # Lists and shows orders, settles orders in manual review
-│   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price
+│   │   │   │   ├── AdminPackageService.php  # Lists, creates and edits packages with their cost price, pauses the sale of Robux
 │   │   │   │   ├── AdminPinService.php      # Lists the Roblox PINs with masked codes, and adds new ones
 │   │   │   │   └── DailyReportService.php   # Revenue, cost and profit of one day in Cambodia
 │   │   │   ├── Health/
 │   │   │   │   └── HealthCheckService.php   # Database and Redis check for GET /healthz
 │   │   │   ├── Games/
-│   │   │   │   ├── GameService.php       # Lists active games for GET /api/games
+│   │   │   │   ├── GameService.php       # Lists active games for GET /api/games, and says whether Robux are in stock
 │   │   │   │   ├── PackageService.php    # Lists active packages for GET /api/packages
 │   │   │   │   ├── PlayerLookupService.php # Shared by all games: picks the lookup driver, 5-minute cache, no mock in production
 │   │   │   │   ├── MlbbService.php       # MLBB player lookup by User ID and Zone ID
 │   │   │   │   ├── FreeFireService.php   # Free Fire player lookup by UID
-│   │   │   │   ├── RobloxService.php     # Checks the Roblox username of a customer who buys Robux
+│   │   │   │   ├── RobloxService.php     # Roblox account lookup by username, only for Robux
+│   │   │   │   ├── RobloxProfileService.php # Reads a public account at Roblox itself: name, picture, age, banned or not
 │   │   │   │   └── Lookup/
 │   │   │   │       ├── MockMlbbLookupDriver.php  # Fake lookup for development and tests
 │   │   │   │       ├── SmileOneMlbbLookupDriver.php # MLBB player name from Smile.one (unverified protocol)
 │   │   │   │       ├── TheNexusLookupDriver.php  # Always fails, because The Nexus has no player lookup
-│   │   │   │       ├── TopixLookupDriver.php     # Player names from Topix, for all three games
+│   │   │   │       ├── TopixLookupDriver.php     # MLBB and Free Fire player names from Topix
+│   │   │   │       ├── TopixRobloxLookupDriver.php # Roblox account from Roblox, and Topix must accept it too
+│   │   │   │       ├── RobloxLookupDriver.php    # Roblox account from Roblox, without asking Topix
 │   │   │   │       ├── MockFreeFireDriver.php    # Fake lookup for Free Fire
 │   │   │   │       └── MockRobloxDriver.php      # Fake lookup for Roblox usernames
 │   │   │   ├── Payment/
@@ -197,13 +200,14 @@ project/
 │   ├── src/
 │   │   ├── pages/
 │   │   │   ├── Checkout/             # 3-step guest checkout: player, package, payment
+│   │   │   │   └── Roblox/           # Step 1 for Robux Send and gift cards, with the windows and drawings that help
 │   │   │   └── Admin/                # Admin panel: login, orders, packages, daily report
 │   │   ├── components/               # Reusable UI
 │   │   │   └── ui/                   # shadcn/ui components in our colors and sizes
 │   │   ├── lib/                      # cn(), which the shadcn/ui components use to join classes, and the spring animation
 │   │   ├── api/                      # Axios client and one file per endpoint group
 │   │   │   └── admin/                # Same for the admin API, with the Bearer token
-│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useMediaQuery, useAdminSession
+│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useMediaQuery, useAdminSession, useRobloxAccount
 │   │   ├── testing/                  # Test data and a fake API for the admin tests
 │   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session, moving background
 │   │   └── main.jsx
@@ -325,6 +329,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
 - `orders.fulfillment_request_ref` is the reference that we give to an order at Topix. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the webhook finds the order by it.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
+- `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. `orders.delivered_pin` is not used, because it is not encrypted.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
@@ -473,7 +478,8 @@ interface SupplierInterface {
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - `TopixSupplierDriver` follows the public documentation of Topix. Two of its answers are special: 409 means that Topix already has this order, and a success only means that Topix has accepted it. The result comes later (Section 7, step 6).
 - `TheNexusSupplierDriver` and `FazerCardsPinSupplier` follow the public OpenAPI descriptions of these suppliers. `SmileOneSupplierDriver` is **unverified**: Smile.one publishes no documentation for resellers. None of them was tried with a real account yet. Settings and SKUs are in `API-CONTRACT.md` Section 7.1.
-- Player lookup is separate: see `GameLookupInterface`.
+- Player lookup is separate: see `GameLookupInterface`. A driver answers `valid: false` when the player does not exist, and throws `AccountNotEligibleException` when the player exists but must not buy. Any other exception means that the lookup does not work now (503).
+- For Robux, `TopixRobloxLookupDriver` reads the account at Roblox and then asks Topix about the same username. The first answer shows customers their own picture and finds banned accounts, the second one says whether our supplier can deliver.
 - **A real driver sends an order only with `SupplierClient::order()`, or after `SupplierClient::claim()` (Topix).** `FulfillOrderJob` retries after a timeout, and the supplier may already have the order. So `order()` saves `orders.fulfillment_supplier` before the request, and sends the same idempotency key (`Order::idempotencyKey()`) with every try. A supplier that knows no such key gets the order only once. When the supplier has accepted the order, `orders.fulfillment_ref` has its number, and every later try only asks about that order.
 - **When a supplier clearly refuses the first try,** `fulfillment_supplier` is removed again, and an admin can deliver the order in another way. In every other case it stays, also when the settings change, and the order goes to `manual_review` as `delivery_unclear`.
 - To add a supplier: write a driver, add it to `SmileOneService::DRIVERS`, and add its settings to `config/services.php` and to `SupplierClient::REQUIRED_SETTINGS`. If it takes a key in a header and an `Idempotency-Key`, add it to `SupplierClient::KEY_HEADERS` too. Games other than MLBB go into `SmileOneService::GAMES`.
@@ -535,7 +541,8 @@ BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is re
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | topix | smileone | nexus; production refuses mock, nexus has no lookup
 FREE_FIRE_LOOKUP_DRIVER=mock     # mock | topix
-ROBLOX_LOOKUP_DRIVER=mock        # mock | topix; only for Robux
+ROBLOX_LOOKUP_DRIVER=mock        # mock | topix | roblox; only for Robux. roblox does not ask Topix, so it is for development
+ROBLOX_STOCK_GROUP_URL=          # group where customers read when Robux are back; empty = no link
 SUPPLIER_DRIVER=mock             # mock | topix | smileone | nexus; production refuses mock
 SUPPLIER_MARKUP_PERCENT=10       # first sell price of the packages from TopixPackageSeeder
 TOPIX_BASE_URL=https://api.topix.one
@@ -697,9 +704,9 @@ php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for ev
 | Payment | Bakong KHQR | Bakong KHQR | Bakong KHQR |
 | Supplier | Topix, The Nexus or Smile.one | Topix | Topix (Robux), own PIN stock, FazerCards (gift cards) |
 | Tables | base 5 tables | base (no change) | + `pin_codes`, `fulfillment_attempts` |
-| Services | `MlbbService` | + `FreeFireService` | + `PinStockService`, `RobloxPinDriver`, `RobloxService` |
+| Services | `MlbbService` | + `FreeFireService` | + `PinStockService`, `RobloxPinDriver`, `RobloxService`, `RobloxProfileService` |
 | Jobs | `FulfillOrderJob` | same | same |
-| Lookup API | `/api/mlbb/lookup` | + `/api/freefire/lookup` | none |
+| Lookup API | `/api/mlbb/lookup` | + `/api/freefire/lookup` | + `/api/roblox/lookup` (only for Robux) |
 | Input type | `uid_zone` | `uid` | `username` |
 | Age | none | none | customer confirms 16+ |
 | PIN handling | none | none | encrypted, locked |
@@ -720,6 +727,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for ev
 | `GET` | `/api/games` | 1 | List active games |
 | `POST` | `/api/mlbb/lookup` | 1 | Fetch IGN by User ID + Zone ID |
 | `POST` | `/api/freefire/lookup` | 2 | Fetch nickname by UID |
+| `POST` | `/api/roblox/lookup` | 3 | Fetch name, picture and age of a Roblox account by username, for Robux |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
 | `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
@@ -745,6 +753,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for ev
 | `GET` | `/api/admin/packages?game={slug}` | List all packages with cost price, inactive included |
 | `POST` | `/api/admin/packages` | Create a package |
 | `PATCH` | `/api/admin/packages/{id}` | Edit a package |
+| `PATCH` | `/api/admin/roblox/robux` | Pause the sale of Robux, or start it again |
 | `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
 | `GET` | `/api/admin/roblox/pins` | List Roblox PINs with masked codes, and the stock per value |
 | `POST` | `/api/admin/roblox/pins` | Add Roblox PINs |
@@ -756,7 +765,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for ev
 | `/admin` | Goes to `/admin/orders` |
 | `/admin/orders` | List and filter orders |
 | `/admin/orders/:id` | One order with its payments, and the two buttons for an order in manual review |
-| `/admin/packages` | List, create and edit the packages of one game, for example `?game=freefire` |
+| `/admin/packages` | List, create and edit the packages of one game, for example `?game=freefire`. Roblox also has the switch that pauses the sale of Robux |
 | `/admin/reports` | Daily profit report |
 | `/admin/roblox/pins` | Stock of Roblox PINs, low stock warning, form to add codes |
 
@@ -784,7 +793,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for ev
 - PIN stock below 10 remaining (Phase 3)
 
 **Logs:**
-- Application: `storage/logs/laravel.log`, also has every order that an admin settled by hand (`admin.order.status_changed`)
+- Application: `storage/logs/laravel.log`, also has every order that an admin settled by hand (`admin.order.status_changed`), and every pause of the sale of Robux (`admin.robux.paused`)
 - Topix, in the application log: `topix.order.accepted`, `topix.report` (every result, with its source `webhook` or `polling`), `topix.poll.failed`, `topix.webhook.invalid_signature`, `topix.webhook.unknown_order`
 - Queue: `storage/logs/queue.log`
 - Nginx: `/var/log/nginx/`

@@ -45,8 +45,12 @@ No component contains Khmer words of its own.
 | to deliver | `ផ្ញើ` | | |
 | gift card | `កាត Roblox` | | |
 | Robux | `100 Robux` | `កាត` | Robux go into the account. A gift card is a code |
+| the product that sends Robux | `Robux Send` | | The name of this service at Roblox and in other shops |
+| in stock, out of stock for now | `មានស្តុក`, `អស់ស្តុកបណ្តោះអាសន្ន` | | |
+| the account can, cannot buy | `ទិញបាន`, `ធ្វើមិនបាន` | | On the four pictures of Roblox accounts |
+| age of the account | `អាយុគណនី` | `អាយុ` alone | That is the age of the player |
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
-| how a game is delivered, on its card | `តាម ID` (into the account), `កូដ USD` (a gift card) | | Three cards stand next to each other on a phone, so these two must be very short |
+| how a game is delivered, on its card | `តាម ID` (into the account), `កូដ USD` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |
@@ -58,6 +62,8 @@ No component contains Khmer words of its own.
 | to copy, copied | `ចម្លង`, `បានចម្លង` | | |
 | to try again | `ព្យាយាមម្ដងទៀត` | | |
 | to contact support | `ទាក់ទងមកយើង` | | |
+
+**The page for Robux Send** has some texts that the owner of the shop has chosen word for word. They keep the spelling and the words of everyday speech, for example `ឆែក` (to check), `លុយ` (money), `វាយ` (to type) and `ឲ្យ`. All other texts use the words of the table and `ឱ្យ`.
 
 ### Admin Panel
 
@@ -94,7 +100,9 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 ## 5. What Stays English
 
 - Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong and KHQR.
-- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, Robux, Gamepass and Pending stay as Roblox writes them.
+- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Gamepass, Pending, Profile, Display Name, Settings, More, Account Info, Security and 2-Step Verification.
+- The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
+- Group and Banned, which players use in Khmer too.
 - Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.
 - What the server writes down for admins: error messages of suppliers and notes about payment problems.
 

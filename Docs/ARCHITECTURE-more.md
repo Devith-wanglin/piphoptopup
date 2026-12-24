@@ -139,6 +139,7 @@ erDiagram
         enum input_type "username|uid|uid_zone"
         string region_notice
         boolean is_active
+        boolean robux_paused "only Roblox"
         timestamps
     }
 
@@ -531,6 +532,7 @@ BAKONG_WEBHOOK_SECRET=
 MLBB_LOOKUP_DRIVER=mock
 FREE_FIRE_LOOKUP_DRIVER=mock
 ROBLOX_LOOKUP_DRIVER=mock
+ROBLOX_STOCK_GROUP_URL=
 SUPPLIER_DRIVER=mock
 SUPPLIER_MARKUP_PERCENT=10
 TOPIX_BASE_URL=https://api.topix.one
