@@ -172,15 +172,15 @@ All containers must be `running`, and `nginx`, `php`, `mysql` and `redis` must b
 | `GameSeeder` | Creates the games | Careful: it makes every game active again |
 | `PackageSeeder` | Creates the packages with **placeholder prices**. It never changes an existing package | Safe |
 
-**The packages of Topix** are not part of it. This asks Topix what it sells, and adds an inactive package for each product:
+**The packages of Topix** are not part of it. This asks Topix what it sells, and adds a package for each product. **Robux are on sale right after it**, and all other new packages are inactive:
 ```bash
 dc exec php php artisan db:seed --class=TopixPackageSeeder --force
 ```
-It never changes a package that exists, so you can run it again when Topix has new products.
+You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused.
 
 **Right after the first start**
 1. Log in at `https://<domain>/admin`.
-2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. Read "Robux Send" in `PRD-Phase3-Roblox.md` before you sell Robux.
+2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. If you do not sell Robux yet, press `ផ្អាកលក់` on `/admin/packages?game=roblox`. Read "Robux Send" in `PRD-Phase3-Roblox.md` first.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
 4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
 
@@ -346,7 +346,7 @@ curl -s https://topupkh.com/healthz
 | 502 Bad Gateway | `dc ps php` and `dc logs php` |
 | Every player check answers 503 | The lookup driver is `mock`, or a setting of the supplier is missing or wrong. Run `topix:check` |
 | Only the check of Roblox accounts answers 503, for a moment | Roblox allows about 30 new accounts per minute for one server. It works again in the next minute |
-| Customers read that Robux are out of stock | No `robux_viaid:` package is active, or somebody has paused the sale. Look at `/admin/packages?game=roblox` |
+| Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: run `TopixPackageSeeder` |
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks after 3 minutes, and after 20 minutes an admin gets an alert (Robux: 8 days) |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |

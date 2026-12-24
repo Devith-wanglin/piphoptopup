@@ -1309,7 +1309,8 @@ PATCH /admin/roblox/robux
 **Errors:** 400 `VALIDATION_FAILED`, 404 `GAME_NOT_FOUND` when the database has no Roblox.
 
 - While the sale is paused, `robux_send.in_stock` (2.1) is `false`, and a new order for Robux answers 503 `DELIVERY_UNAVAILABLE`.
-- The packages do not change, and gift cards stay on sale. Orders that exist already can still be paid and are delivered.
+- A pause does not change the packages, and gift cards stay on sale. Orders that exist already can still be paid and are delivered.
+- The start does not change them either, so a package that an admin has switched off stays off. But when **all** packages with a `robux_viaid:` SKU are inactive, there is nothing to sell, and so `false` switches all of them on. This also works when nobody has paused the sale.
 - The application log keeps every change with the ID of the admin (`admin.robux.paused`).
 
 ---
@@ -1450,7 +1451,7 @@ Environment variables per collection:
 - While The Nexus or FazerCards is still delivering, the app asks again for up to 20 minutes. Topix reports the result by itself (4.3).
 
 **Topix**
-- **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
+- **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). To try the whole checkout without money, set `SUPPLIER_DRIVER=mock`. For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
 - Topix only accepts requests from a domain (`TOPIX_ORIGIN`) and an IP address that are entered in the Config tab of the account. Everything else gets 403, and the admin gets an alert.
 - `php artisan topix:check --game=mlbb --userid=<id> --serverid=<zone>` shows our balance, what the game needs, and the name of the player. It orders nothing. The games are `mlbb`, `freefire_sg` and `robux_viaid` (`--userid` is then the username).
 - An order is only created when Topix sells the product, asks no more than our price, needs no player details that we do not ask for, and our balance is high enough. A balance that is too low alerts the admin, at most once per hour. Prices are kept for 10 minutes, the balance for 1 minute.
@@ -1476,10 +1477,11 @@ Environment variables per collection:
 - The Nexus allows 120 requests per hour and key by default. That is enough for about 20 orders per hour. Above that, new orders answer 503 and paid ones can go to `manual_review`, so ask them for a higher limit before a promotion.
 
 **Packages for Topix:** `php artisan db:seed --class=TopixPackageSeeder` asks Topix what it sells for the three games, and creates a package for each product.
-- New packages are **inactive**. Check the name and the price in the admin panel, and then switch them on. Switch the old packages without a Topix SKU off, because nobody can order them.
+- New packages for Robux are **active**, so customers can buy them at once. It never starts a sale that an admin has paused (5.9).
+- New packages for the other games are **inactive**. Check the name and the price in the admin panel, and then switch them on. Switch the old packages without a Topix SKU off, because nobody can order them.
 - The cost is the price of Topix, rounded up to a cent. The sell price is the cost and `SUPPLIER_MARKUP_PERCENT`.
 - `mlbb:55`, `mlbb:165`, `mlbb:275` and `mlbb:565` get the note "First top-up bonus" (`badge_note`), which customers see on the package.
-- Running it again only adds new products. It never changes a package that exists, so its cost can become too low when Topix raises a price. When Topix asks more than our sell price, the package answers 503 until an admin raises the price.
+- Running it again only adds new products. It does not change the packages that exist, so their cost can become too low when Topix raises a price. There is one exception: until v1.4, Robux were created inactive too, and it switches those on that nobody has edited since. When Topix asks more than our sell price, the package answers 503 until an admin raises the price.
 
 These requests only read, so they cost nothing. They show the ids:
 ```bash
@@ -1590,6 +1592,7 @@ sequenceDiagram
 | v1.2.1 | 2026-12-24 | 3 | Real suppliers (7.1). No new field and no new error code. `DELIVERY_UNAVAILABLE` can now answer an order of every game. New `failure_reason` `delivery_unclear`. `fulfillment_supplier` and `fulfillment_ref` are set as soon as a real supplier may have the order. `region` in the MLBB lookup can be `null` |
 | v1.3 | 2026-12-24 | 3 | Topix as supplier and player lookup for MLBB, Free Fire and Robux (7.1), and `POST /api/webhooks/topix` (4.3). New fields: `delivery_types` in the games, `delivery_type` in every order, `fulfillment_request_ref` in the admin order. A Roblox package can now be `api_direct` (Robux), so look at `delivery_type` and not at the game. `delivery_time` depends on the package. A paid order can become `failed` with `supplier_failed` |
 | v1.4 | 2026-12-24 | 3 | Robux Send. Add `POST /api/roblox/lookup` (3.3). It replaces the older plan with `eligible_16plus` and `account_type`, because Roblox does not publish these. Add `robux_send` in the games (2.1), and `PATCH /admin/roblox/robux` with `robux_paused` (5.9). New error code `ACCOUNT_BANNED`, and `ACCOUNT_NOT_ELIGIBLE` is now in use. In an order for Robux, `player_id` is the current username of the account and `player_name` its display name |
+| v1.4.1 | 2026-12-25 | 3 | No new field. `robux_paused: false` (5.9) also switches the Robux packages on when all of them are inactive. `TopixPackageSeeder` creates Robux packages active (7.1) |
 
 ---
 
@@ -1612,7 +1615,7 @@ sequenceDiagram
 | **Section 4.3** | Webhook របស់ Topix និងការពិនិត្យការបញ្ជាទិញដោយស្វ័យប្រវត្តិ |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
-| **Section 5.9** | ផ្អាកលក់ Robux ឬលក់ឡើងវិញ |
+| **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |

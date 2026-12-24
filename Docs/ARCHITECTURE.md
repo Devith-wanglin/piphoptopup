@@ -329,7 +329,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
 - `orders.fulfillment_request_ref` is the reference that we give to an order at Topix. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the webhook finds the order by it.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
-- `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale.
+- `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. `orders.delivered_pin` is not used, because it is not encrypted.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
@@ -684,7 +684,7 @@ php artisan schedule:work             # payment polling every 10 seconds
 php artisan payments:poll-pending     # check pending payments once
 php artisan topix:check               # balance and player check at Topix, never orders anything
 php artisan topix:poll-pending        # ask Topix once about orders without a result
-php artisan db:seed --class=TopixPackageSeeder  # add an inactive package for everything that Topix sells
+php artisan db:seed --class=TopixPackageSeeder  # add a package for everything that Topix sells. Only Robux are on sale at once
 ```
 
 **Production notes:**
