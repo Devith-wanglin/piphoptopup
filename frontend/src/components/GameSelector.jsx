@@ -1,4 +1,5 @@
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import km from '../locales/km';
 
 export default function GameSelector({ games, value, onChange }) {
   return (
@@ -6,7 +7,7 @@ export default function GameSelector({ games, value, onChange }) {
       type="single"
       variant="outline"
       size="lg"
-      aria-label="Game"
+      aria-label={km.fields.game}
       value={value}
       // A click on the selected game sends an empty value. One game always stays selected.
       onValueChange={(slug) => slug && onChange(slug)}

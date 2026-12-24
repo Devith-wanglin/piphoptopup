@@ -1,6 +1,8 @@
+import km from '../locales/km';
+
 export default function StepIndicator({ steps, current }) {
   return (
-    <ol aria-label="Checkout steps" className="flex gap-2">
+    <ol aria-label={km.checkout.stepsLabel} className="flex gap-2">
       {steps.map((label, index) => {
         const number = index + 1;
         const isReached = number <= current;

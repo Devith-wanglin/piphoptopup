@@ -1,5 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
+import kmAdmin from '../../locales/kmAdmin';
 import { ORDER } from '../../testing/adminData';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -28,21 +30,27 @@ const openOrder = async (answers) => {
   return page;
 };
 
+const expectNoDecision = () => {
+  const names = [kmAdmin.review.markCompleted, kmAdmin.review.markFailed, kmAdmin.mismatch.settle];
+
+  names.forEach((name) => expect(screen.queryByRole('button', { name })).toBeNull());
+};
+
 describe('order', () => {
   it('shows the order, its profit and its payments', async () => {
     await openOrder({ 'GET /orders/7': [COMPLETED] });
 
-    expect(screen.getByText('Profit').nextSibling.textContent).toBe('$0.19');
-    expect(screen.getByText('Cost').nextSibling.textContent).toBe('$0.80');
-    expect(screen.getByText('User ID').nextSibling.textContent).toBe('123456789');
-    const [, payment] = within(screen.getByRole('table', { name: 'Payments' })).getAllByRole('row');
-    within(payment).getByText('Late payment');
+    expect(screen.getByText(kmAdmin.common.profit).nextSibling.textContent).toBe('$0.19');
+    expect(screen.getByText(kmAdmin.common.cost).nextSibling.textContent).toBe('$0.80');
+    expect(screen.getByText(km.fields.userId).nextSibling.textContent).toBe('123456789');
+    const [, payment] = within(screen.getByRole('table', { name: kmAdmin.order.payments })).getAllByRole('row');
+    within(payment).getByText(kmAdmin.codes.late_payment);
     within(payment).getByText('4000.00 KHR');
     within(payment).getByText('2025-01-01 19:40');
-    expect(screen.getByText('Completed (KH time)').nextSibling.textContent).toBe('2025-01-01 20:00');
-    expect(screen.queryByText('Paid (KH time)')).toBeNull();
+    expect(screen.getByText(kmAdmin.order.completedAt).nextSibling.textContent).toBe('2025-01-01 20:00');
+    expect(screen.queryByText(kmAdmin.order.paidAt)).toBeNull();
     within(payment).getByText(/"transaction_hash": "abc123"/);
-    expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+    expectNoDecision();
   });
 
   it('completes an order in manual review', async () => {
@@ -50,24 +58,25 @@ describe('order', () => {
       'GET /orders/7': [REVIEW, COMPLETED],
       'PATCH /orders/7/status': [CHANGED],
     });
-    screen.getByText('The customer paid after the QR had expired.');
-    screen.getByText('Profit if completed');
+    screen.getByText(kmAdmin.review.reasons.late_payment);
+    screen.getByText(kmAdmin.order.profitIfCompleted);
 
-    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
-    const dialog = screen.getByRole('dialog', { name: 'Mark this order as completed?' });
-    within(dialog).getByText('You cannot undo this.');
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
+    const dialog = screen.getByRole('dialog', { name: kmAdmin.review.completedTitle });
+    within(dialog).getByText(kmAdmin.review.noUndo);
+    within(dialog).getByText('TKH-20250101-0007៖ 56 Diamonds សម្រាប់ ProGamerKH - 123456789 (1234)');
     expect(requestsTo('PATCH /orders/7/status')).toHaveLength(0);
 
-    await user.type(within(dialog).getByLabelText('Note (optional)'), 'Sent through the portal ');
-    await user.click(within(dialog).getByRole('button', { name: 'Yes, mark completed' }));
+    await user.type(within(dialog).getByLabelText(kmAdmin.review.note), 'Sent through the portal ');
+    await user.click(within(dialog).getByRole('button', { name: kmAdmin.review.confirmCompleted }));
 
-    await screen.findByText('The order is now completed.');
-    await screen.findByText('Profit');
+    await screen.findByText('បានរក្សាទុកហើយ។ ស្ថានភាពឥឡូវនេះ៖ ជោគជ័យ');
+    await screen.findByText(kmAdmin.common.profit);
     expect(requestsTo('PATCH /orders/7/status').map(({ body }) => body)).toEqual([
       { status: 'completed', note: 'Sent through the portal' },
     ]);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Mark/ })).toBeNull();
+    expectNoDecision();
   });
 
   it('fails an order without a note, but not when the admin cancels', async () => {
@@ -75,14 +84,14 @@ describe('order', () => {
       'GET /orders/7': [REVIEW],
       'PATCH /orders/7/status': [CHANGED],
     });
-    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markFailed }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.common.cancel }));
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(requestsTo('PATCH /orders/7/status')).toHaveLength(0);
 
-    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, mark failed' }));
-    await screen.findByText('The order is now failed.');
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markFailed }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.confirmFailed }));
+    await screen.findByText(kmAdmin.order.changed(kmAdmin.codes.failed));
     expect(requestsTo('PATCH /orders/7/status')[0].body).toEqual({ status: 'failed', note: null });
   });
 
@@ -91,10 +100,10 @@ describe('order', () => {
       'GET /orders/7': [REVIEW, COMPLETED],
       'PATCH /orders/7/status': [CHANGED],
     });
-    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
-    await user.dblClick(screen.getByRole('button', { name: 'Yes, mark completed' }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
+    await user.dblClick(screen.getByRole('button', { name: kmAdmin.review.confirmCompleted }));
 
-    await screen.findByText('The order is now completed.');
+    await screen.findByText(kmAdmin.order.changed(kmAdmin.codes.completed));
     expect(requestsTo('PATCH /orders/7/status')).toHaveLength(1);
   });
 
@@ -103,11 +112,25 @@ describe('order', () => {
       'GET /orders/7': [REVIEW],
       'PATCH /orders/7/status': [fail(422, 'VALIDATION_FAILED')],
     });
-    await user.click(screen.getByRole('button', { name: 'Mark failed' }));
-    await user.click(screen.getByRole('button', { name: 'Yes, mark failed' }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markFailed }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.confirmFailed }));
 
-    await within(screen.getByRole('dialog')).findByText(/no longer in manual review/);
-    expect(screen.queryByText('The order is now failed.')).toBeNull();
+    await within(screen.getByRole('dialog')).findByText(kmAdmin.review.errors.VALIDATION_FAILED);
+    expect(screen.queryByText(kmAdmin.order.changed(kmAdmin.codes.failed))).toBeNull();
+  });
+
+  // The supplier may have delivered it already, so the usual advice could deliver or refund it a second time.
+  it.each([
+    ['mlbb', kmAdmin.review.byHandUnclear, kmAdmin.review.byHand],
+    ['roblox', kmAdmin.review.withPinUnclear, kmAdmin.review.withPin],
+  ])('sends the admin to the supplier first when the delivery of a %s order is unclear', async (game, advice, usual) => {
+    await openOrder({
+      'GET /orders/7': [ok({ data: { ...ORDER, game, failure_reason: 'delivery_unclear', transactions: [] } })],
+    });
+
+    screen.getByText(kmAdmin.review.reasons.delivery_unclear);
+    screen.getByText(advice);
+    expect(screen.queryByText(usual)).toBeNull();
   });
 
   describe('payment problem', () => {
@@ -121,18 +144,18 @@ describe('order', () => {
         'PATCH /orders/7/payment-mismatch': [ok({ data: {} })],
       });
       screen.getByText(NOTE);
-      const button = screen.getByRole('button', { name: 'Mark payment problem as settled' });
+      const button = screen.getByRole('button', { name: kmAdmin.mismatch.settle });
       expect(button.disabled).toBe(true);
 
-      await user.type(screen.getByLabelText('What did you do?'), ' Sent 4000 riel back ');
+      await user.type(screen.getByLabelText(kmAdmin.mismatch.note), ' Sent 4000 riel back ');
       await user.dblClick(button);
 
-      await screen.findByText('The payment problem is settled.');
-      await screen.findByText('Payment problem (settled)');
+      await screen.findByText(kmAdmin.mismatch.settled);
+      await screen.findByText(kmAdmin.mismatch.settledTitle);
       expect(requestsTo('PATCH /orders/7/payment-mismatch').map(({ body }) => body)).toEqual([
         { note: 'Sent 4000 riel back' },
       ]);
-      expect(screen.queryByLabelText('What did you do?')).toBeNull();
+      expect(screen.queryByLabelText(kmAdmin.mismatch.note)).toBeNull();
     });
 
     it('keeps the note when it cannot be saved', async () => {
@@ -140,24 +163,25 @@ describe('order', () => {
         'GET /orders/7': [ok({ data: PROBLEM })],
         'PATCH /orders/7/payment-mismatch': [fail(422, 'VALIDATION_FAILED')],
       });
-      await user.type(screen.getByLabelText('What did you do?'), 'Refunded');
-      await user.click(screen.getByRole('button', { name: 'Mark payment problem as settled' }));
+      await user.type(screen.getByLabelText(kmAdmin.mismatch.note), 'Refunded');
+      await user.click(screen.getByRole('button', { name: kmAdmin.mismatch.settle }));
 
-      await screen.findByText('Someone has already settled this. Refresh the order.');
-      expect(screen.getByLabelText('What did you do?').value).toBe('Refunded');
+      await screen.findByText(kmAdmin.mismatch.alreadySettled);
+      expect(screen.getByLabelText(kmAdmin.mismatch.note).value).toBe('Refunded');
     });
 
     it('is not shown for an order without one', async () => {
       await openOrder({ 'GET /orders/7': [COMPLETED] });
 
-      expect(screen.queryByText(/payment problem/i)).toBeNull();
+      expect(document.body.textContent).not.toContain(kmAdmin.mismatch.label);
+      expect(screen.queryByText(kmAdmin.mismatch.title)).toBeNull();
     });
   });
 
   it('reports an unknown order', async () => {
     openAdmin('/admin/orders/999', { 'GET /orders/999': [fail(404, 'ORDER_NOT_FOUND')] });
 
-    await screen.findByText('We could not find this order.');
+    await screen.findByText(km.errors.ORDER_NOT_FOUND);
   });
 
   it('shows how a Roblox order was delivered, with a masked PIN', async () => {
@@ -178,10 +202,10 @@ describe('order', () => {
     };
     await openOrder({ 'GET /orders/7': [ok({ data: delivered })] });
 
-    expect(screen.getByText('PIN').nextSibling.textContent).toBe('****5678 (used)');
-    expect(screen.getByText('Supplier reference').nextSibling.textContent).toBe('PIN-12');
-    expect(screen.getByText('Age 16+ confirmed').nextSibling.textContent).toBe('Yes');
-    const [, failed, success] = within(screen.getByRole('table', { name: 'Delivery attempts' })).getAllByRole('row');
+    expect(screen.getByText('PIN').nextSibling.textContent).toBe('****5678 (បានប្រើ)');
+    expect(screen.getByText(kmAdmin.order.supplierReference).nextSibling.textContent).toBe('PIN-12');
+    expect(screen.getByText(kmAdmin.order.age).nextSibling.textContent).toBe(kmAdmin.order.ageConfirmed);
+    const [, failed, success] = within(screen.getByRole('table', { name: kmAdmin.order.attempts })).getAllByRole('row');
     within(failed).getByText(/OUT_OF_STOCK/);
     within(success).getByText('$10.00');
   });
@@ -191,12 +215,12 @@ describe('order', () => {
       'GET /orders/7': [ok({ data: { ...ORDER, game: 'roblox', failure_reason: 'out_of_stock', transactions: [] } })],
       'PATCH /orders/7/status': [fail(422, 'PIN_OUT_OF_STOCK')],
     });
-    screen.getByText('The customer paid, but there was no PIN left.');
+    screen.getByText(kmAdmin.review.reasons.out_of_stock);
 
-    await user.click(screen.getByRole('button', { name: 'Mark completed' }));
-    screen.getByText(/sees it on the order page/);
-    await user.click(screen.getByRole('button', { name: 'Yes, mark completed' }));
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
+    expect(screen.getByRole('dialog').textContent).toContain(kmAdmin.review.pinCheck);
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.confirmCompleted }));
 
-    await screen.findByText(/Add codes on the Roblox PINs page first/);
+    await screen.findByText(kmAdmin.review.errors.PIN_OUT_OF_STOCK);
   });
 });

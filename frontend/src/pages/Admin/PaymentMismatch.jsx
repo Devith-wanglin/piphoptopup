@@ -4,6 +4,7 @@ import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Field from '../../components/Field';
+import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
 
 /**
@@ -19,7 +20,7 @@ export default function PaymentMismatch({ order, onResolved }) {
   if (!order.payment_mismatch_flag) {
     return (
       <Card>
-        <h2 className="font-bold">Payment problem (settled)</h2>
+        <h2 className="font-bold">{kmAdmin.mismatch.settledTitle}</h2>
         <div className="text-sm text-slate-600">{history}</div>
       </Card>
     );
@@ -40,17 +41,14 @@ export default function PaymentMismatch({ order, onResolved }) {
 
   return (
     <Alert tone="warning">
-      <p className="font-semibold">We received a wrong amount of money for this order.</p>
+      <p className="font-semibold">{kmAdmin.mismatch.title}</p>
       {history}
-      <p>
-        Compare the payments below with the Bakong account. Refund what the customer paid too much, then write down here
-        what you did. The app does not move any money.
-      </p>
+      <p>{kmAdmin.mismatch.help}</p>
       <form onSubmit={handleSubmit} className="space-y-3">
         <Field
           as="textarea"
           id="mismatch-note"
-          label="What did you do?"
+          label={kmAdmin.mismatch.note}
           rows={2}
           maxLength={500}
           disabled={isSaving}
@@ -59,13 +57,11 @@ export default function PaymentMismatch({ order, onResolved }) {
         />
         {error && (
           <p className="font-semibold text-red-700">
-            {error.code === 'VALIDATION_FAILED'
-              ? 'Someone has already settled this. Refresh the order.'
-              : getErrorMessage(error)}
+            {error.code === 'VALIDATION_FAILED' ? kmAdmin.mismatch.alreadySettled : getErrorMessage(error)}
           </p>
         )}
         <Button type="submit" size="small" disabled={!note.trim()} isLoading={isSaving}>
-          Mark payment problem as settled
+          {kmAdmin.mismatch.settle}
         </Button>
       </form>
     </Alert>
