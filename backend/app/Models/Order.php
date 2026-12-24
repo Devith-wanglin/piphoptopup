@@ -39,6 +39,7 @@ class Order extends Model
         'fulfillment_method',
         'fulfillment_supplier',
         'fulfillment_ref',
+        'fulfillment_request_ref',
         'age_verified',
         'paid_at',
         'payment_mismatch_flag',

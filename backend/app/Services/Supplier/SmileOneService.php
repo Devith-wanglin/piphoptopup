@@ -10,6 +10,8 @@ use App\Exceptions\SupplierException;
 use App\Interfaces\SupplierInterface;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Suppliers\TopixCatalog;
+use App\Services\Suppliers\TopixSupplierDriver;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -26,12 +28,17 @@ class SmileOneService implements SupplierInterface
         'mock' => MockSmileOneDriver::class,
         'smileone' => SmileOneSupplierDriver::class,
         'nexus' => TheNexusSupplierDriver::class,
+        'topix' => TopixSupplierDriver::class,
     ];
 
     /**
-     * The only game that the real drivers can deliver.
+     * The games that the real drivers can deliver.
      */
-    private const string REAL_GAME = 'mlbb';
+    private const array GAMES = [
+        'smileone' => ['mlbb' => true],
+        'nexus' => ['mlbb' => true],
+        'topix' => TopixCatalog::GAMES,
+    ];
 
     public function __construct(private readonly Container $container) {}
 
@@ -90,7 +97,7 @@ class SmileOneService implements SupplierInterface
         $class = self::DRIVERS[$driver]
             ?? throw new PermanentSupplierException("Supplier driver [{$driver}] is not implemented.");
 
-        if ($driver !== 'mock' && $package->game->slug !== self::REAL_GAME) {
+        if ($driver !== 'mock' && ! isset(self::GAMES[$driver][$package->game->slug])) {
             throw new PermanentSupplierException("Supplier driver [{$driver}] cannot deliver {$package->game->slug}.");
         }
 

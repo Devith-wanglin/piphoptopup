@@ -50,6 +50,7 @@ class SupplierGuardsTest extends TestCase
             ],
             'services.nexus.api_key' => 'test-key',
             'services.fazercards.api_key' => 'test-key',
+            'services.topix.api_key' => 'test-key',
         ]);
         Http::preventStrayRequests();
         Http::fake(['https://smile-one.test/br/smilecoin/api/getrole' => Http::response(['status' => 200, 'username' => 'ProGamerKH'])]);
@@ -115,6 +116,7 @@ class SupplierGuardsTest extends TestCase
     {
         return [
             'The Nexus' => ['mlbb', 'nexus', 'nexus.api_key', 'NEXUS_API_KEY'],
+            'Topix' => ['mlbb', 'topix', 'topix.api_key', 'TOPIX_API_KEY'],
             'Smile.one key' => ['mlbb', 'smileone', 'smileone.api_key', 'SMILE_ONE_API_KEY'],
             'Smile.one address' => ['mlbb', 'smileone', 'smileone.base_url', 'SMILE_ONE_BASE_URL'],
             'Smile.one uid' => ['mlbb', 'smileone', 'smileone.uid', 'SMILE_ONE_UID'],
@@ -225,6 +227,7 @@ class SupplierGuardsTest extends TestCase
         return [
             'nexus to smileone' => ['mlbb', 'nexus', ['services.supplier.driver' => 'smileone']],
             'smileone to nexus' => ['mlbb', 'smileone', ['services.supplier.driver' => 'nexus']],
+            'topix to nexus' => ['mlbb', 'topix', ['services.supplier.driver' => 'nexus']],
             'fazercards to stock' => ['roblox', 'fazercards', ['services.roblox.pin_supplier' => 'stock']],
         ];
     }

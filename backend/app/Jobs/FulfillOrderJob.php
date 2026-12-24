@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Exceptions\DeliveryPendingException;
+use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
@@ -44,6 +45,9 @@ class FulfillOrderJob implements ShouldQueue
     {
         try {
             $fulfillment->fulfill($this->order);
+        } catch (DeliveryReportedLaterException) {
+            // The supplier has the order. Its report settles the order without this job.
+            return;
         } catch (DeliveryPendingException $e) {
             $seconds = self::WAITING_TIMES[$this->attempts() - 1] ?? null;
 

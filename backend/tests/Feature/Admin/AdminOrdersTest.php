@@ -203,6 +203,7 @@ class AdminOrdersTest extends TestCase
                 'fulfillment_method' => null,
                 'fulfillment_supplier' => null,
                 'fulfillment_ref' => null,
+                'fulfillment_request_ref' => null,
                 'pin' => null,
                 'fulfillment_attempts' => [],
                 'transactions' => [
