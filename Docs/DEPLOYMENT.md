@@ -3,7 +3,7 @@
 > One Linux server, Docker, HTTPS. Follow the steps from top to bottom.
 > Nothing here deploys by itself. The files are only prepared.
 
-**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery through Smile.one are not written yet. In production the mock drivers are refused, so the site opens, but every player check answers 503 until those drivers exist.
+**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery need a real supplier. This guide uses Topix, which has MLBB, Free Fire and Robux. In production the mock drivers are refused, so without the settings of a supplier the site opens, but every player check answers 503.
 
 **Bakong:** the real driver is written, and the value is `BAKONG_DRIVER=real`. Some parts of `PRD-Phase1-MLBB.md`, `ARCHITECTURE.md` and `API-CONTRACT.md` still describe the old plan (`BAKONG_DRIVER=bakong`, a driver that is only a stub). For the server, this guide is right.
 
@@ -35,7 +35,7 @@
 - [ ] A domain name
 - [ ] Bakong Open API token, the Bakong account that receives the money, and the shop name for the QR
 - [ ] Telegram bot token and the ID of the admin chat. The admin must send the bot a message first
-- [ ] Smile.one credentials, once the drivers exist
+- [ ] Topix account with an API key, a webhook secret and a balance. The other suppliers are in `API-CONTRACT.md` Section 7.1
 - [ ] A place outside the server for the backups, for example an S3 bucket or Google Drive
 
 ---
@@ -104,7 +104,11 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
+| `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
+| `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `TELEGRAM_*` | Without them, every alert fails and nobody hears about paid orders with a problem |
+
+**In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
 
 - `.env.production` is ignored by git. Never commit it.
 - The database passwords are only used when the database is created for the first time.
@@ -167,9 +171,15 @@ All containers must be `running`, and `nginx`, `php`, `mysql` and `redis` must b
 | `GameSeeder` | Creates the games | Careful: it makes every game active again |
 | `PackageSeeder` | Creates the packages with **placeholder prices**. It never changes an existing package | Safe |
 
+**The packages of Topix** are not part of it. This asks Topix what it sells, and adds an inactive package for each product:
+```bash
+dc exec php php artisan db:seed --class=TopixPackageSeeder --force
+```
+It never changes a package that exists, so you can run it again when Topix has new products.
+
 **Right after the first start**
 1. Log in at `https://<domain>/admin`.
-2. Correct the prices and SKUs of all packages in the admin panel. The seeded prices are placeholders, so switch off what you do not sell.
+2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. Read "Robux" in `PRD-Phase3-Roblox.md` before you sell Robux.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
 4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
 
@@ -187,11 +197,16 @@ curl -sI https://topupkh.com/admin/orders      # 200, with Strict-Transport-Secu
 # Bakong: asks about a new, unpaid QR. It costs nothing and saves nothing
 dc exec php php artisan payments:check-gateway
 
-# The payment check must run every 10 seconds
-dc logs --since 1m scheduler
+# Topix: balance and one player check. It orders nothing
+dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zone>
+
+# The payment check must run every 10 seconds, and topix:poll-pending every minute
+dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
+- `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
+- Look at the log after this order: `topix.report` with the source `webhook` means that the webhook works. With the source `polling`, results only arrive after 3 minutes, so check the webhook address and `TOPIX_WEBHOOK_SECRET`.
 - Test an alert: an order in manual review must send a Telegram message.
 
 ---
@@ -203,7 +218,7 @@ Both run as containers, and Docker does what Supervisor would do: it starts them
 | Container | Command | Without it |
 |---|---|---|
 | `queue` | `php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --max-time=3600` | Paid orders are not delivered, and no alert is sent |
-| `scheduler` | `php artisan schedule:work` | No payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is never found |
+| `scheduler` | `php artisan schedule:work` | No payment is found, and nobody asks Topix when a webhook is missing. If it is down until more than 15 minutes after an order expired, a payment of that order is never found |
 
 - `queue` stops once per hour on purpose, to give memory back. Docker starts it again at once.
 - For more speed, run more workers: `dc up -d --scale queue=2`. Never run two schedulers.
@@ -283,7 +298,7 @@ dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SELEC
 
 - Let a service outside the server ask `https://<domain>/healthz` every minute and tell you when the answer is not 200, for example UptimeRobot or Better Stack.
 - `/healthz` does not know whether the scheduler and the worker run. Look at them with the commands below, above all after a deploy.
-- Telegram tells the admin about orders in manual review, wrong or late payments, and a rejected Bakong token.
+- Telegram tells the admin about orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a rejected Bakong token.
 
 ```bash
 dc ps                                            # state of all containers
@@ -328,7 +343,9 @@ curl -s https://topupkh.com/healthz
 | `nginx` restarts again and again | `dc logs nginx`. Usually the certificate is missing (step 5), or `DOMAIN` is not the name in the certificate |
 | "Set DOMAIN in .env.production" | The option `--env-file ../.env.production` is missing. Use the alias `dc` |
 | 502 Bad Gateway | `dc ps php` and `dc logs php` |
-| Every player check answers 503 | The lookup driver is `mock` or not written yet. See the launch blockers |
+| Every player check answers 503 | The lookup driver is `mock`, or a setting of the supplier is missing or wrong. Run `topix:check` |
+| New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
+| Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks after 3 minutes, and after 20 minutes an admin gets an alert (Robux: 8 days) |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |
 | Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway` |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
