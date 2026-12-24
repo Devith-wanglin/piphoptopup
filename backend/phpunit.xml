@@ -32,6 +32,13 @@
         <env name="PULSE_ENABLED" value="false"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- The real drivers of the .env file cost money. A test that needs one sets it with config(). -->
+        <env name="BAKONG_DRIVER" value="mock"/>
+        <env name="MLBB_LOOKUP_DRIVER" value="mock"/>
+        <env name="FREE_FIRE_LOOKUP_DRIVER" value="mock"/>
+        <env name="ROBLOX_LOOKUP_DRIVER" value="mock"/>
+        <env name="ROBLOX_PIN_DRIVER" value="mock"/>
+        <env name="SUPPLIER_DRIVER" value="mock"/>
         <!-- Docker sets DB_* and QUEUE_CONNECTION as real variables. $_SERVER outranks <env>, so pin them here too. -->
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>
