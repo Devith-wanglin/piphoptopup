@@ -179,6 +179,17 @@ const kmAdmin = {
     },
   },
 
+  // The switch for the sale of Robux, above the packages of Roblox.
+  robux: {
+    onSale: 'កំពុងលក់។',
+    paused: 'បានផ្អាកលក់។ អតិថិជនឃើញថា អស់ស្តុកបណ្តោះអាសន្ន។',
+    noPackage: 'គ្មានកញ្ចប់ robux_viaid កំពុងលក់ទេ។ អតិថិជនឃើញថា អស់ស្តុកបណ្តោះអាសន្ន។',
+    stop: 'ផ្អាកលក់',
+    start: 'លក់ឡើងវិញ',
+    stopped: 'បានផ្អាកលក់ Robux។',
+    started: 'បានចាប់ផ្ដើមលក់ Robux ឡើងវិញ។',
+  },
+
   report: {
     title: 'របាយការណ៍ប្រចាំថ្ងៃ',
     date: 'ថ្ងៃខែឆ្នាំ',
