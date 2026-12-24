@@ -12,3 +12,4 @@ Artisan::command('inspire', function () {
 
 // The lock expires after 10 minutes. With the default of 24 hours, one killed run would stop all payment checks for a day.
 Schedule::command('payments:poll-pending')->everyTenSeconds()->withoutOverlapping(10);
+Schedule::command('topix:poll-pending')->everyMinute()->withoutOverlapping(10);
