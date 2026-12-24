@@ -12,6 +12,7 @@ const alertVariants = cva(
         destructive:
           "border-destructive/50 bg-destructive/5 text-destructive dark:border-destructive [&>svg]:text-destructive",
         success: "border-success/50 bg-success/5 [&>svg]:text-success",
+        warning: "border-warning/50 bg-warning/10 [&>svg]:text-warning",
       },
     },
     defaultVariants: {
@@ -33,7 +34,7 @@ Alert.displayName = "Alert"
 const AlertTitle = React.forwardRef(({ className, ...props }, ref) => (
   <p
     ref={ref}
-    className={cn("mb-1 font-medium leading-none tracking-tight", className)}
+    className={cn("mb-1 font-medium", className)}
     {...props}
   />
 ))
@@ -42,7 +43,7 @@ AlertTitle.displayName = "AlertTitle"
 const AlertDescription = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("text-sm [&_p]:leading-relaxed", className)}
+    className={cn("text-sm", className)}
     {...props}
   />
 ))

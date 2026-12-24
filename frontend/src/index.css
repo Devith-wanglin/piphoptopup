@@ -20,8 +20,60 @@
     --destructive: 0 74% 42%;
     --destructive-foreground: 0 0% 100%;
     --success: 163 94% 24%;
+    --warning: 26 90% 37%;
     --border: 214 32% 91%;
     --input: 213 27% 84%;
     --ring: 243 75% 59%;
+  }
+
+  /* The storefront. An element with the class "dark" gives everything inside it these colors and turns on the `dark:`
+     styles. The admin panel has no such element, so it keeps the colors above. */
+  .dark {
+    --background: 228 24% 4%;
+    --foreground: 210 40% 96%;
+    --card: 225 31% 10%;
+    --card-foreground: 210 40% 96%;
+    --primary: 239 81% 65%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 225 22% 16%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 225 22% 16%;
+    --muted-foreground: 215 20% 65%;
+    --accent: 230 30% 20%;
+    --accent-foreground: 230 94% 82%;
+    --destructive: 0 91% 71%;
+    --destructive-foreground: 228 24% 4%;
+    --success: 160 84% 39%;
+    --warning: 38 92% 50%;
+    --border: 227 14% 19%;
+    --input: 215 16% 47%;
+    --ring: 234 89% 74%;
+    color-scheme: dark;
+  }
+
+  /* What a phone shows when it scrolls past the end of the storefront, and the empty page while the storefront loads
+     (public/storefront.js). */
+  :is(html, body):has(.dark),
+  .storefront:has(#root:empty),
+  .storefront body:has(#root:empty) {
+    background-color: #08090d;
+    color-scheme: dark;
+  }
+
+  /* For customers who turned animations off. Everything jumps to its end, and only the spinner still fades, because
+     something has to show that the page is working. */
+  @media (prefers-reduced-motion: reduce) {
+    .dark *,
+    .dark *::before,
+    .dark *::after {
+      animation-delay: 0s !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+
+    .dark .animate-spin {
+      animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite !important;
+    }
   }
 }

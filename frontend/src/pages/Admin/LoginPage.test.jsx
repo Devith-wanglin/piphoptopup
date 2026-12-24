@@ -1,5 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
+import kmAdmin from '../../locales/kmAdmin';
 import { orderList } from '../../testing/adminData';
 import { fail, OFFLINE, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -8,9 +10,9 @@ const LOGIN = ok({ data: { user: { id: 1, name: 'Admin', email: 'admin@topupkh.c
 const PACKAGES = ok({ data: [], game: { id: 1, slug: 'mlbb', name: 'Mobile Legends: Bang Bang' } });
 
 const logIn = async (user) => {
-  await user.type(await screen.findByLabelText('Email'), 'admin@topupkh.com');
-  await user.type(screen.getByLabelText('Password'), 'password');
-  await user.click(screen.getByRole('button', { name: 'Log in' }));
+  await user.type(await screen.findByLabelText(kmAdmin.login.email), 'admin@topupkh.com');
+  await user.type(screen.getByLabelText(kmAdmin.login.password), 'password');
+  await user.click(screen.getByRole('button', { name: kmAdmin.login.submit }));
 };
 
 describe('login', () => {
@@ -22,9 +24,9 @@ describe('login', () => {
     );
     await logIn(user);
 
-    await screen.findByRole('heading', { name: 'Packages' });
+    await screen.findByRole('heading', { name: kmAdmin.nav.packages });
     screen.getByText('admin@topupkh.com');
-    await screen.findByText('There are no packages yet.');
+    await screen.findByText(kmAdmin.packages.none);
     expect(requestsTo('POST /login')[0]).toMatchObject({
       body: { email: 'admin@topupkh.com', password: 'password' },
       token: undefined,
@@ -34,22 +36,22 @@ describe('login', () => {
   });
 
   it.each([
-    ['a wrong password', fail(401, 'UNAUTHENTICATED'), 'Wrong email or password.'],
-    ['too many attempts', fail(429, 'RATE_LIMITED'), 'Too many requests. Please wait a minute and try again.'],
-    ['a lost connection', OFFLINE, 'We cannot reach the server. Please check your internet connection.'],
+    ['a wrong password', fail(401, 'UNAUTHENTICATED'), km.errors.UNAUTHENTICATED],
+    ['too many attempts', fail(429, 'RATE_LIMITED'), km.errors.RATE_LIMITED],
+    ['a lost connection', OFFLINE, km.errors.NETWORK_ERROR],
   ])('explains %s', async (_, answer, message) => {
     const { user } = openAdmin('/admin/login', { 'POST /login': [answer] }, { isLoggedIn: false });
     await logIn(user);
 
     expect((await screen.findByRole('alert')).textContent).toBe(message);
-    expect(screen.getByRole('button', { name: 'Log in' }).disabled).toBe(false);
+    expect(screen.getByRole('button', { name: kmAdmin.login.submit }).disabled).toBe(false);
     expect(localStorage).toHaveLength(0);
   });
 
   it('asks for a new login when the token has expired', async () => {
     const { requestsTo } = openAdmin('/admin/orders', { 'GET /orders': [fail(401, 'UNAUTHENTICATED')] });
 
-    await screen.findByLabelText('Password');
+    await screen.findByLabelText(kmAdmin.login.password);
     expect(requestsTo('GET /orders')[0].token).toBe('Bearer test-token');
     expect(localStorage).toHaveLength(0);
   });
@@ -57,7 +59,7 @@ describe('login', () => {
   it.each(['/admin', '/admin/unknown'])('opens the orders for %s', async (path) => {
     openAdmin(path, { 'GET /orders': [orderList([])] });
 
-    await screen.findByRole('heading', { name: 'Orders' });
+    await screen.findByRole('heading', { name: kmAdmin.nav.orders });
   });
 
   it.each([
@@ -68,9 +70,9 @@ describe('login', () => {
       'GET /orders': [orderList([])],
       'POST /logout': [answer],
     });
-    await user.click(await screen.findByRole('button', { name: 'Log out' }));
+    await user.click(await screen.findByRole('button', { name: kmAdmin.nav.logOut }));
 
-    await screen.findByLabelText('Password');
+    await screen.findByLabelText(kmAdmin.login.password);
     expect(requestsTo('POST /logout')[0].token).toBe('Bearer test-token');
     await waitFor(() => expect(localStorage).toHaveLength(0));
   });

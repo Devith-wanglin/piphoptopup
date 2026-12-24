@@ -1,4 +1,4 @@
-import { formatStatus } from '../../utils/format';
+import { formatCode } from '../../utils/codes';
 
 const TONES = {
   paid: 'bg-sky-100 text-sky-800',
@@ -13,7 +13,7 @@ export default function StatusBadge({ status }) {
     <span
       className={`inline-block whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONES[status] ?? 'bg-slate-100 text-slate-700'}`}
     >
-      {formatStatus(status)}
+      {formatCode(status)}
     </span>
   );
 }

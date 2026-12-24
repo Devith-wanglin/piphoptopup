@@ -4,6 +4,7 @@ import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import Card from '../../components/Card';
 import Field from '../../components/Field';
+import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
 
 const MAX_CODES = 500;
@@ -18,13 +19,13 @@ const findCodesError = (lines) => {
   const wrong = lines.flatMap((line, index) => (line && !CODE.test(line) ? [index + 1] : []));
 
   if (wrong.length > 0) {
-    return `Check line ${wrong.join(', ')}. A code has 8 to 40 letters, digits or dashes.`;
+    return kmAdmin.pins.linesRule(wrong.join(', '));
   }
   if (!lines.some(Boolean)) {
-    return 'Enter at least one code.';
+    return kmAdmin.pins.emptyRule;
   }
 
-  return lines.filter(Boolean).length > MAX_CODES ? `Add at most ${MAX_CODES} codes at a time.` : null;
+  return lines.filter(Boolean).length > MAX_CODES ? kmAdmin.pins.maxRule(MAX_CODES) : null;
 };
 
 /**
@@ -40,7 +41,7 @@ export default function AddPinsForm({ values, onAdded }) {
   const handleSubmit = async (event) => {
     event.preventDefault();
     const lines = text.split('\n').map((line) => line.trim());
-    const found = { value: value ? null : 'Choose a value.', codes: findCodesError(lines) };
+    const found = { value: value ? null : kmAdmin.pins.valueRule, codes: findCodesError(lines) };
 
     setErrors(found);
     setSaveError(null);
@@ -60,11 +61,19 @@ export default function AddPinsForm({ values, onAdded }) {
 
   return (
     <Card>
-      <h2 className="font-bold">Add codes</h2>
+      <h2 className="font-bold">{kmAdmin.pins.add}</h2>
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
         <div className="max-w-48">
-          <Field as="select" id="value" label="Value" value={value} error={errors.value} disabled={isSaving} onChange={setValue}>
-            <option value="">Choose a value</option>
+          <Field
+            as="select"
+            id="value"
+            label={kmAdmin.pins.value}
+            value={value}
+            error={errors.value}
+            disabled={isSaving}
+            onChange={setValue}
+          >
+            <option value="">{kmAdmin.pins.chooseValue}</option>
             {values.map((usd) => (
               <option key={usd} value={usd}>
                 ${usd}
@@ -75,7 +84,7 @@ export default function AddPinsForm({ values, onAdded }) {
         <Field
           as="textarea"
           id="codes"
-          label="Codes, one per line"
+          label={kmAdmin.pins.codes}
           rows={6}
           autoComplete="off"
           spellCheck={false}
@@ -84,14 +93,12 @@ export default function AddPinsForm({ values, onAdded }) {
           disabled={isSaving}
           onChange={setText}
         />
-        <p className="text-sm text-slate-600">
-          Codes are saved encrypted. After this, the panel only shows the last 4 characters.
-        </p>
+        <p className="text-sm text-slate-600">{kmAdmin.pins.encrypted}</p>
         {saveError && (
-          <Alert>{Object.values(saveError.details ?? {})[0]?.[0] ?? getErrorMessage(saveError)}</Alert>
+          <Alert>{saveError.details.value_usd ? kmAdmin.pins.valueGone : getErrorMessage(saveError)}</Alert>
         )}
         <Button type="submit" size="small" isLoading={isSaving}>
-          Add codes
+          {kmAdmin.pins.add}
         </Button>
       </form>
     </Card>

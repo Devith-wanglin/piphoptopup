@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
+import km from './locales/km';
 import CheckoutPage from './pages/Checkout/CheckoutPage';
 
 // Loaded on demand, so that customers do not download the admin panel.
@@ -12,7 +13,7 @@ export default function App() {
       <Route
         path="/admin/*"
         element={
-          <Suspense fallback={<p className="p-6 text-slate-600">Loading...</p>}>
+          <Suspense fallback={<p className="p-6 text-slate-600">{km.common.loading}</p>}>
             <AdminRoutes />
           </Suspense>
         }

@@ -1,7 +1,8 @@
-import Alert from '../../components/Alert';
-import Button from '../../components/Button';
-import Card from '../../components/Card';
+import { TriangleAlertIcon } from 'lucide-react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import useOrderPolling from '../../hooks/useOrderPolling';
+import km from '../../locales/km';
 import { getErrorMessage } from '../../utils/errorMessages';
 import OrderStatus from './OrderStatus';
 import OrderSummary from './OrderSummary';
@@ -13,24 +14,23 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
   const canCheckAgain = !isPolling && !isMissing && order.status !== 'completed';
 
   return (
-    <>
+    <div className="flex flex-col gap-5">
       {error && !isMissing && (
-        <Alert tone="warning">
-          {getErrorMessage(error)} {isPolling && 'We keep trying.'} If you already paid, do not pay again.
+        <Alert variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>
+            {getErrorMessage(error)} {isPolling && km.payment.keepTrying} {km.payment.dontPayAgain}
+          </AlertDescription>
         </Alert>
       )}
-      <Card>
-        <OrderStatus order={order} isMissing={isMissing} isPolling={isPolling} onNewOrder={onNewOrder} />
-        {canCheckAgain && (
-          <Button variant="secondary" onClick={checkAgain}>
-            Check again
-          </Button>
-        )}
-      </Card>
-      <Card>
-        <OrderSummary order={order} />
-        <SupportNote orderNumber={order.order_number} />
-      </Card>
-    </>
+      <OrderStatus order={order} isMissing={isMissing} isPolling={isPolling} onNewOrder={onNewOrder} />
+      {canCheckAgain && (
+        <Button variant="outline" size="lg" onClick={checkAgain}>
+          {km.payment.checkAgain}
+        </Button>
+      )}
+      <OrderSummary order={order} />
+      <SupportNote hasOrder />
+    </div>
   );
 }

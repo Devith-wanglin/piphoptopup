@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
 import GameSelector from '../../components/GameSelector';
+import kmAdmin from '../../locales/kmAdmin';
 import { GAMES } from '../../utils/games';
 import GamePackages from './GamePackages';
 
@@ -12,7 +13,7 @@ export default function PackagesPage() {
 
   return (
     <>
-      <h1 className="text-2xl font-bold">Packages</h1>
+      <h1 className="text-2xl font-bold">{kmAdmin.nav.packages}</h1>
       <div className="max-w-sm">
         <GameSelector games={GAMES} value={gameSlug} onChange={(game) => setSearchParams({ game })} />
       </div>

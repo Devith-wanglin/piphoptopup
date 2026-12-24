@@ -1,5 +1,7 @@
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import km from '../../locales/km';
+import kmAdmin from '../../locales/kmAdmin';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
 
@@ -41,13 +43,15 @@ afterEach(() => {
 describe('daily report', () => {
   it('starts with the current day in Cambodia', async () => {
     const { requestsTo } = openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: REPORT })] });
-    await screen.findByText('Completed on this day');
+    await screen.findByText(kmAdmin.report.completed);
 
     expect(new Date().getDate()).toBe(31);
-    expect(screen.getByLabelText('Date').value).toBe('2025-01-01');
+    expect(screen.getByLabelText(kmAdmin.report.date).value).toBe('2025-01-01');
     expect(requestsTo('GET /reports/daily')[0].params).toEqual({ date: '2025-01-01' });
-    screen.getByText('A day runs from midnight to midnight in Cambodia.');
-    expect(['Revenue', 'Cost', 'Profit', 'Completed orders', 'In manual review', 'Failed or never paid'].map(tile)).toEqual([
+    screen.getByText(kmAdmin.report.dayHint);
+    const { revenue, cost, profit } = kmAdmin.common;
+    const { completedOrders, failed } = kmAdmin.report;
+    expect([revenue, cost, profit, completedOrders, kmAdmin.codes.manual_review, failed].map(tile)).toEqual([
       '$1,234.50',
       '$1,300.00',
       '-$65.50',
@@ -55,7 +59,7 @@ describe('daily report', () => {
       '1',
       '3',
     ]);
-    const [, game] = within(screen.getByRole('table', { name: 'Completed orders by game' })).getAllByRole('row');
+    const [, game] = within(screen.getByRole('table', { name: kmAdmin.report.completedByGame })).getAllByRole('row');
     expect([...game.cells].map((cell) => cell.textContent)).toEqual([
       'Mobile Legends',
       '12',
@@ -68,14 +72,14 @@ describe('daily report', () => {
     const { requestsTo } = openAdmin('/admin/reports', {
       'GET /reports/daily': [ok({ data: REPORT }), fail(500, 'SERVER_ERROR'), ok({ data: EMPTY })],
     });
-    await screen.findByText('Completed on this day');
+    await screen.findByText(kmAdmin.report.completed);
 
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2024-12-31' } });
+    fireEvent.change(screen.getByLabelText(kmAdmin.report.date), { target: { value: '2024-12-31' } });
     expect(screen.queryByText('$1,234.50')).toBeNull();
-    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    fireEvent.click(await screen.findByRole('button', { name: km.common.tryAgain }));
 
-    await screen.findByText('No order was completed on this day.');
-    expect(tile('Profit')).toBe('$0.00');
+    await screen.findByText(kmAdmin.report.noneCompleted);
+    expect(tile(kmAdmin.common.profit)).toBe('$0.00');
     expect(requestsTo('GET /reports/daily').map(({ params }) => params.date)).toEqual([
       '2025-01-01',
       '2024-12-31',
@@ -85,10 +89,10 @@ describe('daily report', () => {
 
   it('sends no request without a date', async () => {
     const { requestsTo } = openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: REPORT })] });
-    await screen.findByText('Completed on this day');
-    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    await screen.findByText(kmAdmin.report.completed);
+    fireEvent.change(screen.getByLabelText(kmAdmin.report.date), { target: { value: '' } });
 
-    screen.getByText('Choose a date.');
+    screen.getByText(kmAdmin.report.chooseDate);
     expect(requestsTo('GET /reports/daily')).toHaveLength(1);
   });
 });
