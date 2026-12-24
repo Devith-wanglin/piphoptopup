@@ -44,6 +44,7 @@ return [
     ],
 
     'roblox' => [
+        'lookup_driver' => env('ROBLOX_LOOKUP_DRIVER', 'mock'),
         'pin_driver' => env('ROBLOX_PIN_DRIVER', 'mock'),
         'pin_supplier' => env('ROBLOX_PIN_SUPPLIER', 'stock'),
     ],
