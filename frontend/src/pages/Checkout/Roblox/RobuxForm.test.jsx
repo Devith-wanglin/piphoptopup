@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../../api/client';
@@ -176,7 +176,8 @@ describe('account', () => {
     await checkAccount('@builder_kh');
     expect(requestsTo(LOOKUP)[0].body).toEqual({ username: 'builder_kh' });
     const account = findAccount();
-    expect(document.activeElement).toBe(account);
+    // React moves the focus a moment after it shows the account.
+    await waitFor(() => expect(document.activeElement).toBe(account));
     within(account).getByText('Builder');
     within(account).getByText('@Builder_KH');
     within(account).getByText('156');
@@ -358,7 +359,7 @@ describe('windows', () => {
     expect(within(dialog).queryByRole('button', { name: km.robloxAccount.use })).toBeNull();
 
     await user.type(within(dialog).getByLabelText(km.roblox.username), 'builder_kh{Enter}');
-    expect(document.activeElement).toBe(findAccount(within(dialog)));
+    await waitFor(() => expect(document.activeElement).toBe(findAccount(within(dialog))));
     within(findAccount(within(dialog))).getByText('5 ឆ្នាំ');
 
     await user.click(within(dialog).getByRole('button', { name: km.robloxAccount.use }));
