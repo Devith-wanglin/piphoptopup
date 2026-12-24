@@ -46,6 +46,7 @@ No component contains Khmer words of its own.
 | gift card | `កាត Roblox` | | |
 | Robux | `100 Robux` | `កាត` | Robux go into the account. A gift card is a code |
 | the product that sends Robux | `Robux Send` | | The name of this service at Roblox and in other shops |
+| the product with the gift cards | `Roblox Gift Card` | | Only where the customer chooses between the two products. Everywhere else, a gift card is `កាត Roblox` |
 | in stock, out of stock for now | `មានស្តុក`, `អស់ស្តុកបណ្តោះអាសន្ន` | | |
 | the account can, cannot buy | `ទិញបាន`, `ធ្វើមិនបាន` | | On the four pictures of Roblox accounts |
 | age of the account | `អាយុគណនី` | `អាយុ` alone | That is the age of the player |
@@ -74,6 +75,8 @@ No component contains Khmer words of its own.
 | code of a gift card | `PIN`, because this is its technical name |
 | value of a gift card | `តម្លៃកាត` |
 | stock | `ស្តុក` |
+| a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
+| to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
 | to mark as ... | `កំណត់ថា...` |
 | payment problem, settled | `បញ្ហាការបង់ប្រាក់`, `ដោះស្រាយរួច` |
 | optional field | `(បើមាន)` after the label |

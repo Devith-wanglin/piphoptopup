@@ -132,7 +132,7 @@ const fillGiftCardForm = async (username) => {
   render(<CheckoutPage />);
   await wait(0);
   await click('radio', 'Roblox');
-  await click('radio', km.roblox.giftCard);
+  await click('radio', 'Roblox Gift Card');
   await user.type(screen.getByLabelText(km.roblox.username), username);
 };
 
@@ -389,7 +389,7 @@ describe('games', () => {
     answers['GET /games'] = [ok({ games: [{ ...ROBLOX, region_notice: notice }] })];
     render(<CheckoutPage />);
     await wait(0);
-    await click('radio', km.roblox.giftCard);
+    await click('radio', 'Roblox Gift Card');
 
     const items = within(screen.getByRole('note')).getAllByRole('listitem');
     expect(items.map(({ textContent }) => textContent)).toEqual([
@@ -679,7 +679,7 @@ describe('on a phone', () => {
       game: ROBLOX,
       order: ROBLOX_ORDER,
       confirmPlayer: async () => {
-        await tap('radio', km.roblox.giftCard);
+        await tap('radio', 'Roblox Gift Card');
         await fill(km.roblox.username, 'Builder_KH');
         await tap('checkbox', AGE);
         await tap('button', km.roblox.chooseCard);

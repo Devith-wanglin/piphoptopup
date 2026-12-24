@@ -70,7 +70,6 @@ const km = {
 
   roblox: {
     product: 'ជ្រើសរើសអ្វីដែលអ្នកចង់ទិញ',
-    giftCard: 'កាត Roblox',
     giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯង',
     howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',

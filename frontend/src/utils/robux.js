@@ -6,6 +6,9 @@ import km from '../locales/km';
  */
 export const isRobux = (gameSlug, deliveryType) => gameSlug === 'roblox' && deliveryType === 'api_direct';
 
+/** The same for the packages in the admin panel, which have an SKU. The server asks this too, for the storefront. */
+export const isRobuxSku = (sku) => sku.startsWith('robux_viaid:');
+
 /** In full years, or in days for an account of the first year. */
 export const formatAccountAge = ({ ageInDays, ageInYears }) =>
   ageInYears > 0 ? km.robloxAccount.years(ageInYears) : km.robloxAccount.days(ageInDays);

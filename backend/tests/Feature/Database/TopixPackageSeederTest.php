@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Database;
 
 use App\Models\Package;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\TopixPackageSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -12,6 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Laravel\Sanctum\Sanctum;
 use Tests\Support\FakesTopix;
 use Tests\TestCase;
 
@@ -33,7 +35,7 @@ class TopixPackageSeederTest extends TestCase
         config(['services.supplier.markup_percent' => 10.0]);
     }
 
-    public function test_it_creates_an_inactive_package_for_everything_that_topix_sells(): void
+    public function test_it_creates_a_package_for_everything_that_topix_sells(): void
     {
         $this->fakePrices();
 
@@ -54,7 +56,9 @@ class TopixPackageSeederTest extends TestCase
         ], $this->topixPackages()->map(fn (Package $package): array => [
             $package->name, $package->primary_sku, $package->cost_price, $package->sell_price, $package->badge_note,
         ])->all());
-        $this->assertSame([false], $this->topixPackages()->pluck('is_active')->unique()->all());
+        // An admin has to look at the packages of the other games first.
+        $this->assertSame(['robux_viaid:100', 'robux_viaid:1000'], $this->activeTopixSkus());
+        $this->getJson('/api/games')->assertJsonPath('games.2.robux_send.in_stock', true);
         $this->assertSame(['api_direct'], $this->topixPackages()->pluck('delivery_type')->unique()->all());
         $this->assertSame(['mlbb', 'freefire', 'roblox'], $this->topixPackages()->pluck('game.slug')->unique()->values()->all());
     }
@@ -73,14 +77,43 @@ class TopixPackageSeederTest extends TestCase
         $this->assertSame(['1.49', true], [$package->sell_price, $package->is_active]);
     }
 
+    public function test_robux_that_an_older_version_has_created_go_on_sale(): void
+    {
+        $this->fakePrices();
+        $this->seed(TopixPackageSeeder::class);
+        // The older version created every package like this, and nobody has touched them since.
+        Package::where('primary_sku', 'like', '%:%')->toBase()->update(['is_active' => false]);
+
+        $this->seed(TopixPackageSeeder::class);
+
+        $this->assertSame(['robux_viaid:100', 'robux_viaid:1000'], $this->activeTopixSkus());
+    }
+
+    public function test_robux_that_an_admin_has_switched_off_stay_off(): void
+    {
+        $this->fakePrices();
+        $this->seed(TopixPackageSeeder::class);
+        $this->travel(1)->minutes();
+        Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
+        $id = Package::where('primary_sku', 'robux_viaid:100')->value('id');
+        $this->patchJson("/api/admin/packages/{$id}", ['is_active' => false])->assertStatus(200);
+
+        $this->seed(TopixPackageSeeder::class);
+        $this->assertSame(['robux_viaid:1000'], $this->activeTopixSkus());
+
+        $this->patchJson('/api/admin/roblox/robux', ['robux_paused' => true])->assertStatus(200);
+        $this->seed(TopixPackageSeeder::class);
+        $this->getJson('/api/games')->assertJsonPath('games.2.robux_send.in_stock', false);
+    }
+
     public function test_a_game_without_an_answer_does_not_stop_the_others(): void
     {
         $this->fakePrices(['mlbb' => Http::response(['code' => '502', 'message' => 'Try again'], 502)]);
 
         $this->artisan('db:seed', ['--class' => TopixPackageSeeder::class])
             ->expectsOutput('mlbb: UNKNOWN: topix answered with status 502 (502: Try again).')
-            ->expectsOutput('freefire_sg: 3 offered, 1 new packages')
-            ->expectsOutput('robux_viaid: 2 offered, 2 new packages')
+            ->expectsOutput('freefire_sg: 3 offered, 1 new packages, 0 active')
+            ->expectsOutput('robux_viaid: 2 offered, 2 new packages, 2 active')
             ->assertSuccessful();
 
         $this->assertCount(3, $this->topixPackages());
@@ -93,6 +126,14 @@ class TopixPackageSeederTest extends TestCase
     {
         $this->fakeTopix(['/topix_api_denominations' => fn (Request $request): PromiseInterface => $answers[$request['game']]
             ?? Http::response(self::PRICES[$request['game']])]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function activeTopixSkus(): array
+    {
+        return $this->topixPackages()->where('is_active', true)->pluck('primary_sku')->all();
     }
 
     /**

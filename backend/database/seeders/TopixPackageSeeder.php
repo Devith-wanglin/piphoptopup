@@ -15,8 +15,9 @@ use Illuminate\Database\Seeder;
  * Creates a package for everything that Topix sells for our games. It asks Topix, because the list and the prices change.
  * So it is not part of DatabaseSeeder. Run it with: php artisan db:seed --class=TopixPackageSeeder
  *
- * New packages are inactive until an admin has checked the name and the price. Packages that exist already stay as they
- * are, so running this again only adds what is new.
+ * Robux are on sale at once. New packages of the other games are inactive until an admin has checked the name and the
+ * price. Packages that exist already stay as they are, so running this again only adds what is new. The only exception
+ * are Robux packages of an older version, which created them inactive.
  */
 class TopixPackageSeeder extends Seeder
 {
@@ -38,18 +39,25 @@ class TopixPackageSeeder extends Seeder
                 continue;
             }
 
-            $created = $this->seedGame(Game::where('slug', $slug)->firstOrFail(), $code, $prices);
-            $this->command->info(sprintf('%s: %d offered, %d new packages', $code, count($prices), $created));
+            $result = $this->seedGame(Game::where('slug', $slug)->firstOrFail(), $code, $prices);
+            $this->command->info(sprintf(
+                '%s: %d offered, %d new packages, %d active',
+                $code,
+                count($prices),
+                $result['created'],
+                $result['active'],
+            ));
         }
     }
 
     /**
      * @param  array<int|string, mixed>  $prices
-     * @return int how many packages are new
+     * @return array{created: int, active: int} how many packages are new, and how many are active
      */
-    private function seedGame(Game $game, string $code, array $prices): int
+    private function seedGame(Game $game, string $code, array $prices): array
     {
         $created = 0;
+        $active = 0;
         // Customers see the packages in the order in which they were created.
         ksort($prices, SORT_NATURAL);
 
@@ -59,6 +67,7 @@ class TopixPackageSeeder extends Seeder
             }
 
             $sku = "{$code}:{$denom}";
+            $isRobux = TopixCatalog::isRobux($sku);
             $cost = $this->roundUp($price * 100);
             $package = Package::firstOrCreate(['game_id' => $game->id, 'primary_sku' => $sku], [
                 'name' => $this->nameOf($game, (string) $denom),
@@ -66,12 +75,26 @@ class TopixPackageSeeder extends Seeder
                 'cost_price' => $this->toDollars($cost),
                 'sell_price' => $this->toDollars($this->roundUp($cost * (1 + config('services.supplier.markup_percent') / 100))),
                 'badge_note' => in_array($sku, self::FIRST_TOP_UP_SKUS, true) ? self::FIRST_TOP_UP_NOTE : null,
-                'is_active' => false,
+                'is_active' => $isRobux,
             ]);
+
+            if ($isRobux && $this->isUntouched($package)) {
+                $package->update(['is_active' => true]);
+            }
+
             $created += $package->wasRecentlyCreated ? 1 : 0;
+            $active += $package->is_active ? 1 : 0;
         }
 
-        return $created;
+        return ['created' => $created, 'active' => $active];
+    }
+
+    /**
+     * An admin who switches a package off also changes `updated_at`. That package has to stay off.
+     */
+    private function isUntouched(Package $package): bool
+    {
+        return $package->updated_at->equalTo($package->created_at);
     }
 
     private function nameOf(Game $game, string $denom): string

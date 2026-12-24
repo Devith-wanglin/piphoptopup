@@ -10,6 +10,7 @@ use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Suppliers\TopixCatalog;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class AdminPackageService
@@ -34,7 +35,10 @@ class AdminPackageService
     }
 
     /**
-     * Stop the sale of Robux for a while, or start it again. The packages stay as they are, and gift cards stay on sale.
+     * Stop the sale of Robux for a while, or start it again. Gift cards stay on sale.
+     *
+     * The packages stay as they are, so a package that an admin has switched off is still off after the start. But when
+     * all of them are off, there would be nothing to sell. So the start then switches all of them on.
      *
      * @return array{robux_paused: bool}
      *
@@ -43,10 +47,31 @@ class AdminPackageService
     public function pauseRobux(bool $isPaused, int $adminId): array
     {
         $roblox = Game::where('slug', Game::ROBLOX)->first() ?? throw new GameNotFoundException;
-        $roblox->update(['robux_paused' => $isPaused]);
-        Log::info('admin.robux.paused', ['robux_paused' => $isPaused, 'admin_id' => $adminId]);
+
+        $activated = DB::transaction(function () use ($roblox, $isPaused): int {
+            $roblox->update(['robux_paused' => $isPaused]);
+
+            return $isPaused ? 0 : $this->activateRobuxIfNoneIs($roblox);
+        });
+        Log::info('admin.robux.paused', [
+            'robux_paused' => $isPaused,
+            'activated_packages' => $activated,
+            'admin_id' => $adminId,
+        ]);
 
         return $roblox->only(['robux_paused']);
+    }
+
+    /**
+     * @return int how many packages were switched on
+     */
+    private function activateRobuxIfNoneIs(Game $roblox): int
+    {
+        $robux = $roblox->packages->filter(fn (Package $package): bool => TopixCatalog::isRobux($package->primary_sku));
+
+        return $robux->contains('is_active', true)
+            ? 0
+            : $roblox->packages()->whereKey($robux->modelKeys())->update(['is_active' => true]);
     }
 
     /**

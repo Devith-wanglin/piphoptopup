@@ -138,6 +138,8 @@ describe('packages', () => {
 
   describe('sale of Robux', () => {
     const ROBUX = { ...PACKAGE, id: 40, game_id: 3, name: '100 Robux', primary_sku: 'robux_viaid:100' };
+    const HIDDEN_ROBUX = { ...ROBUX, id: 41, name: '500 Robux', primary_sku: 'robux_viaid:500', is_active: false };
+    const GIFT_CARD = { ...ROBUX, id: 25, name: '$10 Gift Card', primary_sku: 'RBX-PIN-10', delivery_type: 'pin_stock' };
     const list = (isPaused, packages = [ROBUX]) =>
       ok({ data: packages, game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: isPaused } });
 
@@ -148,20 +150,27 @@ describe('packages', () => {
       return page;
     };
 
+    /** The status of every package in the table. */
+    const getStatuses = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[5].textContent);
+
     it('stops and starts again', async () => {
       const { user, requestsTo } = await openRoblox({
-        'GET /packages': [list(false), list(true), list(false)],
+        'GET /packages': [false, true, false].map((isPaused) => list(isPaused, [GIFT_CARD, ROBUX, HIDDEN_ROBUX])),
         'PATCH /roblox/robux': [ok({ data: { robux_paused: true } }), ok({ data: { robux_paused: false } })],
       });
+      const { active, inactive, paused } = kmAdmin.packages;
       screen.getByText(kmAdmin.robux.onSale);
+      expect(getStatuses()).toEqual([active, active, inactive]);
 
       await user.click(screen.getByRole('button', { name: kmAdmin.robux.stop }));
       await screen.findByText(kmAdmin.robux.stopped);
       await screen.findByText(kmAdmin.robux.paused);
+      expect(getStatuses()).toEqual([active, paused, inactive]);
 
       await user.click(screen.getByRole('button', { name: kmAdmin.robux.start }));
       await screen.findByText(kmAdmin.robux.started);
       await screen.findByText(kmAdmin.robux.onSale);
+      expect(getStatuses()).toEqual([active, active, inactive]);
       expect(requestsTo('PATCH /roblox/robux').map(({ body }) => body)).toEqual([
         { robux_paused: true },
         { robux_paused: false },
@@ -178,13 +187,30 @@ describe('packages', () => {
     });
 
     it.each([
+      ['which nobody has paused', false],
+      ['which is paused as well', true],
+    ])('starts when every package is inactive, %s', async (_, isPaused) => {
+      const { user, requestsTo } = await openRoblox({
+        'GET /packages': [list(isPaused, [GIFT_CARD, HIDDEN_ROBUX]), list(false)],
+        'PATCH /roblox/robux': [ok({ data: { robux_paused: false } })],
+      });
+      screen.getByText(kmAdmin.robux.allInactive);
+      expect(screen.queryByRole('button', { name: kmAdmin.robux.stop })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: kmAdmin.robux.start }));
+      await screen.findByText(kmAdmin.robux.onSale);
+      expect(requestsTo('PATCH /roblox/robux').map(({ body }) => body)).toEqual([{ robux_paused: false }]);
+    });
+
+    it.each([
       ['no package', []],
-      ['only a hidden one', [{ ...ROBUX, is_active: false }]],
-      ['only gift cards', [{ ...ROBUX, primary_sku: 'RBX-PIN-10' }]],
-    ])('says why customers read "out of stock" with %s', async (_, packages) => {
+      ['only gift cards', [GIFT_CARD]],
+    ])('has nothing to start with %s', async (_, packages) => {
       await openRoblox({ 'GET /packages': [list(false, packages)] });
 
       screen.getByText(kmAdmin.robux.noPackage);
+      expect(screen.queryByRole('button', { name: kmAdmin.robux.stop })).toBeNull();
+      expect(screen.queryByRole('button', { name: kmAdmin.robux.start })).toBeNull();
     });
 
     it('is only for Roblox', async () => {

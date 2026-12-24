@@ -7,17 +7,17 @@ import { isRobux } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
 import RobuxForm from './RobuxForm';
 
-const PRODUCTS = [
+const listProducts = (hasRobux) => [
   {
     deliveryType: 'api_direct',
     name: 'Robux Send',
-    text: km.robux.direct,
+    text: hasRobux ? km.robux.direct : km.robux.outOfStock,
     Icon: HexagonIcon,
     className: 'bg-emerald-400/15 text-emerald-300',
   },
   {
     deliveryType: 'pin_stock',
-    name: km.roblox.giftCard,
+    name: 'Roblox Gift Card',
     text: km.roblox.giftCardText,
     Icon: GiftIcon,
     className: 'bg-red-400/15 text-red-300',
@@ -25,12 +25,13 @@ const PRODUCTS = [
 ];
 
 /**
- * Roblox has two products: Robux go to the account of the customer, and a gift card is a code. Robux Send comes first,
- * also while it is out of stock, because it then says where to hear about new stock.
+ * Roblox has two products: Robux go to the account of the customer, and a gift card is a code. The page opens with Robux
+ * Send, but while that is out of stock, it opens with the gift cards. So a customer always starts with something to buy.
  */
 export default function RobloxForm({ game, initialPlayer, onConfirm }) {
+  const { in_stock: hasRobux } = game.robux_send;
   const [wantsGiftCard, setWantsGiftCard] = useState(
-    Boolean(initialPlayer) && !isRobux(game.slug, initialPlayer.deliveryType),
+    !hasRobux || (Boolean(initialPlayer) && !isRobux(game.slug, initialPlayer.deliveryType)),
   );
   const hasGiftCards = game.delivery_types.includes('pin_stock');
   const isGiftCard = hasGiftCards && wantsGiftCard;
@@ -43,7 +44,7 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
       {hasGiftCards && (
         <AnimatedBackgroundGroup>
           <div role="radiogroup" aria-label={km.roblox.product} className="grid grid-cols-2 gap-2.5 sm:gap-4">
-            {PRODUCTS.map(({ deliveryType: value, name, text, Icon, className }) => (
+            {listProducts(hasRobux).map(({ deliveryType: value, name, text, Icon, className }) => (
               <ChoiceCard
                 key={value}
                 name="roblox-product"

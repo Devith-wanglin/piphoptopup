@@ -24,16 +24,16 @@ Roblox has no public API to top up an account. So the PIN was the first delivery
 - This is a promise of the customer and no proof. We do not check documents, and Roblox does not tell us the age of a player.
 
 ## Robux Send
-A package whose SKU starts with `robux_viaid:` sends Robux. Every other Roblox package is a gift card. Both can be on sale at the same time: the customer then chooses between them first.
+A package whose SKU starts with `robux_viaid:` sends Robux. Every other Roblox package is a gift card. Both can be on sale at the same time: the customer then chooses between "Robux Send" and "Roblox Gift Card" first.
 
-1. **Stock:** the page says whether Robux are on sale. They are out of stock when no `robux_viaid:` package is active, or when an admin has paused the sale on `/admin/packages?game=roblox`. The page then links to the group in `ROBLOX_STOCK_GROUP_URL`, and nobody can order.
+1. **Stock:** the page says whether Robux are on sale. They are out of stock when no `robux_viaid:` package is active, or when an admin has paused the sale on `/admin/packages?game=roblox`. The page then links to the group in `ROBLOX_STOCK_GROUP_URL`, and nobody can order. While gift cards are on sale, Roblox then opens with them, and "Robux Send" is marked as out of stock.
 2. **Which accounts:** the page shows that ROBLOX KIDS, ROBLOX SELECT and "Unchecked" accounts cannot get Robux, and that there is no refund. Since June 2026, Roblox Kids is for ages 5 to 8, Roblox Select for ages 9 to 15, and the standard account for 16 and older after an age check.
 3. **Check of the account:** the customer enters the username and sees the picture, both names, the user ID and the age of the account. The way to the packages stays closed until this has worked. Roblox says whether the account exists and is not banned, and Topix says whether it can deliver to it. The server repeats this check for the order.
 4. **Before the payment:** a notice with three points: check the username again, Roblox may need a Gamepass that is on sale in this account, and Roblox may hold the Robux in "Pending" for 5 to 7 days.
 5. **After the payment:** Topix gets the order and reports the result later (`API-CONTRACT.md`, Section 4.3). There is no PIN.
 6. **When Topix could not deliver:** the order becomes `failed`, and the admin gets an alert to pay the money back.
 
-**Unconfirmed:** the public documents of Topix say "Robux by username" and nothing about a Gamepass or the waiting time. Before you switch a Robux package on, run `php artisan topix:check --game=robux_viaid --userid=<username>`. It shows the notes of Topix for this product. When Topix needs more than the username, the app refuses the order before the payment.
+**Unconfirmed:** the public documents of Topix say "Robux by username" and nothing about a Gamepass or the waiting time. `TopixPackageSeeder` puts Robux on sale at once, so before you run it, run `php artisan topix:check --game=robux_viaid --userid=<username>`. It shows the notes of Topix for this product. When Topix needs more than the username, the app refuses the order before the payment.
 
 ## How a PIN Is Delivered
 1. **Before the payment:** the order is only created when a PIN of this value is available, or when FazerCards can sell us the card now (else 422 `PIN_OUT_OF_STOCK`). Nothing is reserved yet, because most open orders are never paid.
