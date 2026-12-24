@@ -1,9 +1,11 @@
+import { AtSignIcon } from 'lucide-react';
 import { useState } from 'react';
-import { Button } from '@/components/ui/button';
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
+import IconInput from '../../components/IconInput';
 import km from '../../locales/km';
 import { isRobloxUsername } from '../../utils/playerId';
+import CheckboxCard from './CheckboxCard';
+import CtaButton from './CtaButton';
 
 const TERMS_URL = 'https://www.roblox.com/info/terms';
 
@@ -36,12 +38,13 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
   };
 
   return (
-    <form noValidate onSubmit={handleSubmit}>
+    <form noValidate onSubmit={handleSubmit} className="animate-rise">
       <FieldGroup className="gap-4">
         <Field data-invalid={Boolean(errors.username)} className="gap-2">
           <FieldLabel htmlFor="username">{km.roblox.username}</FieldLabel>
-          <Input
+          <IconInput
             id="username"
+            icon={AtSignIcon}
             type="text"
             placeholder="Builder_KH"
             autoComplete="off"
@@ -56,30 +59,27 @@ export default function RobloxForm({ initialPlayer, onConfirm }) {
         </Field>
         <FieldDescription>{km.roblox.hint}</FieldDescription>
         <Field data-invalid={Boolean(errors.age)} className="gap-2">
-          <label className="flex items-start gap-3 text-sm">
-            <input
-              id="age"
-              type="checkbox"
-              checked={isAgeConfirmed}
-              aria-invalid={Boolean(errors.age)}
-              aria-describedby={errors.age ? 'age-error' : undefined}
-              onChange={(event) => setIsAgeConfirmed(event.target.checked)}
-              // The space below is for the error text, when the focus scrolls to this field.
-              className="h-5 w-5 shrink-0 scroll-mb-40 accent-indigo-600"
-            />
-            <span>
-              {km.roblox.ageConfirm}{' '}
-              <a href={TERMS_URL} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 underline">
-                {km.roblox.terms}
-              </a>
-              ។
-            </span>
-          </label>
+          <CheckboxCard
+            id="age"
+            checked={isAgeConfirmed}
+            aria-invalid={Boolean(errors.age)}
+            aria-describedby={errors.age ? 'age-error' : undefined}
+            onCheckedChange={setIsAgeConfirmed}
+          >
+            {km.roblox.ageConfirm}{' '}
+            <a
+              href={TERMS_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-sm font-semibold text-accent-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {km.roblox.terms}
+            </a>
+            ។
+          </CheckboxCard>
           {errors.age && <FieldError id="age-error">{errors.age}</FieldError>}
         </Field>
-        <Button type="submit" size="lg">
-          {km.roblox.chooseCard}
-        </Button>
+        <CtaButton type="submit">{km.roblox.chooseCard}</CtaButton>
       </FieldGroup>
     </form>
   );

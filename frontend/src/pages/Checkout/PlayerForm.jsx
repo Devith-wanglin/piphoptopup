@@ -1,14 +1,13 @@
-import { CircleCheckIcon } from 'lucide-react';
+import { BadgeCheckIcon, HashIcon, UserIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
 import { FieldDescription, FieldGroup } from '@/components/ui/field';
-import { Spinner } from '@/components/ui/spinner';
 import { lookupPlayer } from '../../api/players';
 import NumberField from '../../components/NumberField';
 import km from '../../locales/km';
-import { getErrorMessage } from '../../utils/errorMessages';
 import { splitPlayerId, validatePlayerId } from '../../utils/playerId';
+import CtaButton from './CtaButton';
+import ErrorAlert from './ErrorAlert';
 
 // One entry per input_type of the games.
 const FORMS = {
@@ -82,12 +81,13 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
   };
 
   return (
-    <>
+    <div className="flex animate-rise flex-col gap-4">
       <form noValidate onSubmit={handleSubmit}>
         <FieldGroup className="gap-4">
-          <div className={hasZone ? 'grid grid-cols-[2fr_1fr] gap-3' : undefined}>
+          <div className={hasZone ? 'grid grid-cols-[3fr_2fr] gap-3' : undefined}>
             <NumberField
               id="player-id"
+              icon={UserIcon}
               label={label}
               placeholder={example}
               value={playerId}
@@ -98,6 +98,7 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
             {hasZone && (
               <NumberField
                 id="zone-id"
+                icon={HashIcon}
                 label={km.fields.zoneId}
                 placeholder="1234"
                 value={zoneId}
@@ -108,35 +109,28 @@ export default function PlayerForm({ game, initialPlayer, onConfirm }) {
             )}
           </div>
           <FieldDescription>{hint}</FieldDescription>
-          {lookupError && (
-            <Alert variant="destructive">
-              <AlertDescription>{getErrorMessage(lookupError)}</AlertDescription>
-            </Alert>
-          )}
+          {lookupError && <ErrorAlert error={lookupError} />}
           {!player && (
-            <Button type="submit" size="lg" disabled={isChecking}>
-              {isChecking && <Spinner aria-hidden="true" data-icon="inline-start" />}
+            <CtaButton type="submit" isLoading={isChecking}>
               {isChecking ? km.player.checking : km.player.check}
-            </Button>
+            </CtaButton>
           )}
         </FieldGroup>
       </form>
 
       {player && (
         <>
-          <Alert role="status" variant="success">
-            <CircleCheckIcon aria-hidden="true" />
+          <Alert role="status" variant="success" className="animate-rise">
+            <BadgeCheckIcon aria-hidden="true" />
             <AlertTitle>{km.player.found}</AlertTitle>
             <AlertDescription>
               <p className="break-words text-xl font-bold">{player.name}</p>
               {player.region && <p>{km.player.regionOf(km.regions[player.region] ?? player.region)}</p>}
             </AlertDescription>
           </Alert>
-          <Button size="lg" onClick={() => onConfirm(player)}>
-            {km.player.confirm}
-          </Button>
+          <CtaButton onClick={() => onConfirm(player)}>{km.player.confirm}</CtaButton>
         </>
       )}
-    </>
+    </div>
   );
 }

@@ -8,3 +8,6 @@ export const translate = (text) => {
 
   return match ? text.replace(...match) : text;
 };
+
+/** "One. Two at roblox.com" becomes ["One", "Two at roblox.com"], also for Khmer sentences. */
+export const splitSentences = (text) => text.split(/[។.]\s+/).filter(Boolean);

@@ -135,6 +135,12 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.setSystemTime('2025-01-01T12:00:00Z');
   vi.stubGlobal('scrollTo', vi.fn());
+  // jsdom has no layout, and so no ResizeObserver. The checkbox of Radix needs one inside a form.
+  vi.stubGlobal('ResizeObserver', class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  });
   localStorage.clear();
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   answers = {
@@ -313,7 +319,7 @@ describe('games', () => {
     screen.getByText('គណនី Global និងកម្ពុជា');
     await click('radio', 'Mobile Legends: Bang Bang');
 
-    expect(screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang' }).checked).toBe(true);
     screen.getByLabelText(km.fields.zoneId);
   });
 
@@ -345,8 +351,30 @@ describe('games', () => {
     render(<CheckoutPage />);
     await wait(0);
 
-    expect(screen.getAllByRole('radio').map(({ textContent }) => textContent)).toEqual(['Garena Free Fire']);
+    expect(screen.getAllByRole('radio')).toEqual([screen.getByRole('radio', { name: 'Garena Free Fire' })]);
     screen.getByLabelText(km.player.uid);
+  });
+
+  it('says on each card how the customer gets what they bought', async () => {
+    render(<CheckoutPage />);
+    await wait(0);
+
+    screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang', description: km.games.direct });
+    screen.getByRole('radio', { name: 'Garena Free Fire', description: km.games.direct });
+    screen.getByRole('radio', { name: 'Roblox', description: km.games.code });
+  });
+
+  it('lists what a customer has to know about a gift card', async () => {
+    const notice = 'Gift card code in USD. You redeem it yourself at roblox.com/redeem';
+    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, region_notice: notice }] })];
+    render(<CheckoutPage />);
+    await wait(0);
+
+    const items = within(screen.getByRole('note')).getAllByRole('listitem');
+    expect(items.map(({ textContent }) => textContent)).toEqual([
+      'កាតជាប្រាក់ដុល្លារ (USD)',
+      'អ្នកបំពេញលេខកូដដោយខ្លួនឯងនៅ roblox.com/redeem',
+    ]);
   });
 
   it('sells a Roblox gift card and shows the code after the payment', async () => {
@@ -415,6 +443,16 @@ describe('games', () => {
     expect(requestsTo('GET /packages')).toHaveLength(1);
   });
 
+  it('continues with the Enter key in the checkbox, like every form of the browser', async () => {
+    await fillRobloxForm('Builder_KH');
+    await click('checkbox', AGE);
+    expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: AGE }));
+    await user.keyboard('{Enter}');
+    await wait(0);
+
+    expect(requestsTo('GET /packages')).toHaveLength(1);
+  });
+
   it('shows the code again after a reload and keeps it until the customer has saved it', async () => {
     answers[ORDER_URL] = [COMPLETED];
     answers[PIN_URL] = [OFFLINE, PIN];
@@ -431,7 +469,7 @@ describe('games', () => {
     await click('button', km.newOrder.buyAgain);
     await wait(0);
     expect(screen.getByLabelText(km.roblox.username).value).toBe('Builder_KH');
-    expect(screen.getByRole('checkbox', { name: AGE }).checked).toBe(false);
+    expect(screen.getByRole('checkbox', { name: AGE }).getAttribute('aria-checked')).toBe('false');
   });
 
   it('explains that a gift card is out of stock', async () => {

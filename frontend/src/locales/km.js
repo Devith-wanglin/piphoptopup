@@ -42,6 +42,12 @@ const km = {
     instant: 'ទទួលបានភ្លាមៗលើអេក្រង់',
   },
 
+  // How the customer gets what they bought. On the card of each game.
+  games: {
+    direct: 'តាម ID',
+    code: 'កូដ USD',
+  },
+
   player: {
     chooseGame: 'ជ្រើសរើសហ្គេម',
     loadingGames: 'កំពុងផ្ទុកហ្គេម...',
@@ -61,6 +67,7 @@ const km = {
   },
 
   roblox: {
+    howItWorks: 'របៀបប្រើកាត',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',
     hint: 'បង់ប្រាក់រួច លេខកូដកាតនឹងបង្ហាញនៅលើទំព័រនេះ។ យើងមិនដែលសុំពាក្យសម្ងាត់ Roblox របស់អ្នកទេ។',
