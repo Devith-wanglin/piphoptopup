@@ -105,8 +105,22 @@ describe('stock', () => {
     expect(screen.queryByRole('link', { name: km.robux.joinGroup })).toBeNull();
   });
 
+  it('sends customers to the gift cards while it is empty', async () => {
+    await openPage({ robux_send: { ...ROBLOX.robux_send, in_stock: false } });
+
+    expect(screen.getByRole('radio', { name: 'Robux Send', description: km.robux.outOfStock }).checked).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Roblox Gift Card', description: km.roblox.giftCardText }).checked).toBe(true);
+    await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
+    await click('checkbox', AGE);
+    await click('button', km.roblox.chooseCard);
+
+    await user.click(await screen.findByRole('radio', { name: /កាត Roblox \$10/ }));
+    screen.getByRole('button', { name: /^បង់ប្រាក់/ });
+  });
+
   it('leads to the group while it is empty, and nobody can go on', async () => {
     await openPage({ robux_send: { ...ROBLOX.robux_send, in_stock: false } });
+    await click('radio', 'Robux Send');
     const link = screen.getByRole('link', { name: km.robux.joinGroup });
 
     expect(screen.queryByText(km.robux.inStock)).toBeNull();
@@ -136,6 +150,7 @@ describe('stock', () => {
 
   it('has no link without a group', async () => {
     await openPage({ robux_send: { in_stock: false, group_url: null } });
+    await click('radio', 'Robux Send');
 
     expect(screen.getAllByText(km.robux.outOfStock).length).toBeGreaterThan(0);
     expect(screen.queryByRole('link', { name: km.robux.joinGroup })).toBeNull();
@@ -392,7 +407,7 @@ describe('gift cards', () => {
     await openPage();
     expect(screen.getByRole('radio', { name: 'Robux Send', description: km.robux.direct }).checked).toBe(true);
 
-    await click('radio', km.roblox.giftCard);
+    await click('radio', 'Roblox Gift Card');
     expect(screen.queryByText(km.robux.inStock)).toBeNull();
     await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
     await click('checkbox', AGE);
@@ -404,7 +419,7 @@ describe('gift cards', () => {
     expect(requestsTo(LOOKUP)).toHaveLength(0);
 
     await click('button', km.packages.changePlayer);
-    expect((await screen.findByRole('radio', { name: km.roblox.giftCard })).checked).toBe(true);
+    expect((await screen.findByRole('radio', { name: 'Roblox Gift Card' })).checked).toBe(true);
     expect(screen.getByLabelText(km.roblox.username).value).toBe('Builder_KH');
 
     // The name was for the gift card and was never checked.
