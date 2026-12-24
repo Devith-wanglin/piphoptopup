@@ -72,7 +72,7 @@ export default function OrderDetailPage() {
                   [kmAdmin.order.age, order.age_verified && kmAdmin.order.ageConfirmed],
                   [kmAdmin.order.method, order.fulfillment_method && formatCode(order.fulfillment_method)],
                   [kmAdmin.order.supplier, order.fulfillment_supplier],
-                  [kmAdmin.order.supplierReference, order.fulfillment_ref ?? order.supplier_ref],
+                  [kmAdmin.order.supplierReference, order.fulfillment_ref ?? order.supplier_ref ?? order.fulfillment_request_ref],
                   ['PIN', order.pin && `${order.pin.masked_code} (${formatCode(order.pin.status)})`],
                   [kmAdmin.order.reason, order.failure_reason && formatCode(order.failure_reason)],
                 ]}

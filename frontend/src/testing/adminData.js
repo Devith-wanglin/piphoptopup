@@ -6,6 +6,7 @@ export const ORDER = {
   status: 'manual_review',
   game: 'mlbb',
   package_name: '56 Diamonds',
+  delivery_type: 'api_direct',
   player_id: '123456789',
   zone_id: '1234',
   player_name: 'ProGamerKH',
