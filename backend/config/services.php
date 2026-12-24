@@ -45,10 +45,30 @@ return [
 
     'roblox' => [
         'pin_driver' => env('ROBLOX_PIN_DRIVER', 'mock'),
+        'pin_supplier' => env('ROBLOX_PIN_SUPPLIER', 'stock'),
     ],
 
     'supplier' => [
         'driver' => env('SUPPLIER_DRIVER', 'mock'),
+    ],
+
+    // The suppliers. SupplierClient knows which of these settings each of them needs.
+    'fazercards' => [
+        'base_url' => env('FAZERCARDS_BASE_URL') ?: 'https://api.fzr.cards/api/v2',
+        'api_key' => env('FAZERCARDS_API_KEY'),
+    ],
+
+    'nexus' => [
+        'base_url' => env('NEXUS_BASE_URL') ?: 'https://thenexus.store/api/reseller/v1',
+        'api_key' => env('NEXUS_API_KEY'),
+    ],
+
+    'smileone' => [
+        // No default: the address decides the region, and the product ids are different in every region.
+        'base_url' => env('SMILE_ONE_BASE_URL'),
+        'uid' => env('SMILE_ONE_UID'),
+        'email' => env('SMILE_ONE_EMAIL'),
+        'api_key' => env('SMILE_ONE_API_KEY'),
     ],
 
     'telegram' => [

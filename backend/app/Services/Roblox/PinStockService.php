@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Roblox;
 
 use App\Enums\PinCodeStatus;
+use App\Exceptions\PermanentSupplierException;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
@@ -13,6 +14,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use LogicException;
+use SensitiveParameter;
 
 /**
  * The stock of gift card codes. A code belongs to one order at most: every change runs under a row lock.
@@ -56,6 +58,28 @@ class PinStockService
 
             return $pin;
         }, attempts: 3);
+    }
+
+    /**
+     * Save a code that was bought for one order. It never enters the stock, so nobody else can get it.
+     *
+     * @throws PermanentSupplierException when we already have this code, because then another customer may have it too
+     */
+    public function addBought(int $valueUsd, #[SensitiveParameter] string $code, Order $order): PinCode
+    {
+        $hash = PinCode::hashOf($code);
+
+        if (PinCode::where('code_hash', $hash)->exists()) {
+            throw new PermanentSupplierException('UNKNOWN: the supplier has sold us a code that we already had.');
+        }
+
+        return PinCode::create([
+            'code' => $code,
+            'code_hash' => $hash,
+            'value_usd' => $valueUsd,
+            'status' => PinCodeStatus::Reserved,
+            'order_id' => $order->id,
+        ]);
     }
 
     /**

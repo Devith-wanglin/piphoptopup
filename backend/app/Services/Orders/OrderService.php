@@ -20,6 +20,7 @@ use App\Services\Games\MlbbService;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Supplier\RobloxPinDriver;
+use App\Services\Supplier\SmileOneService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +37,7 @@ class OrderService
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
         private readonly RobloxPinDriver $robloxPins,
+        private readonly SmileOneService $supplier,
     ) {}
 
     /**
@@ -82,6 +84,12 @@ class OrderService
             'qr_image_url' => $payment['qr_image_url'],
             'expires_at' => $payment['expires_at'],
         ]);
+
+        // Last, because it may ask the supplier over the network. The customer has not seen the QR yet.
+        if (! $isRoblox) {
+            $this->supplier->assertCanDeliver($package);
+        }
+
         DB::transaction(fn (): bool => $order->save());
 
         // The only answer with the token, which also opens the PIN of a gift card.

@@ -8,6 +8,8 @@ use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
 use App\Interfaces\GameLookupInterface;
 use App\Services\Games\Lookup\MockMlbbLookupDriver;
+use App\Services\Games\Lookup\SmileOneMlbbLookupDriver;
+use App\Services\Games\Lookup\TheNexusLookupDriver;
 
 class MlbbService
 {
@@ -18,6 +20,8 @@ class MlbbService
      */
     private const array DRIVERS = [
         'mock' => MockMlbbLookupDriver::class,
+        'smileone' => SmileOneMlbbLookupDriver::class,
+        'nexus' => TheNexusLookupDriver::class,
     ];
 
     public function __construct(private readonly PlayerLookupService $lookup) {}

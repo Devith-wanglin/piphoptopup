@@ -16,7 +16,7 @@
 **Content-Type:** `application/json`
 **Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** 2026-12-22, Phase 2 (Free Fire)
+**Last updated:** 2026-12-24, Phase 3 (suppliers, see Section 7.1)
 
 ---
 
@@ -52,15 +52,15 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `VALIDATION_FAILED` | 400 | FormRequest validation failed |
 | `VALIDATION_FAILED` | 422 | admin asked for an order status change that is not allowed (see 5.4) |
 | `INVALID_PLAYER` | 422 | Game lookup says ID invalid |
-| `LOOKUP_UNAVAILABLE` | 503 | Game API down / timeout |
+| `LOOKUP_UNAVAILABLE` | 503 | The player cannot be checked right now: no answer from the supplier, a missing or rejected key, or a mock driver in production |
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
 | `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
 | `ORDER_NOT_FOUND` | 404 | `public_token` or `order_number` not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
-| `PIN_OUT_OF_STOCK` | 422 | Roblox: no gift card code of this value is available |
-| `DELIVERY_UNAVAILABLE` | 503 | Roblox: wrong settings, for example `ROBLOX_PIN_DRIVER=mock` in production, or an SKU without a value |
+| `PIN_OUT_OF_STOCK` | 422 | Roblox: our stock has no code of this value, and we cannot buy one either |
+| `DELIVERY_UNAVAILABLE` | 503 | This package cannot be delivered right now, so no order is saved: a mock driver in production, a missing or rejected key, a wrong SKU, or a supplier that does not have the product (see 7.1) |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Roblox <16 / Kids / Select (reserved for Robux Send, which is not built) |
 | `RATE_LIMITED` | 429 | too many requests |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch |
@@ -96,9 +96,10 @@ Failure branches: `manual_review`, `failed`
 (Expired before payment → `failed` with `failure_reason = payment_expired`)
 
 ### Delivery time
-- MLBB: 1–5 seconds
-- Free Fire: 1–5 seconds
-- Roblox gift card: 1–5 seconds, from our own stock
+- MLBB: a few seconds with Smile.one, about 2 minutes with The Nexus (the median that they publish)
+- Free Fire: 1–5 seconds with the mock driver. There is no real driver yet
+- Roblox gift card: 1–5 seconds from our own stock. A code that is bought from FazerCards can take longer
+- An order stays in `processing` while the supplier delivers. After 20 minutes, it goes to `manual_review`
 
 ### Timestamps
 - ISO 8601 UTC: `2025-01-01T12:00:00Z`
@@ -343,12 +344,23 @@ For Free Fire, the message is `Player UID not found`.
 }
 ```
 
+**Failure 503 — the package cannot be delivered right now (every game)**
+```json
+{
+  "error": {
+    "code": "DELIVERY_UNAVAILABLE",
+    "message": "Unable to deliver this package right now. Please try again later."
+  }
+}
+```
+
 **Backend notes**
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
 - Free Fire: `player_name` is the nickname from the lookup, and `zone_id` is `null` in every response.
 - Roblox: a gift card works for every account, so the username is not looked up. `player_name` is the username too, and it only helps support.
 - Roblox: the customer reads the PIN with the `public_token` of this answer (2.6), so keep it on the device.
-- Roblox: an order needs at least one available code of its value. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
+- Roblox: an order needs at least one available code of its value, or a card that FazerCards can sell us now. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
+- MLBB and Free Fire: `SmileOneService::assertCanDeliver()` checks the supplier before the order is saved. If it cannot deliver the package → 503 `DELIVERY_UNAVAILABLE` (see 7.1).
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
@@ -543,6 +555,9 @@ POST /api/mlbb/lookup
 - `MlbbService::lookupPlayer()`.
 - Cache result 5 minutes per `user_id+zone_id`.
 - Timeout 10s → 503 `LOOKUP_UNAVAILABLE`.
+- `region` can be `null`, because Smile.one does not send it. It is for display only.
+- `MLBB_LOOKUP_DRIVER=mock` (default) is for dev and test only. In production it is refused with 503 `LOOKUP_UNAVAILABLE`.
+- `MLBB_LOOKUP_DRIVER=smileone` is **unverified** (see 7.1). `MLBB_LOOKUP_DRIVER=nexus` always answers 503 `LOOKUP_UNAVAILABLE`, because The Nexus has no player lookup.
 
 ---
 
@@ -717,7 +732,10 @@ The first payment is stored with `external_ref = order_number`. A second payment
 | `payment_expired` | `failed` | Not paid within 30 minutes |
 | `late_payment` | `manual_review` | Paid after the order had failed |
 | `amount_mismatch` | `manual_review` | Paid amount or currency does not match the order |
-| `supplier_failed` | `manual_review` | Supplier delivery failed after all tries |
+| `supplier_failed` | `manual_review` | The supplier refused the order or could not deliver it. Nothing was delivered |
+| `out_of_stock` | `manual_review` | The same, because the supplier or our PIN stock has nothing left |
+| `unsupported_value` | `manual_review` | Roblox: the SKU of the package has no gift card value |
+| `delivery_unclear` | `manual_review` | The supplier has the order or may have it. It can still be delivered, so look at the orders in our account at the supplier (`fulfillment_supplier`) before you deliver by hand or pay the money back |
 
 An order already in `manual_review` keeps its first `failure_reason`. Guests do not see `failure_reason` for `manual_review` orders.
 
@@ -953,10 +971,12 @@ GET /admin/orders/{id}
 }
 ```
 - The first fields are the same as in the list (5.2).
-- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed`, `out_of_stock`, `unsupported_value` or `null`.
-- `fulfillment_method` is `api_direct` or `pin_stock`, and `fulfillment_supplier` is the driver that delivered, for example `smileone`, `stock` or `mock`. Both are `null` until the order is delivered.
+- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed`, `out_of_stock`, `unsupported_value`, `delivery_unclear` or `null` (see 4.1).
+- `fulfillment_method` is `api_direct` or `pin_stock`. It is `null` until the order is delivered.
+- `fulfillment_supplier` is who delivered: `nexus`, `smileone`, `fazercards`, `stock` or `mock`. A real supplier is already set before we send it the order, and it stays set while this supplier may have the order. It is `null` again when the supplier has clearly refused the order.
+- `fulfillment_ref` is the number that the supplier gave to the order, for example `NXB-A1B2C3D4E5`. Search for it in the account at the supplier.
 - `pin` is `null`, or `{ "id": 12, "masked_code": "****5678", "status": "used" }` for a Roblox order.
-- `fulfillment_attempts[]` has every try to deliver: `id`, `method`, `status` (`success` or `failed`), `error_message`, `cost_usd`, `supplier_ref`, `created_at`.
+- `fulfillment_attempts[]` has every try to deliver: `id`, `method`, `status` (`success` or `failed`), `error_message`, `cost_usd`, `supplier_ref`, `created_at`. With a real supplier, `error_message` starts with `INVALID_KEY`, `OUT_OF_STOCK`, `TIMEOUT` or `UNKNOWN`, and it never contains a key or a code.
 - `transactions[]` has every payment of the order. `amount` is a string with 2 decimals in the paid currency, KHR included. `status`: `verified`, `late_payment`, `duplicate_payment` or `amount_mismatch`.
 - `payment_mismatch_flag`: the order has an open payment problem. `payment_mismatch_notes`: its history, one entry per line, or `null` when there never was one. The times in the notes are Cambodian time.
 - `md5_hash` and `raw_payload` are only for admins.
@@ -988,7 +1008,8 @@ PATCH /admin/orders/{id}/status
 **Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
 
 - For MLBB and Free Fire, this endpoint only records what the admin did. It delivers nothing and refunds nothing.
-- **Roblox:** `completed` takes a PIN from the stock, and the customer can read it at once. Without one, the answer is 422 `PIN_OUT_OF_STOCK`, or 503 `DELIVERY_UNAVAILABLE` for wrong settings, and the order does not change. `failed` puts a reserved PIN back into the stock.
+- **Roblox:** `completed` takes a PIN from the stock, and the customer can read it at once. Without one, the answer is 422 `PIN_OUT_OF_STOCK`, or 503 `DELIVERY_UNAVAILABLE` for wrong settings, and the order does not change. It never buys a PIN. `failed` puts a reserved PIN back into the stock.
+- **`delivery_unclear`:** look at the order in our account at the supplier first. When it was delivered after all, `completed` is right. For a Roblox order, add the code from FazerCards to our stock before that (5.8), because `completed` only takes codes from there.
 - `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
 - `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
@@ -1100,6 +1121,7 @@ POST /admin/packages
 - `backup_sku` and `badge_note` can be left out. `is_active` is `true` by default.
 - The game decides the `delivery_type`: `pin_stock` for Roblox and `api_direct` for the others. The field can be left out, and only `api_direct` is accepted.
 - **Roblox SKU:** the number in `RBX-PIN-10` is the value of the gift card in USD. A package with any other SKU cannot be sold (503 `DELIVERY_UNAVAILABLE`).
+- **SKUs for a real supplier:** see 7.1. They are not checked here. A package with a wrong one cannot be sold (503 `DELIVERY_UNAVAILABLE`).
 - All other rules are the same as in 5.5.
 
 **Success 201** → `{ "data": <admin package object> }`.
@@ -1173,6 +1195,7 @@ All query params are optional. `status`: `available`, `reserved`, `used` or `voi
 }
 ```
 - `stock` has one entry per value with an active package, whatever the filters are. `is_low` means fewer than 5.
+- A code that was bought from FazerCards is in this list too. It belongs to its order from the start, so it is never `available`.
 
 #### Add PINs
 ```
@@ -1281,6 +1304,60 @@ Environment variables per collection:
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
 | **PIN reveal** | Only `POST /api/orders/{order_number}/pin` returns a full PIN. `delivered_pin` is always `null`, and the admin API only shows the last 4 characters |
 
+### 7.1 Suppliers
+
+`.env` decides which supplier is used. The endpoints and their shapes are always the same.
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `MLBB_LOOKUP_DRIVER` | `mock`, `smileone`, `nexus` | Who finds the name of an MLBB player. `nexus` always answers 503, because The Nexus has no player lookup |
+| `FREE_FIRE_LOOKUP_DRIVER` | `mock` | There is no real driver yet, so production cannot sell Free Fire |
+| `SUPPLIER_DRIVER` | `mock`, `smileone`, `nexus` | Who delivers the MLBB top-ups. The real drivers refuse every other game |
+| `ROBLOX_PIN_DRIVER` | `mock`, `stock` | Whether the codes in our stock are invented or real |
+| `ROBLOX_PIN_SUPPLIER` | `stock`, `fazercards` | When our stock has no code: `stock` = the gift card is sold out, `fazercards` = the app buys one for the order. Our own stock is always used first |
+
+| Supplier | Required settings | Where the protocol comes from |
+|---|---|---|
+| FazerCards | `FAZERCARDS_API_KEY`. `FAZERCARDS_BASE_URL` has a default | Their public OpenAPI description. Not tried with a real account yet |
+| The Nexus | `NEXUS_API_KEY`. `NEXUS_BASE_URL` has a default. The key needs the scopes `products.read`, `batches.read` and `batches.create`. The last one is off in a new key | Their public OpenAPI description. Not tried with a real account yet |
+| Smile.one | `SMILE_ONE_BASE_URL`, `SMILE_ONE_UID`, `SMILE_ONE_EMAIL` and `SMILE_ONE_API_KEY` | **Unverified.** Smile.one publishes no documentation for resellers. The drivers follow public clients of other shops. Before real customers use them, compare them with the documents that come with the key, and try one small order |
+
+**Before the payment**
+- Production with a mock driver → 503. A supplier without one of its required settings → 503 in every environment.
+- A missing setting or a rejected key also alerts the admin on Telegram, at most once per hour and supplier.
+- The Nexus and FazerCards: the order is also refused when they do not offer the product, have none left, ask more than our price or do not answer. For FazerCards, our balance there must be high enough too. A sold out gift card answers 422 `PIN_OUT_OF_STOCK`, everything else 503 `DELIVERY_UNAVAILABLE`. Their lists are kept for 10 and 5 minutes.
+- Smile.one: only the form of the SKU is checked.
+
+**After the payment**
+- An order is sent to one supplier only, also when the settings change later.
+- FazerCards and The Nexus get the same idempotency key with every try, so a retry after a timeout never buys twice. The key is the `order_number` and a part of the hash of the `public_token`, because order numbers start again in another database.
+- Smile.one knows no idempotency key. The order is sent once. Every answer except a clear success goes to `manual_review` as `delivery_unclear`.
+- While The Nexus or FazerCards is still delivering, the app asks again for up to 20 minutes.
+
+**SKUs**
+
+| Supplier | Package | `primary_sku` | `backup_sku` |
+|---|---|---|---|
+| The Nexus | MLBB | The `id` of the product. When the product has `servers`: the `id`, a colon and the name of the server | Not used |
+| Smile.one | MLBB | The product id, only digits. Every region has its own ids | Not used |
+| FazerCards | Roblox | Stays `RBX-PIN-10` | `category_id:card_id` of the card to buy |
+
+- Until a package has such an SKU, nobody can order it (503 `DELIVERY_UNAVAILABLE`).
+- `GET /packages` shows the `primary_sku` as `sku` to everybody. It never shows the `backup_sku`.
+- Smile.one as player lookup needs a product id of Smile.one in the `primary_sku` or the `backup_sku` of one active MLBB package, also when The Nexus delivers.
+- FazerCards has Roblox cards for many countries and names most of them in Robux. Choose the card that gives the customer what the name of the package promises.
+- The Nexus refuses some packages under 1 USD (`below_min_line`), and only after the payment. So test every package with one order before customers see it.
+- The Nexus allows 120 requests per hour and key by default. That is enough for about 20 orders per hour. Above that, new orders answer 503 and paid ones can go to `manual_review`, so ask them for a higher limit before a promotion.
+
+These requests only read, so they cost nothing. They show the ids:
+```bash
+# The Nexus: also with game=mobile-legends-exclusive and game=mobile-legends-special, and page=2 while has_more is true
+curl -s -H "X-Nexus-API-Key: $NEXUS_API_KEY" 'https://thenexus.store/api/reseller/v1/products?game=mobile-legends&per_page=100'
+# FazerCards: first the categories, then the cards of one category
+curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftcards?limit=500'
+curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftcards/cards?category_id=<category_id>'
+```
+
 ---
 
 ## 8. End-to-End Sequence (Phase 1 reference)
@@ -1306,6 +1383,7 @@ sequenceDiagram
     B->>B: re-validate player
     B->>Bak: generate dynamic KHQR
     Bak-->>B: { qr_string, expires_at }
+    B->>S: can this package be delivered?
     B-->>F: { public_token, order_number, qr_string, expires_at }
 
     Note over F: user scans QR & pays
@@ -1377,6 +1455,7 @@ sequenceDiagram
 | v1.1.3 | 2026-12-23 | 2 | Orders with a wrong payment are flagged: `payment_mismatch_flag` and `payment_mismatch_notes` in the admin API, and `PATCH /admin/orders/{id}/payment-mismatch` |
 | v1.1.4 | 2026-12-23 | 2 | Own rate limits for new orders, lookups and the order status. Add `GET /healthz` |
 | v1.2 | 2026-12-23 | 3 | Add Roblox gift cards: `age_verified` in orders, `POST /api/orders/{order_number}/pin` with the `public_token`, `GET` and `POST /admin/roblox/pins`, delivery details in the admin order. Replaces the older plan with `pin_stocks`, `delivery_method` and a PIN in the order status |
+| v1.2.1 | 2026-12-24 | 3 | Real suppliers (7.1). No new field and no new error code. `DELIVERY_UNAVAILABLE` can now answer an order of every game. New `failure_reason` `delivery_unclear`. `fulfillment_supplier` and `fulfillment_ref` are set as soon as a real supplier may have the order. `region` in the MLBB lookup can be `null` |
 
 ---
 
@@ -1399,6 +1478,7 @@ sequenceDiagram
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
+| **Section 7.1** | អ្នកផ្គត់ផ្គង់ (FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |
 | **Section 10** | Version history |
 
