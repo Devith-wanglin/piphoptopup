@@ -16,14 +16,22 @@ const MLBB = {
   name: 'Mobile Legends: Bang Bang',
   input_type: 'uid_zone',
   region_notice: 'Global / Cambodia',
+  delivery_types: ['api_direct'],
 };
 const FREE_FIRE = {
   slug: 'freefire',
   name: 'Garena Free Fire',
   input_type: 'uid',
   region_notice: 'Supports KH / SG / MY / PH accounts',
+  delivery_types: ['api_direct'],
 };
-const ROBLOX = { slug: 'roblox', name: 'Roblox', input_type: 'username', region_notice: 'Gift card code in USD' };
+const ROBLOX = {
+  slug: 'roblox',
+  name: 'Roblox',
+  input_type: 'username',
+  region_notice: 'Gift card code in USD',
+  delivery_types: ['pin_stock'],
+};
 const GAMES = { games: [MLBB, FREE_FIRE, ROBLOX] };
 const PLAYER = { valid: true, ign: 'Player6789', user_id: '123456789', zone_id: '1234', region: 'KH' };
 const PACKAGES = {
@@ -65,6 +73,16 @@ const ROBLOX_ORDER = {
   zone_id: null,
   player_name: 'Builder_KH',
 };
+const ROBUX = {
+  id: 40,
+  name: '100 Robux',
+  sell_price_usd: '1.20',
+  sell_price_khr: 4800,
+  badge_note: null,
+  delivery_type: 'api_direct',
+  delivery_time: 'Up to 7 days',
+};
+const ROBUX_ORDER = { ...ROBLOX_ORDER, package_name: '100 Robux', delivery_type: 'api_direct', player_name: 'Builder' };
 const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
 const PIN = ok({ data: { order_number: ORDER_NUMBER, code: 'ABCD-1234-5678', value_usd: '10.00' } });
 const AGE = new RegExp(km.roblox.ageConfirm);
@@ -492,6 +510,98 @@ describe('games', () => {
     await wait(0);
 
     expect(screen.getByRole('alert').textContent).toBe(km.errors.PIN_OUT_OF_STOCK);
+  });
+
+  it('says what a customer has to know before paying for Robux', async () => {
+    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: ['api_direct', 'pin_stock'] }] })];
+    answers['GET /packages'] = [ok({ packages: [GIFT_CARD, ROBUX] })];
+    answers['POST /orders'] = [ok(ROBUX_ORDER, 201)];
+    await fillRobloxForm('Builder_KH');
+    expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      'Gift card code in USD',
+      km.robux.direct,
+    ]);
+    screen.getByText(new RegExp(km.roblox.codeHint));
+    await click('checkbox', AGE);
+    await click('button', km.packages.choose);
+    await wait(0);
+
+    expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
+      km.robux.toAccount('Builder_KH'),
+      km.robux.gamepass,
+      km.robux.pending,
+    ]);
+    await click('radio', /100 Robux.*យ៉ាងយូរ 7 ថ្ងៃ/);
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(requestsTo('POST /orders')[0].body).toMatchObject({ game: 'roblox', package_id: 40, player_id: 'Builder_KH' });
+  });
+
+  it('does not speak about gift cards when only Robux are sold', async () => {
+    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: ['api_direct'] }] })];
+    await fillRobloxForm('Builder_KH');
+
+    screen.getByRole('radio', { name: 'Roblox', description: km.games.direct });
+    expect(within(screen.getByRole('note')).getByRole('listitem').textContent).toBe(km.robux.direct);
+    expect(screen.queryByText(new RegExp(km.roblox.codeHint))).toBeNull();
+    screen.getByText(km.roblox.passwordHint);
+  });
+
+  it('has nothing to explain when no Roblox package is on sale', async () => {
+    answers['GET /games'] = [ok({ games: [{ ...ROBLOX, delivery_types: [] }] })];
+    await fillRobloxForm('Builder_KH');
+
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('leads back to the username when Roblox does not know it', async () => {
+    answers['GET /packages'] = [ok({ packages: [ROBUX] })];
+    answers['POST /orders'] = [fail(422, 'INVALID_PLAYER')];
+    await fillRobloxForm('Builder_KH');
+    await click('checkbox', AGE);
+    await click('button', km.roblox.chooseCard);
+    await wait(0);
+    await click('radio', /100 Robux/);
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(screen.getByRole('alert').textContent).toBe(km.errors.INVALID_PLAYER);
+
+    await click('button', km.packages.changePlayer);
+    await wait(0);
+    expect(screen.getByLabelText(km.roblox.username).value).toBe('Builder_KH');
+  });
+
+  it('shows no notice about Robux when only gift cards are sold', async () => {
+    answers['GET /packages'] = [ok({ packages: [{ ...GIFT_CARD, delivery_type: 'pin_stock' }] })];
+    await fillRobloxForm('Builder_KH');
+    await click('checkbox', AGE);
+    await click('button', km.roblox.chooseCard);
+    await wait(0);
+
+    screen.getByRole('radio', { name: /កាត Roblox \$10/ });
+    expect(screen.queryByRole('note')).toBeNull();
+  });
+
+  it('waits calmly for Robux, and then tells where they are instead of showing a code', async () => {
+    answers[ORDER_URL] = [ok({ data: { ...ROBUX_ORDER, status: 'processing', payment: undefined } }), COMPLETED];
+    await openSavedOrder(ROBUX_ORDER);
+    screen.getByText(km.order.paid);
+    expect(screen.getByText(new RegExp(km.robux.pending)).textContent).toContain(km.order.dontOrderAgain);
+
+    await wait(5);
+    screen.getByText(km.order.completed);
+    screen.getByText(`${km.order.completedText('100 Robux', 'Builder')} ${km.robux.pending}`);
+    expect(requestsTo(PIN_URL)).toHaveLength(0);
+  });
+
+  it('does not say that Robux are late when they need more than some minutes', async () => {
+    answers[ORDER_URL] = [ok({ data: { ...ROBUX_ORDER, status: 'processing', payment: undefined } })];
+    await openSavedOrder(ROBUX_ORDER);
+    await wait(6 * 60);
+
+    expect(screen.queryByText(km.order.delayed)).toBeNull();
+    screen.getByText(new RegExp(km.robux.pending));
+    screen.getByRole('button', { name: km.payment.checkAgain });
   });
 
   it('lets the customer try again when the games cannot be loaded', async () => {

@@ -1,5 +1,6 @@
 import StatusPanel from '../../components/StatusPanel';
 import km from '../../locales/km';
+import { isRobux } from '../../utils/robux';
 import { translate } from '../../utils/translate';
 import CtaButton from './CtaButton';
 import GiftCardPin from './GiftCardPin';
@@ -19,15 +20,20 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
     );
   }
 
+  const hasRobux = isRobux(order.game, order.delivery_type);
+
   switch (order.status) {
     case 'pending_payment':
       return <PendingPayment order={order} onNewOrder={onNewOrder} />;
 
     case 'paid':
     case 'processing':
-      return isPolling ? (
+      // Robux may take days, so there is nothing wrong when they are not there after some minutes.
+      return isPolling || hasRobux ? (
         <StatusPanel tone="progress" title={km.order.paid}>
-          <p className="text-center text-muted-foreground">{km.order.paidText}</p>
+          <p className="text-center text-muted-foreground">
+            {hasRobux ? `${km.robux.pending} ${km.order.dontOrderAgain}` : km.order.paidText}
+          </p>
         </StatusPanel>
       ) : (
         <StatusPanel tone="warning" title={km.order.delayed}>
@@ -38,14 +44,14 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
       );
 
     case 'completed':
-      return order.game === 'roblox' ? (
+      return order.game === 'roblox' && !hasRobux ? (
         <StatusPanel tone="success" title={km.order.giftCardReady}>
           <GiftCardPin order={order} onNewOrder={onNewOrder} />
         </StatusPanel>
       ) : (
         <StatusPanel tone="success" title={km.order.completed}>
           <p className="text-center text-muted-foreground">
-            {km.order.completedText(translate(order.package_name), order.player_name)}
+            {km.order.completedText(translate(order.package_name), order.player_name)} {hasRobux && km.robux.pending}
           </p>
           <CtaButton onClick={onNewOrder}>{km.newOrder.buyAgain}</CtaButton>
         </StatusPanel>
