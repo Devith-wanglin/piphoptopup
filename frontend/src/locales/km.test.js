@@ -80,6 +80,7 @@ describe('error messages', () => {
     'ORDER_EXPIRED',
     'PIN_OUT_OF_STOCK',
     'DELIVERY_UNAVAILABLE',
+    'ACCOUNT_BANNED',
     'ACCOUNT_NOT_ELIGIBLE',
     'RATE_LIMITED',
     'UNAUTHENTICATED',

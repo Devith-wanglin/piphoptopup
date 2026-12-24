@@ -51,7 +51,12 @@ export default function CheckoutPage() {
   const handleNewOrder = () => {
     clearActiveOrder();
     setGame({ slug: order.game, name: order.gameName });
-    setPlayer({ name: order.player_name, playerId: order.player_id, zoneId: order.zone_id });
+    setPlayer({
+      name: order.player_name,
+      playerId: order.player_id,
+      zoneId: order.zone_id,
+      deliveryType: order.delivery_type,
+    });
     setOrder(null);
     setStep(1);
   };

@@ -14,6 +14,7 @@ import { isRobux } from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
+import RobloxAvatar from './Roblox/RobloxAvatar';
 import RobuxNotice from './RobuxNotice';
 
 const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e', 'f'];
@@ -25,7 +26,10 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const [orderError, setOrderError] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
 
-  const selected = data?.packages.find(({ id }) => id === selectedId);
+  // Roblox has two products, and the customer has already chosen one of them.
+  const wantsRobux = isRobux(game.slug, player.deliveryType);
+  const packages = data?.packages.filter((pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux);
+  const selected = packages?.find(({ id }) => id === selectedId);
 
   // The order is created by this click and not when the payment step appears, because React may run effects twice.
   const handleCreateOrder = async () => {
@@ -52,7 +56,11 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
       <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
-        <GameEmblem slug={game.slug} className="size-11 shrink-0" />
+        {wantsRobux ? (
+          <RobloxAvatar url={player.avatarUrl} className="size-11" />
+        ) : (
+          <GameEmblem slug={game.slug} className="size-11 shrink-0" />
+        )}
         <div className="min-w-0 text-sm">
           <p className="truncate text-base font-semibold">{player.name}</p>
           <p className="flex flex-wrap gap-x-3 text-muted-foreground">
@@ -80,16 +88,16 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
         </div>
       )}
       {listError && <ErrorAlert error={listError} onRetry={reload} />}
-      {data?.packages.length === 0 && <p className="text-muted-foreground">{km.packages.none}</p>}
-      {data?.packages.some((pkg) => isRobux(game.slug, pkg.delivery_type)) && <RobuxNotice username={player.playerId} />}
-      {data && (
+      {packages?.length === 0 && <p className="text-muted-foreground">{km.packages.none}</p>}
+      {wantsRobux && packages?.length > 0 && <RobuxNotice username={player.playerId} />}
+      {packages && (
         <AnimatedBackgroundGroup>
           <div
             role="radiogroup"
             aria-label={km.fields.package}
             className="grid animate-rise grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4"
           >
-            {data.packages.map((pkg) => (
+            {packages.map((pkg) => (
               <PackageCard
                 key={pkg.id}
                 pkg={pkg}

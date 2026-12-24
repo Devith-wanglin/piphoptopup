@@ -8,6 +8,7 @@ import App from '../App';
 import '../pages/Admin/AdminRoutes';
 import { clearAdminSession, saveAdminSession } from '../utils/adminSession';
 import { createFakeApi } from './fakeApi';
+import { stubModals } from './stubModals';
 
 const SESSION = {
   user: { id: 1, name: 'Admin', email: 'admin@topupkh.com', role: 'admin' },
@@ -21,11 +22,9 @@ export const openAdmin = (path, answers, { isLoggedIn = true } = {}) => {
   const { adapter, requests } = createFakeApi(answers);
 
   adminClient.defaults.adapter = adapter;
-  // jsdom cannot scroll and has no modal dialogs.
+  // jsdom cannot scroll.
   window.scrollTo = vi.fn();
-  HTMLDialogElement.prototype.showModal = function showModal() {
-    this.open = true;
-  };
+  stubModals();
   if (isLoggedIn) {
     saveAdminSession(SESSION);
   } else {

@@ -8,16 +8,17 @@ import ErrorAlert from './ErrorAlert';
 import GamePicker from './GamePicker';
 import PlayerForm from './PlayerForm';
 import RegionNotice from './RegionNotice';
-import RobloxForm from './RobloxForm';
+import RobloxForm from './Roblox/RobloxForm';
 
 export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }) {
   const { data, error, isLoading, reload } = useFetch(listGames);
   const [gameSlug, setGameSlug] = useState(initialGameSlug);
 
   // A game that this version of the app does not know is not offered.
-  const games = data?.games.filter(({ slug }) => hasLookup(slug) || slug === 'roblox') ?? [];
+  const games = data?.games.filter(({ slug }) => hasLookup(slug)) ?? [];
   const game = games.find(({ slug }) => slug === gameSlug) ?? games[0];
-  const Form = game?.slug === 'roblox' ? RobloxForm : PlayerForm;
+  const isRoblox = game?.slug === 'roblox';
+  const Form = isRoblox ? RobloxForm : PlayerForm;
 
   return (
     <div className="flex flex-col gap-4 sm:gap-5">
@@ -41,7 +42,8 @@ export default function PlayerStep({ initialGameSlug, initialPlayer, onConfirm }
       {game && (
         <>
           <GamePicker games={games} value={game.slug} onChange={setGameSlug} />
-          {game.region_notice && <RegionNotice game={game} />}
+          {/* The notice of Roblox is about gift cards only, so it is in their form. */}
+          {!isRoblox && game.region_notice && <RegionNotice game={game} />}
           <Form
             key={game.slug}
             game={game}
