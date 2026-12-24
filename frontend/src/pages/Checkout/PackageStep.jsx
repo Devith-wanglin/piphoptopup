@@ -1,15 +1,20 @@
+import { ArrowLeftIcon } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { AnimatedBackgroundGroup } from '@/components/ui/animated-background';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
 import { createOrder } from '../../api/orders';
 import { listPackages } from '../../api/packages';
-import Alert from '../../components/Alert';
-import Button from '../../components/Button';
 import PackageCard from '../../components/PackageCard';
-import Spinner from '../../components/Spinner';
 import useFetch from '../../hooks/useFetch';
 import km from '../../locales/km';
-import { getErrorMessage } from '../../utils/errorMessages';
 import { formatPrice } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
+import CtaButton from './CtaButton';
+import ErrorAlert from './ErrorAlert';
+import GameEmblem from './GameEmblem';
+
+const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 
 export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const loadPackages = useCallback(() => listPackages(game.slug), [game.slug]);
@@ -43,63 +48,66 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   };
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between gap-3 rounded-2xl bg-white p-4 shadow-sm ring-1 ring-slate-200">
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{player.name}</p>
-          <p className="text-sm text-slate-500">{game.name}</p>
-          {player.playerId !== player.name && (
-            <p className="text-sm text-slate-500">{formatPlayerId(player.playerId, player.zoneId)}</p>
-          )}
+    <div className="flex flex-col gap-4 sm:gap-5">
+      <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.04] p-3">
+        <GameEmblem slug={game.slug} className="size-11 shrink-0" />
+        <div className="min-w-0 text-sm">
+          <p className="truncate text-base font-semibold">{player.name}</p>
+          <p className="flex flex-wrap gap-x-3 text-muted-foreground">
+            <span>{game.name}</span>
+            {player.playerId !== player.name && (
+              <span className="tabular-nums">{formatPlayerId(player.playerId, player.zoneId)}</span>
+            )}
+          </p>
         </div>
-        <button
-          type="button"
-          disabled={isCreating}
-          onClick={onBack}
-          className="shrink-0 rounded-lg px-3 py-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-50"
-        >
-          {km.packages.changePlayer}
-        </button>
       </div>
 
-      <h2 className="text-lg font-bold">{km.packages.choose}</h2>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-lg font-semibold">{km.packages.choose}</h2>
+        <Button variant="outline" size="md" disabled={isCreating} onClick={onBack} className="px-3 text-sm">
+          <ArrowLeftIcon aria-hidden="true" />
+          {km.packages.changePlayer}
+        </Button>
+      </div>
       {isLoading && (
-        <p role="status" className="flex items-center gap-2 text-slate-500">
-          <Spinner /> {km.packages.loading}
-        </p>
-      )}
-      {listError && (
-        <Alert>
-          <p>{getErrorMessage(listError)}</p>
-          <Button variant="secondary" onClick={reload}>
-            {km.common.tryAgain}
-          </Button>
-        </Alert>
-      )}
-      {data?.packages.length === 0 && <p className="text-slate-500">{km.packages.none}</p>}
-      {data && (
-        <div role="radiogroup" aria-label={km.fields.package} className="grid grid-cols-2 gap-3">
-          {data.packages.map((pkg) => (
-            <PackageCard
-              key={pkg.id}
-              pkg={pkg}
-              isSelected={pkg.id === selectedId}
-              disabled={isCreating}
-              onSelect={setSelectedId}
-            />
+        <div role="status" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
+          <span className="sr-only">{km.packages.loading}</span>
+          {SKELETON_CARDS.map((card) => (
+            <Skeleton key={card} className="h-52 rounded-2xl" />
           ))}
         </div>
       )}
+      {listError && <ErrorAlert error={listError} onRetry={reload} />}
+      {data?.packages.length === 0 && <p className="text-muted-foreground">{km.packages.none}</p>}
+      {data && (
+        <AnimatedBackgroundGroup>
+          <div
+            role="radiogroup"
+            aria-label={km.fields.package}
+            className="grid animate-rise grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4"
+          >
+            {data.packages.map((pkg) => (
+              <PackageCard
+                key={pkg.id}
+                pkg={pkg}
+                isSelected={pkg.id === selectedId}
+                disabled={isCreating}
+                onSelect={setSelectedId}
+              />
+            ))}
+          </div>
+        </AnimatedBackgroundGroup>
+      )}
 
       {(selected || orderError) && (
-        <div className="sticky bottom-0 -mx-4 space-y-3 border-t border-slate-200 bg-white p-4">
-          {orderError && <Alert>{getErrorMessage(orderError)}</Alert>}
+        <div className="sticky bottom-0 z-20 -mx-4 -mb-4 space-y-3 border-t border-white/10 bg-card p-4 sm:-mx-6 sm:-mb-6 sm:px-6">
+          {orderError && <ErrorAlert error={orderError} />}
           {selected && (
-            <Button isLoading={isCreating} onClick={handleCreateOrder}>
+            <CtaButton isLoading={isCreating} onClick={handleCreateOrder}>
               {isCreating
                 ? km.packages.creatingOrder
                 : km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}
-            </Button>
+            </CtaButton>
           )}
         </div>
       )}

@@ -252,6 +252,14 @@ describe('player and package', () => {
     screen.getByRole('button', { name: km.player.check });
   });
 
+  it('shows the price of a package in dollars and in riel', async () => {
+    await choosePackage();
+    const card = within(screen.getByRole('radio', { name: /Twilight Pass/ }).closest('label'));
+
+    card.getByText('$9.99');
+    card.getByText('40,000៛');
+  });
+
   it('creates one order for a double click', async () => {
     await choosePackage();
     await user.dblClick(screen.getByRole('button', { name: /^បង់ប្រាក់/ }));

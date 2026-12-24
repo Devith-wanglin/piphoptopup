@@ -1,6 +1,8 @@
 const USD = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
 
-export const formatPrice = (usd, khr) => `$${usd} / ${khr.toLocaleString('en-US')}៛`;
+export const formatKhr = (amount) => `${amount.toLocaleString('en-US')}៛`;
+
+export const formatPrice = (usd, khr) => `$${usd} / ${formatKhr(khr)}`;
 
 export const formatUsd = (amount) => USD.format(amount);
 

@@ -1,32 +1,54 @@
+import { GemIcon, GiftIcon, TicketIcon, ZapIcon } from 'lucide-react';
+import { Badge } from '@/components/ui/badge';
 import km from '../locales/km';
-import { formatPrice } from '../utils/format';
 import { translate } from '../utils/translate';
+import ChoiceCard from './ChoiceCard';
+import Price from './Price';
+
+const ICONS = {
+  giftCard: { Icon: GiftIcon, className: 'from-red-500/30 to-slate-500/20 text-red-300' },
+  pass: { Icon: TicketIcon, className: 'from-amber-500/30 to-orange-600/20 text-amber-300' },
+  diamonds: { Icon: GemIcon, className: 'from-cyan-400/30 to-indigo-500/20 text-cyan-300' },
+};
+
+/** Only the name says whether a package is a pass, for example "Weekly Diamond Pass" or "Monthly Membership". */
+const getKind = ({ name, delivery_type: deliveryType }) => {
+  if (deliveryType === 'pin_stock') {
+    return 'giftCard';
+  }
+
+  return /pass|membership/i.test(name) ? 'pass' : 'diamonds';
+};
 
 export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {
+  const { Icon, className } = ICONS[getKind(pkg)];
+
   return (
-    <label
-      className={`relative flex cursor-pointer flex-col gap-1 rounded-2xl border-2 p-3 transition focus-within:ring-2 focus-within:ring-indigo-400 ${isSelected ? 'border-indigo-600 bg-indigo-50' : 'border-slate-200 bg-white hover:border-indigo-300'}`}
+    <ChoiceCard
+      name="package"
+      value={pkg.id}
+      isSelected={isSelected}
+      disabled={disabled}
+      onSelect={() => onSelect(pkg.id)}
+      className="gap-2 p-3 sm:p-4"
     >
-      <input
-        type="radio"
-        name="package"
-        value={pkg.id}
-        checked={isSelected}
-        disabled={disabled}
-        onChange={() => onSelect(pkg.id)}
-        // Keeps the card that a keyboard user reaches above the bar with the pay button.
-        className="sr-only scroll-mb-64"
-      />
-      <span className="font-semibold">{translate(pkg.name)}</span>
-      <span className="text-sm font-medium text-indigo-700">
-        {formatPrice(pkg.sell_price_usd, pkg.sell_price_khr)}
+      <span aria-hidden="true" className={`grid size-10 place-items-center rounded-xl bg-gradient-to-br ${className}`}>
+        <Icon className="size-5" />
       </span>
+      <span className="font-semibold">{translate(pkg.name)}</span>
+      <Price usd={pkg.sell_price_usd} khr={pkg.sell_price_khr} />
       {pkg.badge_note && (
-        <span className="self-start rounded-md bg-amber-100 px-1.5 py-0.5 text-xs font-medium text-amber-900">
+        <Badge variant="warning" className="justify-start rounded-lg px-2 text-left">
           {translate(pkg.badge_note)}
-        </span>
+        </Badge>
       )}
-      <span className="mt-auto text-xs text-slate-600">{km.packages.delivery(translate(pkg.delivery_time))}</span>
-    </label>
+      <span className="mt-auto flex gap-1 text-xs text-emerald-300">
+        <ZapIcon aria-hidden="true" className="mt-1 size-3.5 shrink-0" />
+        <span>
+          {/* On a phone the icon has to say this, so that the cards stay small. */}
+          <span className="sr-only sm:not-sr-only">{km.packages.delivery}</span> {translate(pkg.delivery_time)}
+        </span>
+      </span>
+    </ChoiceCard>
   );
 }
