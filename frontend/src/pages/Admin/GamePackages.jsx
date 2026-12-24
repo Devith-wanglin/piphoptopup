@@ -42,7 +42,9 @@ export default function GamePackages({ gameSlug }) {
         <RobuxSale isPaused={data.game.robux_paused} packages={data.data} onSaved={handleSaved} />
       )}
       {data?.data.length === 0 && <p className="py-6 text-center text-slate-600">{kmAdmin.packages.none}</p>}
-      {data?.data.length > 0 && <PackageTable packages={data.data} onEdit={handleOpen} />}
+      {data?.data.length > 0 && (
+        <PackageTable packages={data.data} isRobuxPaused={data.game.robux_paused} onEdit={handleOpen} />
+      )}
       {openPackage && (
         <PackageFormModal
           pkg={openPackage}

@@ -4,31 +4,38 @@ import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
-
-const getStatus = (isPaused, packages) => {
-  if (isPaused) {
-    return kmAdmin.robux.paused;
-  }
-
-  // The server asks the same question for the storefront.
-  return packages.some((pkg) => pkg.is_active && pkg.primary_sku.startsWith('robux_viaid:'))
-    ? kmAdmin.robux.onSale
-    : kmAdmin.robux.noPackage;
-};
+import { isRobuxSku } from '../../utils/robux';
 
 /**
- * Stops the sale of Robux and starts it again. The packages and the gift cards stay as they are.
+ * Stops the sale of Robux and starts it again. Gift cards stay as they are. When all packages of Robux are inactive, the
+ * server switches them on with the start.
  */
 export default function RobuxSale({ isPaused, packages, onSaved }) {
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
 
+  const robux = packages.filter((pkg) => isRobuxSku(pkg.primary_sku));
+  const hasActive = robux.some((pkg) => pkg.is_active);
+  const isOnSale = hasActive && !isPaused;
+
+  const getStatus = () => {
+    if (isOnSale) {
+      return kmAdmin.robux.onSale;
+    }
+
+    if (robux.length === 0) {
+      return kmAdmin.robux.noPackage;
+    }
+
+    return hasActive ? kmAdmin.robux.paused : kmAdmin.robux.allInactive;
+  };
+
   const handleClick = async () => {
     setIsSaving(true);
     setError(null);
     try {
-      await pauseRobux(!isPaused);
-      onSaved(isPaused ? kmAdmin.robux.started : kmAdmin.robux.stopped);
+      await pauseRobux(isOnSale);
+      onSaved(isOnSale ? kmAdmin.robux.stopped : kmAdmin.robux.started);
     } catch (saveError) {
       setError(saveError);
       setIsSaving(false);
@@ -40,11 +47,13 @@ export default function RobuxSale({ isPaused, packages, onSaved }) {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1 basis-52">
           <p className="font-semibold">Robux Send</p>
-          <p className="text-slate-600">{getStatus(isPaused, packages)}</p>
+          <p className="text-slate-600">{getStatus()}</p>
         </div>
-        <Button size="small" variant="secondary" isLoading={isSaving} onClick={handleClick}>
-          {isPaused ? kmAdmin.robux.start : kmAdmin.robux.stop}
-        </Button>
+        {robux.length > 0 && (
+          <Button size="small" variant={isOnSale ? 'secondary' : 'primary'} isLoading={isSaving} onClick={handleClick}>
+            {isOnSale ? kmAdmin.robux.stop : kmAdmin.robux.start}
+          </Button>
+        )}
       </div>
       {error && <Alert>{getErrorMessage(error)}</Alert>}
     </div>
