@@ -50,6 +50,7 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/packages', [AdminPackageController::class, 'index']);
         Route::post('/packages', [AdminPackageController::class, 'store']);
         Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);
+        Route::patch('/roblox/robux', [AdminPackageController::class, 'pauseRobux']);
         Route::get('/roblox/pins', [AdminRobloxPinController::class, 'index']);
         Route::post('/roblox/pins', [AdminRobloxPinController::class, 'store']);
         Route::get('/reports/daily', [AdminReportController::class, 'daily']);

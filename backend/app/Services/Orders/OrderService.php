@@ -62,6 +62,8 @@ class OrderService
 
         if ($package->isGiftCard()) {
             $this->robloxPins->assertCanDeliver($package);
+        } elseif ($package->game->robux_paused) {
+            throw new DeliveryUnavailableException;
         }
 
         $player = $this->verifyPlayer($package, $playerId, $zoneId);

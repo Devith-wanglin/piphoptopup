@@ -99,6 +99,18 @@ class RobuxOrderTest extends TestCase
         ];
     }
 
+    public function test_while_robux_are_paused_only_gift_cards_are_sold(): void
+    {
+        PinCode::factory()->create();
+        $this->package->game->update(['robux_paused' => true]);
+
+        $this->order($this->package)->assertStatus(503)->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
+        $this->order(Package::where('primary_sku', 'RBX-PIN-10')->sole())->assertStatus(201);
+
+        $this->assertDatabaseCount('orders', 1);
+        Http::assertNothingSent();
+    }
+
     public function test_a_gift_card_still_comes_from_the_stock_and_needs_no_lookup(): void
     {
         PinCode::factory()->create();

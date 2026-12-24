@@ -10,13 +10,14 @@ use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Suppliers\TopixCatalog;
+use Illuminate\Support\Facades\Log;
 
 class AdminPackageService
 {
     public function __construct(private readonly ExchangeRateService $exchangeRate) {}
 
     /**
-     * List all packages of a game, inactive ones included.
+     * List all packages of a game, inactive ones included. Only Roblox has `robux_paused`.
      *
      * @return array{data: list<array<string, mixed>>, game: array<string, mixed>}
      *
@@ -28,8 +29,24 @@ class AdminPackageService
 
         return [
             'data' => $game->packages()->orderBy('id')->get()->map($this->present(...))->all(),
-            'game' => $game->only(['id', 'slug', 'name']),
+            'game' => $game->only(['id', 'slug', 'name', ...($slug === Game::ROBLOX ? ['robux_paused'] : [])]),
         ];
+    }
+
+    /**
+     * Stop the sale of Robux for a while, or start it again. The packages stay as they are, and gift cards stay on sale.
+     *
+     * @return array{robux_paused: bool}
+     *
+     * @throws GameNotFoundException
+     */
+    public function pauseRobux(bool $isPaused, int $adminId): array
+    {
+        $roblox = Game::where('slug', Game::ROBLOX)->first() ?? throw new GameNotFoundException;
+        $roblox->update(['robux_paused' => $isPaused]);
+        Log::info('admin.robux.paused', ['robux_paused' => $isPaused, 'admin_id' => $adminId]);
+
+        return $roblox->only(['robux_paused']);
     }
 
     /**
