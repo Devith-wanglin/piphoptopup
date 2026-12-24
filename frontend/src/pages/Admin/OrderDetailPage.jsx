@@ -7,7 +7,10 @@ import Card from '../../components/Card';
 import DetailList from '../../components/DetailList';
 import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
-import { formatKhTime, formatPrice, formatStatus, formatUsd } from '../../utils/format';
+import km from '../../locales/km';
+import kmAdmin from '../../locales/kmAdmin';
+import { formatCode } from '../../utils/codes';
+import { formatKhTime, formatPrice, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import AttemptTable from './AttemptTable';
 import PaymentMismatch from './PaymentMismatch';
@@ -33,7 +36,7 @@ export default function OrderDetailPage() {
         to={`/admin/orders${state?.query ? `?${state.query}` : ''}`}
         className="inline-block text-sm font-semibold text-indigo-700 hover:underline"
       >
-        Back to orders
+        {kmAdmin.order.back}
       </Link>
       {message && <Alert tone="success">{message}</Alert>}
       {order ? (
@@ -43,59 +46,65 @@ export default function OrderDetailPage() {
             <StatusBadge status={order.status} />
             <div className="ml-auto">
               <Button size="small" variant="secondary" onClick={reload}>
-                Refresh
+                {kmAdmin.common.refresh}
               </Button>
             </div>
           </div>
           {order.status === 'manual_review' && (
-            <ReviewActions order={order} onSettled={(status) => showResult(`The order is now ${status}.`)} />
+            <ReviewActions
+              order={order}
+              onSettled={(status) => showResult(kmAdmin.order.changed(formatCode(status)))}
+            />
           )}
           {order.payment_mismatch_notes && (
-            <PaymentMismatch order={order} onResolved={() => showResult('The payment problem is settled.')} />
+            <PaymentMismatch order={order} onResolved={() => showResult(kmAdmin.mismatch.settled)} />
           )}
           <div className="grid items-start gap-4 md:grid-cols-2">
             <Card>
-              <h2 className="font-bold">Order</h2>
+              <h2 className="font-bold">{km.order.summary}</h2>
               <DetailList
                 rows={[
-                  ['Game', getGameName(order.game)],
-                  ['Package', order.package_name],
-                  ['Player name', order.player_name],
-                  ['User ID', order.player_id],
-                  ['Zone ID', order.zone_id],
-                  ['Age 16+ confirmed', order.age_verified && 'Yes'],
-                  ['Delivery method', order.fulfillment_method && formatStatus(order.fulfillment_method)],
-                  ['Supplier', order.fulfillment_supplier],
-                  ['Supplier reference', order.fulfillment_ref ?? order.supplier_ref],
-                  ['PIN', order.pin && `${order.pin.masked_code} (${order.pin.status})`],
-                  ['Reason', order.failure_reason && formatStatus(order.failure_reason)],
+                  [km.fields.game, getGameName(order.game)],
+                  [km.fields.package, order.package_name],
+                  [kmAdmin.order.playerName, order.player_name],
+                  [km.fields.userId, order.player_id],
+                  [km.fields.zoneId, order.zone_id],
+                  [kmAdmin.order.age, order.age_verified && kmAdmin.order.ageConfirmed],
+                  [kmAdmin.order.method, order.fulfillment_method && formatCode(order.fulfillment_method)],
+                  [kmAdmin.order.supplier, order.fulfillment_supplier],
+                  [kmAdmin.order.supplierReference, order.fulfillment_ref ?? order.supplier_ref],
+                  ['PIN', order.pin && `${order.pin.masked_code} (${formatCode(order.pin.status)})`],
+                  [kmAdmin.order.reason, order.failure_reason && formatCode(order.failure_reason)],
                 ]}
               />
             </Card>
             <Card>
-              <h2 className="font-bold">Money and time</h2>
+              <h2 className="font-bold">{kmAdmin.order.moneyAndTime}</h2>
               <DetailList
                 rows={[
-                  ['Amount', formatPrice(order.amount_usd, order.amount_khr)],
-                  ['Cost', formatUsd(order.cost_usd)],
-                  [order.status === 'completed' ? 'Profit' : 'Profit if completed', formatUsd(order.profit_usd)],
-                  ['Created (KH time)', formatKhTime(order.created_at)],
-                  ['Expires (KH time)', formatKhTime(order.expires_at)],
-                  ['Paid (KH time)', formatKhTime(order.paid_at)],
-                  ['Completed (KH time)', formatKhTime(order.completed_at)],
+                  [km.fields.amount, formatPrice(order.amount_usd, order.amount_khr)],
+                  [kmAdmin.common.cost, formatUsd(order.cost_usd)],
+                  [
+                    order.status === 'completed' ? kmAdmin.common.profit : kmAdmin.order.profitIfCompleted,
+                    formatUsd(order.profit_usd),
+                  ],
+                  [kmAdmin.order.createdAt, formatKhTime(order.created_at)],
+                  [kmAdmin.order.expiresAt, formatKhTime(order.expires_at)],
+                  [kmAdmin.order.paidAt, formatKhTime(order.paid_at)],
+                  [kmAdmin.order.completedAt, formatKhTime(order.completed_at)],
                 ]}
               />
             </Card>
           </div>
           {order.fulfillment_attempts.length > 0 && (
             <>
-              <h2 className="font-bold">Delivery attempts</h2>
+              <h2 className="font-bold">{kmAdmin.order.attempts}</h2>
               <AttemptTable attempts={order.fulfillment_attempts} />
             </>
           )}
-          <h2 className="font-bold">Payments</h2>
+          <h2 className="font-bold">{kmAdmin.order.payments}</h2>
           {order.transactions.length === 0 ? (
-            <p className="text-slate-600">No payment was received for this order.</p>
+            <p className="text-slate-600">{kmAdmin.order.noPayments}</p>
           ) : (
             <TransactionTable transactions={order.transactions} />
           )}

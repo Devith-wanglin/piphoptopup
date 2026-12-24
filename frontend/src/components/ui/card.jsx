@@ -6,7 +6,8 @@ const Card = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
     className={cn(
-      "rounded-2xl border bg-card text-card-foreground shadow-sm",
+      // Blurring what is behind a card is a lot of work for a phone, and at 90% nobody sees it on a small screen.
+      "rounded-2xl border bg-card text-card-foreground shadow-sm dark:rounded-3xl dark:border-white/10 dark:bg-card/90 dark:shadow-2xl dark:shadow-black/50 dark:md:backdrop-blur-xl",
       className
     )}
     {...props}
@@ -26,7 +27,7 @@ CardHeader.displayName = "CardHeader"
 const CardTitle = React.forwardRef(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("font-semibold leading-none tracking-tight", className)}
+    className={cn("text-lg font-semibold", className)}
     {...props}
   />
 ))

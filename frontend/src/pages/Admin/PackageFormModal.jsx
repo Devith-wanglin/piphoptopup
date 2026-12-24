@@ -4,6 +4,7 @@ import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import Field from '../../components/Field';
 import Modal from '../../components/Modal';
+import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { getGameName } from '../../utils/games';
 import ProfitText from './ProfitText';
@@ -54,33 +55,39 @@ export default function PackageFormModal({ pkg, game, onSaved, onClose }) {
   const fieldProps = (name) => ({
     id: name,
     value: values[name],
-    error: error?.details[name]?.[0],
+    error: error?.details[name] && kmAdmin.packages.rules[name],
     disabled: isSaving,
     autoComplete: 'off',
     onChange: setValue(name),
   });
 
   return (
-    <Modal title={pkg.id ? `Edit ${pkg.name}` : `New package for ${getGameName(game.slug)}`} isLocked={isSaving} onClose={onClose}>
+    <Modal
+      title={pkg.id ? `${kmAdmin.packages.edit} ${pkg.name}` : kmAdmin.packages.createFor(getGameName(game.slug))}
+      isLocked={isSaving}
+      onClose={onClose}
+    >
       <form noValidate onSubmit={handleSubmit} className="space-y-4">
-        <Field label="Name" {...fieldProps('name')} />
+        <Field label={kmAdmin.packages.name} {...fieldProps('name')} />
         <div className="grid grid-cols-2 items-start gap-3">
-          <Field label="Cost (USD)" inputMode="decimal" placeholder="0.80" {...fieldProps('cost_price')} />
-          <Field label="Price (USD)" inputMode="decimal" placeholder="0.99" {...fieldProps('sell_price_usd')} />
+          <Field label={kmAdmin.packages.costUsd} inputMode="decimal" placeholder="0.80" {...fieldProps('cost_price')} />
+          <Field label={kmAdmin.packages.priceUsd} inputMode="decimal" placeholder="0.99" {...fieldProps('sell_price_usd')} />
         </div>
         <p className="text-sm text-slate-600">
-          Profit per sale: <ProfitText price={values.sell_price_usd} cost={values.cost_price} />
+          {kmAdmin.packages.profitPerSale} <ProfitText price={values.sell_price_usd} cost={values.cost_price} />
         </p>
         <div className="grid grid-cols-2 items-start gap-3">
           <Field label="Primary SKU" {...fieldProps('primary_sku')} />
-          <Field label="Backup SKU (optional)" {...fieldProps('backup_sku')} />
+          <Field label={kmAdmin.packages.backupSku} {...fieldProps('backup_sku')} />
         </div>
         {game.slug === 'roblox' && (
-          <p className="text-sm text-slate-600">
-            The SKU decides the value of the gift card: RBX-PIN-10 takes $10 codes from the stock.
-          </p>
+          <p className="text-sm text-slate-600">{kmAdmin.packages.robloxSku}</p>
         )}
-        <Field label="Badge note (optional)" placeholder="1x per account" {...fieldProps('badge_note')} />
+        <Field
+          label={kmAdmin.packages.badgeNote}
+          placeholder={kmAdmin.packages.badgeNoteExample}
+          {...fieldProps('badge_note')}
+        />
         <label className="flex items-center gap-2 text-sm font-medium">
           <input
             type="checkbox"
@@ -89,15 +96,15 @@ export default function PackageFormModal({ pkg, game, onSaved, onClose }) {
             onChange={(event) => setValue('is_active')(event.target.checked)}
             className="h-5 w-5 accent-indigo-600"
           />
-          Active: customers can buy this package
+          {kmAdmin.packages.isActive}
         </label>
         {error && <Alert>{getErrorMessage(error)}</Alert>}
         <div className="flex justify-end gap-3">
           <Button size="small" variant="secondary" disabled={isSaving} onClick={onClose}>
-            Cancel
+            {kmAdmin.common.cancel}
           </Button>
           <Button type="submit" size="small" isLoading={isSaving}>
-            Save
+            {kmAdmin.common.save}
           </Button>
         </div>
       </form>

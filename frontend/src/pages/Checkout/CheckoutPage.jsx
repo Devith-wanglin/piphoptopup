@@ -1,20 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Card } from '@/components/ui/card';
+import { TransitionPanel } from '@/components/ui/transition-panel';
 import StepIndicator from '../../components/StepIndicator';
+import km from '../../locales/km';
 import { clearActiveOrder, loadActiveOrder, saveActiveOrder } from '../../utils/activeOrder';
+import AmbientBackground from './AmbientBackground';
 import PackageStep from './PackageStep';
 import PaymentStep from './PaymentStep';
 import PlayerStep from './PlayerStep';
-
-const STEPS = ['Player', 'Package', 'Payment'];
+import StorefrontHeader from './StorefrontHeader';
+import SupportNote from './SupportNote';
+import TrustStrip from './TrustStrip';
 
 export default function CheckoutPage() {
   const [order, setOrder] = useState(loadActiveOrder);
   const [step, setStep] = useState(order ? 3 : 1);
   const [game, setGame] = useState(null);
   const [player, setPlayer] = useState(null);
+  const stepRef = useRef(null);
+  const shownStep = useRef(step);
 
+  // The button that opened the new step is gone. Keyboards and screen readers continue at the start of the step.
   useEffect(() => {
     window.scrollTo(0, 0);
+    if (shownStep.current !== step) {
+      shownStep.current = step;
+      stepRef.current.focus({ preventScroll: true });
+    }
   }, [step]);
 
   const handlePlayerConfirmed = (confirmedGame, confirmedPlayer) => {
@@ -45,28 +57,41 @@ export default function CheckoutPage() {
   };
 
   return (
-    <>
-      <header className="bg-indigo-700 text-white">
-        <div className="mx-auto max-w-lg px-4 py-4">
-          <h1 className="text-xl font-bold">TopUpKH</h1>
-          <p className="text-sm text-indigo-100">Game top-up with KHQR. No account needed.</p>
-        </div>
-      </header>
-      <main className="mx-auto max-w-lg space-y-4 px-4 py-4">
-        <StepIndicator steps={STEPS} current={step} />
-        {step === 1 && (
-          <PlayerStep initialGameSlug={game?.slug} initialPlayer={player} onConfirm={handlePlayerConfirmed} />
-        )}
-        {step === 2 && (
-          <PackageStep
-            game={game}
-            player={player}
-            onBack={() => setStep(1)}
-            onOrderCreated={handleOrderCreated}
-          />
-        )}
-        {step === 3 && <PaymentStep initialOrder={order} onNewOrder={handleNewOrder} />}
+    // `dark` turns on the colors of the storefront (index.css). A step comes in from the side, so the page is cut off there.
+    <div className="dark relative isolate min-h-screen overflow-x-clip bg-background text-foreground">
+      <meta name="theme-color" content="#08090d" />
+      <AmbientBackground />
+      <StorefrontHeader />
+      <main className="mx-auto flex max-w-2xl flex-col gap-6 px-4 pb-10 pt-4 sm:pt-8">
+        <Card className="overflow-clip">
+          <div className="border-b border-white/10 px-4 pb-4 pt-5 sm:px-6">
+            <StepIndicator steps={km.checkout.steps} current={step} />
+          </div>
+          <section
+            ref={stepRef}
+            tabIndex={-1}
+            aria-label={km.checkout.steps[step - 1]}
+            className="p-4 focus:outline-none sm:p-6"
+          >
+            <TransitionPanel activeIndex={step}>
+              {step === 1 && (
+                <PlayerStep initialGameSlug={game?.slug} initialPlayer={player} onConfirm={handlePlayerConfirmed} />
+              )}
+              {step === 2 && (
+                <PackageStep
+                  game={game}
+                  player={player}
+                  onBack={() => setStep(1)}
+                  onOrderCreated={handleOrderCreated}
+                />
+              )}
+              {step === 3 && <PaymentStep initialOrder={order} onNewOrder={handleNewOrder} />}
+            </TransitionPanel>
+          </section>
+        </Card>
+        {step !== 3 && <SupportNote />}
+        <TrustStrip />
       </main>
-    </>
+    </div>
   );
 }

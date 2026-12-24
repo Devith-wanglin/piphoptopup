@@ -1,3 +1,10 @@
+import km from '../locales/km';
+
+/**
+ * A Khmer keyboard types "១២៣". The game and the server only know "123".
+ */
+export const toLatinDigits = (text) => text.replace(/[០-៩]/g, (digit) => '០១២៣៤៥៦៧៨៩'.indexOf(digit));
+
 /**
  * Splits an ID copied from the game, such as "123456789 (1234)". Returns null for any other text.
  */
@@ -11,8 +18,8 @@ export const splitPlayerId = (text) => {
  * Same rules as the server (API-CONTRACT.md, Section 3). Returns one message per wrong field.
  */
 export const validatePlayerId = ({ playerId, zoneId }, hasZone) => ({
-  ...(!/^\d{6,15}$/.test(playerId) && { playerId: 'Enter 6 to 15 digits.' }),
-  ...(hasZone && !/^\d{2,5}$/.test(zoneId) && { zoneId: 'Enter 2 to 5 digits.' }),
+  ...(!/^\d{6,15}$/.test(playerId) && { playerId: km.player.playerIdRule }),
+  ...(hasZone && !/^\d{2,5}$/.test(zoneId) && { zoneId: km.player.zoneIdRule }),
 });
 
 /**

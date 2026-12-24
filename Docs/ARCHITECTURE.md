@@ -57,6 +57,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | Frontend | React | 19.x | SPA, Vite build |
 | Styling | Tailwind CSS | 3.x | Utility-first |
 | UI components | shadcn/ui | style `new-york` | Source files in `frontend/src/components/ui/`, see Section 11 |
+| Animations | CSS and Motion | 15.x | Only its small `animate` (`motion/mini`), see Section 11 |
 | Routing | React Router | 7.x | Checkout and admin pages |
 | Admin auth | Laravel Sanctum | 4.x | Bearer tokens |
 | Database | MySQL | 8.0 | InnoDB, utf8mb4 |
@@ -180,12 +181,12 @@ project/
 │   │   │   └── Admin/                # Admin panel: login, orders, packages, daily report
 │   │   ├── components/               # Reusable UI
 │   │   │   └── ui/                   # shadcn/ui components in our colors and sizes
-│   │   ├── lib/                      # cn(), which the shadcn/ui components use to join classes
+│   │   ├── lib/                      # cn(), which the shadcn/ui components use to join classes, and the spring animation
 │   │   ├── api/                      # Axios client and one file per endpoint group
 │   │   │   └── admin/                # Same for the admin API, with the Bearer token
-│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useAdminSession
+│   │   ├── hooks/                    # useOrderPolling, useCountdown, useFetch, useMediaQuery, useAdminSession
 │   │   ├── testing/                  # Test data and a fake API for the admin tests
-│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session
+│   │   ├── utils/                    # Error texts, formats, player ID, last order on the device, admin session, moving background
 │   │   └── main.jsx
 │   ├── components.json               # Settings of the shadcn/ui command line tool
 │   ├── index.html
@@ -557,8 +558,17 @@ npx shadcn@latest add dialog
 ```
 - Keep `"style": "new-york"` in `components.json`. It is the style for Tailwind 3. The newer styles need Tailwind 4 and break the build.
 - The colors are CSS variables in `src/index.css`. Sizes and corners are in the variants of each component.
-- Step 1 of the checkout and the game selector use these components. The pages from Phase 1 still use the older ones in `src/components/`.
-- After a new package in `package.json`, run `docker compose restart node`. It installs the packages and reads `vite.config.js` again.
+- The checkout uses these components. The admin panel still uses the older ones in `src/components/`. Only its game selector is from shadcn/ui.
+- `components.json` also knows the registries `@react-bits`, `@motion-primitives` and `@pinui`. Their code is made for Tailwind 4 and often needs a lot of JavaScript. Read it first, then copy only what the page needs.
+- After a new package in `package.json` or a change in `tailwind.config.js`, run `docker compose restart node`. It installs the packages and reads the settings again.
+
+### Dark storefront, light admin panel
+- The outer element of `CheckoutPage.jsx` has the class `dark`. Inside it, the CSS variables have the values of `.dark` in `src/index.css`, and `dark:` classes work. The admin panel has no such element, so it stays light.
+- `public/storefront.js` makes the empty page dark until React has started. It is a file, because the CSP of production blocks scripts inside `index.html`.
+- Animate only `transform` and `opacity`. A phone can move these without drawing the page again.
+- Endless and simple animations are CSS (`keyframes` in `tailwind.config.js`). `animateWithSpring` in `src/lib/motion.js` moves the selected frame and the steps.
+- `prefers-reduced-motion` turns all of them off, and the moving background is not even downloaded. A new animation must follow this too.
+- Nothing may lie over the KHQR or move inside its white frame, so that every bank app can read it.
 
 ### How the pages are served
 

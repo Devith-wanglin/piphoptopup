@@ -1,3 +1,4 @@
+import kmAdmin from '../../locales/kmAdmin';
 import { formatUsd } from '../../utils/format';
 
 /**
@@ -12,5 +13,11 @@ export default function ProfitText({ price, cost }) {
 
   const text = `${formatUsd(profit)} (${((profit / price) * 100).toFixed(1)}%)`;
 
-  return profit < 0 ? <span className="font-semibold text-red-700">{text} loss</span> : text;
+  return profit < 0 ? (
+    <span className="font-semibold text-red-700">
+      {text} {kmAdmin.packages.loss}
+    </span>
+  ) : (
+    text
+  );
 }

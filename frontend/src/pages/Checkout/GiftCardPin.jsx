@@ -1,8 +1,14 @@
+import { ExternalLinkIcon } from 'lucide-react';
 import { useCallback, useState } from 'react';
+import { Skeleton } from '@/components/ui/skeleton';
 import { showPin } from '../../api/orders';
-import Button from '../../components/Button';
-import FetchStatus from '../../components/FetchStatus';
+import CopyButton from '../../components/CopyButton';
 import useFetch from '../../hooks/useFetch';
+import km from '../../locales/km';
+import CheckboxCard from './CheckboxCard';
+import CtaButton from './CtaButton';
+import ErrorAlert from './ErrorAlert';
+import GameEmblem from './GameEmblem';
 
 const REDEEM_URL = 'https://www.roblox.com/redeem';
 
@@ -13,54 +19,53 @@ const REDEEM_URL = 'https://www.roblox.com/redeem';
 export default function GiftCardPin({ order, onNewOrder }) {
   const { order_number: orderNumber, public_token: publicToken } = order;
   const load = useCallback(() => showPin(orderNumber, publicToken), [orderNumber, publicToken]);
-  const { data: pin, error, isLoading, reload } = useFetch(load);
-  const [isCopied, setIsCopied] = useState(false);
+  const { data: pin, error, reload } = useFetch(load);
   const [isSaved, setIsSaved] = useState(false);
 
-  if (!pin) {
-    return <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />;
+  if (error) {
+    return <ErrorAlert error={error} onRetry={reload} />;
   }
-
-  const handleCopy = async () => {
-    try {
-      await navigator.clipboard.writeText(pin.code);
-      setIsCopied(true);
-    } catch {
-      // The browser does not allow it. One tap on the code selects all of it.
-      setIsCopied(false);
-    }
-  };
+  if (!pin) {
+    return (
+      <div role="status">
+        <span className="sr-only">{km.common.loading}</span>
+        <Skeleton className="h-48 rounded-2xl" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
-      <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-center">
-        <p className="text-sm text-emerald-900">Your ${Number(pin.value_usd)} Roblox gift card code</p>
-        <p data-testid="pin" className="select-all break-all font-mono text-2xl font-bold tracking-wider">
+      <div className="relative isolate animate-rise overflow-hidden rounded-2xl border border-white/20 bg-gradient-to-br from-red-700 via-red-950 to-slate-900 p-4 shadow-2xl shadow-red-950/60 sm:p-6">
+        <GameEmblem slug="roblox" className="absolute -right-6 -top-6 -z-10 size-36 rotate-12 opacity-30" />
+        <p className="text-sm">{km.giftCard.code(Number(pin.value_usd))}</p>
+        <p
+          data-testid="pin"
+          className="my-4 select-all break-words rounded-xl border border-dashed border-white/40 bg-black/40 px-2 py-4 text-center font-mono text-lg font-bold sm:text-2xl sm:tracking-wider"
+        >
           {pin.code}
         </p>
-        <Button variant="secondary" onClick={handleCopy}>
-          {isCopied ? 'Copied' : 'Copy code'}
-        </Button>
+        <CopyButton text={pin.code} label={km.giftCard.copy} />
       </div>
-      <p className="text-sm text-slate-600">
-        Log in to Roblox and enter the code at{' '}
-        <a href={REDEEM_URL} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 underline">
+      <p className="text-sm text-muted-foreground">
+        {km.giftCard.redeem}{' '}
+        <a
+          href={REDEEM_URL}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 rounded-sm font-semibold text-accent-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           roblox.com/redeem
+          <ExternalLinkIcon aria-hidden="true" className="size-3.5" />
         </a>
-        . Do not show it to anyone: whoever has the code can use it.
+        ។ {km.giftCard.secret}
       </p>
-      <label className="flex items-center gap-3 py-1 text-sm">
-        <input
-          type="checkbox"
-          checked={isSaved}
-          onChange={(event) => setIsSaved(event.target.checked)}
-          className="h-5 w-5 shrink-0 accent-indigo-600"
-        />
-        I saved my code. This page will not show it again.
-      </label>
-      <Button disabled={!isSaved} onClick={onNewOrder}>
-        Buy again
-      </Button>
+      <CheckboxCard checked={isSaved} onCheckedChange={setIsSaved}>
+        {km.giftCard.saved}
+      </CheckboxCard>
+      <CtaButton disabled={!isSaved} onClick={onNewOrder}>
+        {km.newOrder.buyAgain}
+      </CtaButton>
     </div>
   );
 }
