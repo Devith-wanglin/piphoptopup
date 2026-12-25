@@ -75,7 +75,7 @@ const ROBLOX_ORDER = {
   player_name: 'Builder_KH',
 };
 const ROBUX_ORDER = { ...ROBLOX_ORDER, package_name: '100 Robux', delivery_type: 'api_direct', player_name: 'Builder' };
-const AGE = new RegExp(km.roblox.ageConfirm);
+const AGE = new RegExp(km.roblox.ageConfirm(16));
 
 // The token is only in the answer to POST /orders.
 const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
@@ -433,12 +433,12 @@ describe('games', () => {
     await click('button', km.roblox.chooseCard);
 
     screen.getByText(km.roblox.usernameRule);
-    screen.getByText(km.roblox.ageRule);
+    screen.getByText(km.roblox.ageRule(16));
 
     await user.clear(screen.getByLabelText(km.roblox.username));
     await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
     await click('button', km.roblox.chooseCard);
-    screen.getByText(km.roblox.ageRule);
+    screen.getByText(km.roblox.ageRule(16));
     expect(screen.queryByText(km.roblox.usernameRule)).toBeNull();
     expect(requestsTo('GET /packages')).toHaveLength(0);
   });
@@ -452,7 +452,7 @@ describe('games', () => {
     await submit();
     await wait(0);
 
-    expect(screen.getByRole('alert').textContent).toBe(km.roblox.ageRule);
+    expect(screen.getByRole('alert').textContent).toBe(km.roblox.ageRule(16));
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: AGE }));
     expect(document.activeElement.getAttribute('aria-invalid')).toBe('true');
     expect(requestsTo('GET /packages')).toHaveLength(0);

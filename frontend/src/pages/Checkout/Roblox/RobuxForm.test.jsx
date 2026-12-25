@@ -29,7 +29,7 @@ const ACCOUNT = {
 const PRICE = { sell_price_usd: '1.20', sell_price_khr: 4800, badge_note: null };
 const PACKAGES = [
   { id: 25, name: '$10 Gift Card', delivery_type: 'pin_stock', delivery_time: '1-5 seconds', ...PRICE },
-  { id: 40, name: '100 Robux', delivery_type: 'api_direct', delivery_time: 'Up to 7 days', ...PRICE },
+  { id: 40, name: '100 Robux', sku: 'robux_viaid:100', delivery_type: 'api_direct', delivery_time: 'Up to 7 days', ...PRICE },
 ];
 const ORDER = {
   public_token: '3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11',
@@ -47,7 +47,8 @@ const ORDER = {
   created_at: '2025-01-01T12:00:00Z',
 };
 const LOOKUP = 'POST /roblox/lookup';
-const AGE = new RegExp(km.roblox.ageConfirm);
+const AGE = new RegExp(km.roblox.ageConfirm(18));
+const GIFT_CARD_AGE = new RegExp(km.roblox.ageConfirm(16));
 const ABOUT_ROBUX = `${km.robux.badge} ${km.robux.direct}`;
 const ABOUT_EMPTY_STOCK = `${km.robux.badge} ${km.robux.outOfStock}`;
 const ABOUT_GIFT_CARDS = `${km.roblox.giftCardBadge} ${km.roblox.giftCardText}`;
@@ -114,7 +115,7 @@ describe('stock', () => {
     expect(screen.getByRole('radio', { name: 'Robux Send', description: ABOUT_EMPTY_STOCK }).checked).toBe(false);
     expect(screen.getByRole('radio', { name: 'Roblox Gift Card', description: ABOUT_GIFT_CARDS }).checked).toBe(true);
     await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
-    await click('checkbox', AGE);
+    await click('checkbox', GIFT_CARD_AGE);
     await click('button', km.roblox.chooseCard);
 
     await user.click(await screen.findByRole('radio', { name: /កាត Roblox \$10/ }));
@@ -204,7 +205,7 @@ describe('account', () => {
     expect(account.querySelector('img').src).toBe(ACCOUNT.avatar_url);
 
     await user.click(getContinue());
-    expect(screen.getByRole('alert').textContent).toBe(km.roblox.ageRule);
+    expect(screen.getByRole('alert').textContent).toBe(km.roblox.ageRule(18));
     expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: AGE }));
 
     await click('checkbox', AGE);
@@ -214,6 +215,7 @@ describe('account', () => {
     expect(screen.queryByRole('radio', { name: /កាត Roblox/ })).toBeNull();
     expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
       km.robux.toAccount('Builder_KH'),
+      km.robux.twoStep,
       km.robux.gamepass,
       km.robux.pending,
     ]);
@@ -228,6 +230,22 @@ describe('account', () => {
       player_id: 'Builder_KH',
       age_verified: true,
     });
+  });
+
+  it('needs 2-Step Verification for more than 500 Robux, which the pay button says too', async () => {
+    const [, robux] = PACKAGES;
+    answers['GET /packages'] = [
+      ok({ packages: [500, 600].map((count) => ({ ...robux, id: count, name: `${count} Robux`, sku: `robux_viaid:${count}` })) }),
+    ];
+    await openPage();
+    await checkAccount();
+    await click('checkbox', AGE);
+    await user.click(getContinue());
+
+    await user.click(await screen.findByRole('radio', { name: /^500 Robux/ }));
+    screen.getByRole('button', { name: /^បង់ប្រាក់/, description: '' });
+    await click('radio', /^600 Robux/);
+    screen.getByRole('button', { name: /^បង់ប្រាក់/, description: km.robux.twoStep });
   });
 
   it.each([
@@ -415,7 +433,7 @@ describe('gift cards', () => {
     await click('radio', 'Roblox Gift Card');
     expect(screen.queryByText(km.robux.inStock)).toBeNull();
     await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
-    await click('checkbox', AGE);
+    await click('checkbox', GIFT_CARD_AGE);
     await click('button', km.roblox.chooseCard);
 
     await screen.findByRole('radio', { name: /កាត Roblox \$10/ });

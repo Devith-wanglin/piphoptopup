@@ -82,7 +82,13 @@ export default function RobuxForm({ game, initialPlayer, onConfirm }) {
       </div>
 
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
-        <AgeField isConfirmed={isAgeConfirmed} hasError={hasTried && !isAgeConfirmed} onChange={setIsAgeConfirmed} />
+        {/* Topix only sends Robux to accounts of adults. */}
+        <AgeField
+          minAge={18}
+          isConfirmed={isAgeConfirmed}
+          hasError={hasTried && !isAgeConfirmed}
+          onChange={setIsAgeConfirmed}
+        />
         <CtaButton type="submit" disabled={Boolean(whyBlocked)} aria-describedby="why-blocked">
           {km.packages.choose}
         </CtaButton>
