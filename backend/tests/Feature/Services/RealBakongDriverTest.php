@@ -323,6 +323,20 @@ class RealBakongDriverTest extends TestCase
         ];
     }
 
+    public function test_one_order_that_always_fails_does_not_block_the_others(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Queue::fake();
+        $this->pendingOrder('qr-broken');
+        $paid = $this->pendingOrder('qr-paid');
+        Http::fake(fn (Request $request) => $request['md5'] === md5('qr-broken') ? Http::response('', 500) : Http::response(self::PAID));
+
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+
+        $this->assertSame(OrderStatus::Paid, $paid->fresh()->status);
+    }
+
     public function test_an_unpaid_order_is_checked_for_fifteen_more_minutes_after_an_outage(): void
     {
         $this->seed(DatabaseSeeder::class);

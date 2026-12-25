@@ -51,7 +51,9 @@ class PaymentPollingService
         $this->orders->expireOverdue();
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
-        foreach ($this->nextBatch() as $order) {
+        $orders = $this->nextBatch();
+
+        foreach ($orders as $order) {
             $summary['checked']++;
 
             try {
@@ -60,8 +62,13 @@ class PaymentPollingService
                 $summary['errors']++;
                 $this->reportFailure($order, $e);
 
-                // Every further order would fail too, each after up to 3 tries of 10 seconds.
+                // Every further order would fail too, each after up to 3 tries of 10 seconds. The next run starts with the
+                // next order, in case it is only this one that fails.
                 if ($e instanceof PaymentGatewayException) {
+                    if (! $order->is($orders->last())) {
+                        Cache::put(self::CURSOR_KEY, $order->id, self::CURSOR_SECONDS);
+                    }
+
                     break;
                 }
             }
