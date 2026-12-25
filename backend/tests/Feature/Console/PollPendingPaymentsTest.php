@@ -75,6 +75,15 @@ class PollPendingPaymentsTest extends TestCase
         Queue::assertCount(1);
     }
 
+    public function test_looking_at_an_order_never_asks_the_mock(): void
+    {
+        $order = $this->createOrder(1);
+
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+
+        Queue::assertNothingPushed();
+    }
+
     public function test_an_unpaid_order_stays_pending(): void
     {
         config(['services.bakong.mock_paid' => false]);
