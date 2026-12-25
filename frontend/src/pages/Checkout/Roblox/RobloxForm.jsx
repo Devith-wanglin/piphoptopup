@@ -8,6 +8,9 @@ import { isRobux } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
 import RobuxForm from './RobuxForm';
 
+// On a phone, "1–2 minutes" would break after the dash and then read like "2 minutes".
+const RANGE = /(\d+–\d+ \S+)/;
+
 const listProducts = (hasRobux) => [
   {
     deliveryType: 'api_direct',
@@ -72,7 +75,17 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
                   variant={badgeVariant}
                   className="justify-start text-balance rounded-lg px-2 text-left"
                 >
-                  {badge}
+                  <span>
+                    {badge.split(RANGE).map((part, index) =>
+                      index % 2 ? (
+                        <span key={part} className="whitespace-nowrap">
+                          {part}
+                        </span>
+                      ) : (
+                        part
+                      ),
+                    )}
+                  </span>
                 </Badge>
                 <span id={`product-${value}-text`} className="text-xs text-muted-foreground">
                   {text}
