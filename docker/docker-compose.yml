@@ -44,7 +44,7 @@ services:
       context: ./php
       dockerfile: Dockerfile
     container_name: topup_queue
-    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
+    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
     volumes:
       - ../backend:/var/www/backend
     environment:

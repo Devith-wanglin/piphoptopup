@@ -79,7 +79,7 @@ services:
   # Delivers paid orders and sends alerts. It stops by itself every hour to free memory, and Docker starts it again.
   queue:
     <<: *app
-    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --max-time=3600
+    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1 --max-time=3600
     # A running delivery gets the time to finish when the container is stopped.
     stop_grace_period: 70s
     deploy:
