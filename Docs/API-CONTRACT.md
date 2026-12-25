@@ -264,7 +264,7 @@ GET /api/packages?game=mlbb
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - `delivery_type` is `pin_stock` for a Roblox gift card and `api_direct` for everything else, Robux included.
 - `delivery_time` is an English text that the frontend translates: `Up to 7 days` for Robux Send, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU decides.
-- **Robux:** the frontend must show the username again, and say that Roblox may need a Gamepass and may hold Robux back for 5 to 7 days, before the customer can pay.
+- **Robux:** before the customer can pay, the frontend must show the username again. It must also say that more than 500 Robux need 2-Step Verification in this account, and that Roblox may need a Gamepass and may hold Robux back for 5 to 7 days.
 
 ---
 
@@ -309,7 +309,7 @@ POST /api/orders
 | `package_id` | exists + active + belongs to game | same | same |
 | `player_id` | digits, 6–15 chars | digits, 6–15 chars | username: 3–20 letters and digits, one underscore allowed, not at the start or the end |
 | `zone_id` | digits, 2–5 chars | not required, ignored when sent | same as Phase 2 |
-| `age_verified` | ignored | ignored | must be `true`: the customer is 16 or older and accepts the Roblox terms |
+| `age_verified` | ignored | ignored | must be `true`: the customer accepts the Roblox terms and is 18 or older for Robux Send, 16 or older for a gift card |
 
 **Success 201**
 ```json
@@ -1632,7 +1632,7 @@ sequenceDiagram
 | v1.3 | 2026-12-24 | 3 | Topix as supplier and player lookup for MLBB, Free Fire and Robux (7.1), and `POST /api/webhooks/topix` (4.3). New fields: `delivery_types` in the games, `delivery_type` in every order, `fulfillment_request_ref` in the admin order. A Roblox package can now be `api_direct` (Robux), so look at `delivery_type` and not at the game. `delivery_time` depends on the package. A paid order can become `failed` with `supplier_failed` |
 | v1.4 | 2026-12-24 | 3 | Robux Send. Add `POST /api/roblox/lookup` (3.3). It replaces the older plan with `eligible_16plus` and `account_type`, because Roblox does not publish these. Add `robux_send` in the games (2.1), and `PATCH /admin/roblox/robux` with `robux_paused` (5.9). New error code `ACCOUNT_BANNED`, and `ACCOUNT_NOT_ELIGIBLE` is now in use. In an order for Robux, `player_id` is the current username of the account and `player_name` its display name |
 | v1.4.1 | 2026-12-25 | 3 | No new field. `robux_paused: false` (5.9) also switches the Robux packages on when all of them are inactive. `TopixPackageSeeder` creates Robux packages active (7.1) |
-| v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver |
+| v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3) |
 
 ---
 

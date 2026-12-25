@@ -36,7 +36,7 @@
 - [x] pin_codes migration + encryption
 - [x] RobloxPinDriver + PinStockService with lockForUpdate
 - [x] Gift Card method (PIN delivery)
-- [x] Age gate (16+)
+- [x] Age gate (18+ for Robux Send, 16+ for gift cards)
 - [x] Concurrency test (40 parallel → 0 duplicate PIN)
 - [x] PIN stock admin page
 - [x] Gift cards in Robux from Topix, with the code on the order page

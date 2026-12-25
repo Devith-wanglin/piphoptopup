@@ -25,7 +25,7 @@ Roblox has no public API to top up an account. Topix sells both products to us. 
 - **A button to void a PIN.** `PinStockService::markVoid()` exists, but a developer has to call it.
 
 ## Age Gate
-- The customer must tick "I am 16 or older and I accept the Roblox Terms of Use" before choosing a gift card. The age is 16, not 18.
+- The customer must tick "I am 16 or older and I accept the Roblox Terms of Use" before choosing a gift card. For Robux Send, the age is 18, because Topix asks for it.
 - The server checks it again: an order without `age_verified: true` is rejected with 400, and `orders.age_verified` keeps the answer.
 - This is a promise of the customer and no proof. We do not check documents, and Roblox does not tell us the age of a player.
 
@@ -33,13 +33,15 @@ Roblox has no public API to top up an account. Topix sells both products to us. 
 A package whose SKU starts with `robux_viaid:` sends Robux. Every other Roblox package is a gift card. Both are on sale at the same time: the customer chooses between "Robux Send" and "Roblox Gift Card" first. A badge on each of them says how fast the Robux can be used.
 
 1. **Stock:** the page says whether Robux are on sale. They are out of stock when no `robux_viaid:` package is active, or when an admin has paused the sale on `/admin/packages?game=roblox`. The page then links to the group in `ROBLOX_STOCK_GROUP_URL`, and nobody can order. While gift cards are on sale, Roblox then opens with them, and "Robux Send" is marked as out of stock.
-2. **Which accounts:** the page shows that ROBLOX KIDS, ROBLOX SELECT and "Unchecked" accounts cannot get Robux, and that there is no refund. Since June 2026, Roblox Kids is for ages 5 to 8, Roblox Select for ages 9 to 15, and the standard account for 16 and older after an age check.
+2. **Which accounts:** the page shows that ROBLOX KIDS, ROBLOX SELECT and "Unchecked" accounts cannot get Robux, and that there is no refund. Since June 2026, Roblox Kids is for ages 5 to 8, Roblox Select for ages 9 to 15, and the standard account for 16 and older after an age check. Topix only sends Robux to players of 18 and older, so the page says 18.
 3. **Check of the account:** the customer enters the username and sees the picture, both names, the user ID and the age of the account. The way to the packages stays closed until this has worked. Roblox says whether the account exists and is not banned, and Topix says whether it can deliver to it. The server repeats this check for the order.
-4. **Before the payment:** a notice with three points: check the username again, Roblox may need a Gamepass that is on sale in this account, and Roblox may hold the Robux in "Pending" for 5 to 7 days.
+4. **Before the payment:** a notice with four points: check the username again, more than 500 Robux need 2-Step Verification and a verified email address in this account, Roblox may need a Gamepass that is on sale in this account, and Roblox may hold the Robux in "Pending" for 5 to 7 days. The point about 2-Step Verification comes again above the pay button when the customer has chosen more than 500 Robux.
 5. **After the payment:** Topix gets the order and reports the result later (`API-CONTRACT.md`, Section 4.3). There is no PIN.
 6. **When Topix could not deliver:** the order becomes `failed`, and the admin gets an alert to pay the money back.
 
-**Unconfirmed:** the public documents of Topix say "Robux by username" and nothing about a Gamepass or the waiting time. `TopixPackageSeeder` puts Robux on sale at once, so before you run it, run `php artisan topix:check --game=robux_viaid --userid=<username>`. It shows the notes of Topix for this product. When Topix needs more than the username, the app refuses the order before the payment.
+**Rules of Topix:** they are in the field `info.instructions` of `/topix_game_fields` for `robux_viaid`, and not in the public documents (read on 25 December 2026). The player must be at least 18. More than 500 Robux need 2-Step Verification and a verified email address. Without 2-Step Verification, an account can get 500 Robux a day and 1000 a month, and with it 5000 a day and 10000 a month. `topix:check` does not show this field, only `info.notes`, which is empty for this product.
+
+**Unconfirmed:** the public documents of Topix say "Robux by username" and nothing about a Gamepass or the waiting time. `TopixPackageSeeder` puts Robux on sale at once, so before you run it, run `php artisan topix:check --game=robux_viaid --userid=<username>`. It shows which fields Topix needs. When Topix needs more than the username, the app refuses the order before the payment.
 
 ## How a PIN Is Delivered
 **A card in Robux** (`RBX-PIN-1000 Robux`)

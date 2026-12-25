@@ -331,7 +331,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders.fulfillment_request_ref` is the reference that we give to an order at Topix. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the webhook finds the order by it.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
-- `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
+- `orders.age_verified` is `true` when a Roblox customer confirmed the age: 18 for Robux Send, 16 for a gift card. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
@@ -714,7 +714,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | Jobs | `FulfillOrderJob` | same | same |
 | Lookup API | `/api/mlbb/lookup` | + `/api/freefire/lookup` | + `/api/roblox/lookup` (only for Robux) |
 | Input type | `uid_zone` | `uid` | `username` |
-| Age | none | none | customer confirms 16+ |
+| Age | none | none | customer confirms 18+ for Robux Send, 16+ for a gift card |
 | PIN handling | none | none | encrypted, locked |
 | Regions | Global / KH | KH / SG / MY / PH | Global |
 | Delivery time | up to 3 minutes | up to 3 minutes | gift card up to 3 minutes, Robux up to 7 days |
