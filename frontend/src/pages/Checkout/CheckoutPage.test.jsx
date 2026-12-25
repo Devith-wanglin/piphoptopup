@@ -65,24 +65,25 @@ const FREE_FIRE_ORDER = {
   player_name: 'FFPlayer7890',
 };
 
-const GIFT_CARD = { id: 25, name: '$10 Gift Card', sell_price_usd: '10.79', sell_price_khr: 43200, badge_note: null, delivery_time: '1-5 seconds' };
+const GIFT_CARD = { id: 25, name: '1000 Robux Gift Card', sell_price_usd: '10.79', sell_price_khr: 43200, badge_note: null, delivery_time: '1-5 seconds' };
 const ROBLOX_ORDER = {
   ...ORDER,
   game: 'roblox',
-  package_name: '$10 Gift Card',
+  package_name: '1000 Robux Gift Card',
   player_id: 'Builder_KH',
   zone_id: null,
   player_name: 'Builder_KH',
 };
 const ROBUX_ORDER = { ...ROBLOX_ORDER, package_name: '100 Robux', delivery_type: 'api_direct', player_name: 'Builder' };
-const PIN_URL = `POST /orders/${ORDER_NUMBER}/pin`;
-const PIN = ok({ data: { order_number: ORDER_NUMBER, code: 'ABCD-1234-5678', value_usd: '10.00' } });
 const AGE = new RegExp(km.roblox.ageConfirm);
 
 // The token is only in the answer to POST /orders.
 const PENDING = ok({ data: { ...ORDER, public_token: undefined } });
 const PAID = ok({ data: { ...ORDER, public_token: undefined, status: 'paid', payment: undefined } });
 const COMPLETED = ok({ data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1' } });
+const GIFT_CARD_READY = ok({
+  data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1', delivered_pin: 'ABCD-1234-5678' },
+});
 const MANUAL_REVIEW = ok({ data: { order_number: ORDER_NUMBER, status: 'manual_review' } });
 const EXPIRED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'payment_expired' } });
 
@@ -385,7 +386,7 @@ describe('games', () => {
   });
 
   it('lists what a customer has to know about a gift card', async () => {
-    const notice = 'Gift card code in USD. You redeem it yourself at roblox.com/redeem';
+    const notice = 'Gift card code. You redeem it yourself at roblox.com/redeem';
     answers['GET /games'] = [ok({ games: [{ ...ROBLOX, region_notice: notice }] })];
     render(<CheckoutPage />);
     await wait(0);
@@ -393,8 +394,8 @@ describe('games', () => {
 
     const items = within(screen.getByRole('note')).getAllByRole('listitem');
     expect(items.map(({ textContent }) => textContent)).toEqual([
-      'កាតជាប្រាក់ដុល្លារ (USD)',
-      'អ្នកបំពេញលេខកូដដោយខ្លួនឯងនៅ roblox.com/redeem',
+      'អ្នកទទួលបានលេខកូដកាត Roblox',
+      'អ្នកបំពេញវាដោយខ្លួនឯងនៅ roblox.com/redeem',
     ]);
   });
 
@@ -402,8 +403,7 @@ describe('games', () => {
     Object.assign(answers, {
       'GET /packages': [ok({ packages: [GIFT_CARD] })],
       'POST /orders': [ok(ROBLOX_ORDER, 201)],
-      [ORDER_URL]: [COMPLETED],
-      [PIN_URL]: [PIN],
+      [ORDER_URL]: [GIFT_CARD_READY],
     });
     await fillGiftCardForm('Builder_KH');
     await click('checkbox', AGE);
@@ -411,7 +411,7 @@ describe('games', () => {
     await wait(0);
     expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'roblox' });
 
-    await click('radio', /កាត Roblox \$10/);
+    await click('radio', /កាត Roblox 1000 Robux/);
     await click('button', 'បង់ប្រាក់ $10.79 / 43,200៛');
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({
@@ -422,9 +422,9 @@ describe('games', () => {
     });
 
     screen.getByText(km.order.giftCardReady);
-    screen.getByText('លេខកូដកាត Roblox តម្លៃ $10');
+    screen.getByText('លេខកូដ៖ កាត Roblox 1000 Robux');
     expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
-    expect(requestsTo(PIN_URL)[0].body).toEqual({ public_token: PUBLIC_TOKEN });
+    expect(screen.getByRole('link', { name: 'roblox.com/redeem' }).getAttribute('href')).toBe('https://www.roblox.com/redeem');
     expect(localStorage.getItem('topupkh.active_order')).not.toContain('ABCD-1234-5678');
   });
 
@@ -475,14 +475,8 @@ describe('games', () => {
   });
 
   it('shows the code again after a reload and keeps it until the customer has saved it', async () => {
-    answers[ORDER_URL] = [COMPLETED];
-    answers[PIN_URL] = [OFFLINE, PIN];
+    answers[ORDER_URL] = [GIFT_CARD_READY];
     await openSavedOrder(ROBLOX_ORDER);
-    await wait(0);
-    expect(screen.getByRole('alert').textContent).toContain(km.errors.NETWORK_ERROR);
-
-    await click('button', km.common.tryAgain);
-    await wait(0);
     expect(screen.getByTestId('pin').textContent).toBe('ABCD-1234-5678');
     expect(screen.getByRole('button', { name: km.newOrder.buyAgain }).disabled).toBe(true);
 
@@ -493,6 +487,17 @@ describe('games', () => {
     expect(screen.getByRole('checkbox', { name: AGE }).getAttribute('aria-checked')).toBe('false');
   });
 
+  it('sends a customer to the support when an admin has completed the order without a code', async () => {
+    answers[ORDER_URL] = [ok({ data: { order_number: ORDER_NUMBER, status: 'completed', delivered_pin: null } })];
+    await openSavedOrder(ROBLOX_ORDER);
+
+    expect(screen.getByRole('alert').textContent).toBe(km.giftCard.notHere);
+    expect(screen.queryByTestId('pin')).toBeNull();
+    await click('button', km.newOrder.buyAgain);
+    await wait(0);
+    screen.getByLabelText(km.roblox.username);
+  });
+
   it('explains that a gift card is out of stock', async () => {
     answers['GET /packages'] = [ok({ packages: [GIFT_CARD] })];
     answers['POST /orders'] = [fail(422, 'PIN_OUT_OF_STOCK')];
@@ -500,7 +505,7 @@ describe('games', () => {
     await click('checkbox', AGE);
     await click('button', km.roblox.chooseCard);
     await wait(0);
-    await click('radio', /កាត Roblox \$10/);
+    await click('radio', /កាត Roblox 1000 Robux/);
     await click('button', /^បង់ប្រាក់/);
     await wait(0);
 
@@ -514,7 +519,7 @@ describe('games', () => {
     await click('button', km.roblox.chooseCard);
     await wait(0);
 
-    screen.getByRole('radio', { name: /កាត Roblox \$10/ });
+    screen.getByRole('radio', { name: /កាត Roblox 1000 Robux/ });
     expect(screen.queryByRole('note')).toBeNull();
   });
 
@@ -527,7 +532,7 @@ describe('games', () => {
     await wait(5);
     screen.getByText(km.order.completed);
     screen.getByText(`${km.order.completedText('100 Robux', 'Builder')} ${km.robux.pending}`);
-    expect(requestsTo(PIN_URL)).toHaveLength(0);
+    expect(screen.queryByTestId('pin')).toBeNull();
   });
 
   it('does not say that Robux are late when they need more than some minutes', async () => {
@@ -694,7 +699,7 @@ describe('on a phone', () => {
     await tap('radio', game.name);
     await confirmPlayer();
     await wait(0);
-    await tap('radio', game === ROBLOX ? /កាត Roblox \$10/ : /ពេជ្រ 56 គ្រាប់/);
+    await tap('radio', game === ROBLOX ? /កាត Roblox 1000 Robux/ : /ពេជ្រ 56 គ្រាប់/);
     await tap('button', /^បង់ប្រាក់/);
     await wait(0);
 
@@ -727,12 +732,10 @@ describe('copy buttons', () => {
   it.each([
     ['the order number', ORDER, PENDING, COPY_NUMBER, ORDER_NUMBER],
     ['the KHQR text', ORDER, PENDING, km.payment.copyText, 'MOCK-KHQR'],
-    ['the gift card code', ROBLOX_ORDER, COMPLETED, km.giftCard.copy, 'ABCD-1234-5678'],
+    ['the gift card code', ROBLOX_ORDER, GIFT_CARD_READY, km.giftCard.copy, 'ABCD-1234-5678'],
   ])('copy %s and say so for a moment', async (_, order, answer, name, text) => {
     answers[ORDER_URL] = [answer];
-    answers[PIN_URL] = [PIN];
     await openSavedOrder(order);
-    await wait(0);
 
     expect(await copy(name)).toBe(km.copy.copied);
     expect(await navigator.clipboard.readText()).toBe(text);
@@ -744,17 +747,15 @@ describe('copy buttons', () => {
   });
 
   it('copy a receipt of a completed order, but never the gift card code in it', async () => {
-    answers[ORDER_URL] = [COMPLETED];
-    answers[PIN_URL] = [PIN];
+    answers[ORDER_URL] = [GIFT_CARD_READY];
     await openSavedOrder(ROBLOX_ORDER);
-    await wait(0);
     screen.getByText('ABCD-1234-5678');
 
     expect(await copy(km.order.copyReceipt)).toBe(km.copy.copied);
     expect((await navigator.clipboard.readText()).split('\n')).toEqual([
       `${km.fields.orderNumber}៖ ${ORDER_NUMBER}`,
       `${km.fields.game}៖ Roblox`,
-      `${km.fields.package}៖ កាត Roblox $10`,
+      `${km.fields.package}៖ កាត Roblox 1000 Robux`,
       `${km.fields.player}៖ Builder_KH`,
       `${km.fields.amount}៖ $0.99 / 4,000៛`,
       `${km.fields.reference}៖ REF-1`,

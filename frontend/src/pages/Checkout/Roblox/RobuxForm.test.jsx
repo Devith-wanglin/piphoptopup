@@ -48,6 +48,9 @@ const ORDER = {
 };
 const LOOKUP = 'POST /roblox/lookup';
 const AGE = new RegExp(km.roblox.ageConfirm);
+const ABOUT_ROBUX = `${km.robux.badge} ${km.robux.direct}`;
+const ABOUT_EMPTY_STOCK = `${km.robux.badge} ${km.robux.outOfStock}`;
+const ABOUT_GIFT_CARDS = `${km.roblox.giftCardBadge} ${km.roblox.giftCardText}`;
 
 let answers;
 let requests;
@@ -108,8 +111,8 @@ describe('stock', () => {
   it('sends customers to the gift cards while it is empty', async () => {
     await openPage({ robux_send: { ...ROBLOX.robux_send, in_stock: false } });
 
-    expect(screen.getByRole('radio', { name: 'Robux Send', description: km.robux.outOfStock }).checked).toBe(false);
-    expect(screen.getByRole('radio', { name: 'Roblox Gift Card', description: km.roblox.giftCardText }).checked).toBe(true);
+    expect(screen.getByRole('radio', { name: 'Robux Send', description: ABOUT_EMPTY_STOCK }).checked).toBe(false);
+    expect(screen.getByRole('radio', { name: 'Roblox Gift Card', description: ABOUT_GIFT_CARDS }).checked).toBe(true);
     await user.type(screen.getByLabelText(km.roblox.username), 'Builder_KH');
     await click('checkbox', AGE);
     await click('button', km.roblox.chooseCard);
@@ -405,7 +408,9 @@ describe('windows', () => {
 describe('gift cards', () => {
   it('are the other product of Roblox, and need no lookup', async () => {
     await openPage();
-    expect(screen.getByRole('radio', { name: 'Robux Send', description: km.robux.direct }).checked).toBe(true);
+    expect(screen.getByRole('radio', { name: 'Robux Send', description: ABOUT_ROBUX }).checked).toBe(true);
+    // Both products are always there, and each says how fast its Robux can be spent.
+    screen.getByRole('radio', { name: 'Roblox Gift Card', description: ABOUT_GIFT_CARDS });
 
     await click('radio', 'Roblox Gift Card');
     expect(screen.queryByText(km.robux.inStock)).toBeNull();

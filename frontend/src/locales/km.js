@@ -47,7 +47,7 @@ const km = {
   // How the customer gets what they bought. On the card of each game.
   games: {
     direct: 'តាម ID',
-    code: 'កូដ USD',
+    code: 'លេខកូដ',
   },
 
   player: {
@@ -70,7 +70,8 @@ const km = {
 
   roblox: {
     product: 'ជ្រើសរើសអ្វីដែលអ្នកចង់ទិញ',
-    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯង',
+    giftCardBadge: 'ទទួលបានភ្លាមៗ • គ្មានជាប់ Pending',
+    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯងនៅ roblox.com/redeem។ ប្រើ Robux បានភ្លាមៗ។',
     howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',
@@ -84,7 +85,8 @@ const km = {
 
   // Robux are sent to the account of the customer. A Roblox gift card is a code instead.
   robux: {
-    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក',
+    badge: 'បញ្ជូនផ្ទាល់ 1–2 នាទី • Roblox Pending 5–7 ថ្ងៃ',
+    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក។ អ្នកប្រើវាបាន ក្រោយអស់ Pending។',
     inStock: 'មានស្តុក — ផ្ញើ Robux រហ័ស (Robux Send)',
     outOfStock: 'អស់ស្តុកបណ្តោះអាសន្ន',
     joinGroup: 'ចូល Group ដើម្បីដឹងពេលមានស្តុកវិញ',
@@ -213,11 +215,12 @@ const km = {
   },
 
   giftCard: {
-    code: (usd) => `លេខកូដកាត Roblox តម្លៃ $${usd}`,
+    code: (packageName) => `លេខកូដ៖ ${packageName}`,
     copy: 'ចម្លងលេខកូដ',
     redeem: 'ចូលគណនី Roblox រួចបំពេញលេខកូដនេះនៅ',
     secret: 'សូមកុំបង្ហាញលេខកូដនេះដល់អ្នកណា ព្រោះអ្នកណាមានលេខកូដ អាចយកវាទៅប្រើបាន។',
     saved: 'ខ្ញុំបានរក្សាទុកលេខកូដរួចហើយ។ ទំព័រនេះនឹងមិនបង្ហាញវាម្ដងទៀតទេ។',
+    notHere: 'លេខកូដមិនមាននៅលើទំព័រនេះទេ។ បើអ្នកមិនទាន់បានទទួលវា សូមទាក់ទងមកយើង។',
   },
 
   support: {
@@ -263,6 +266,7 @@ const km = {
   serverTexts: [
     [/^(\d+) Diamonds$/, 'ពេជ្រ $1 គ្រាប់'],
     [/^\$(\d+) Gift Card$/, 'កាត Roblox $$$1'],
+    [/^(\d+) Robux Gift Card$/, 'កាត Roblox $1 Robux'],
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
     [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
     [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],
@@ -272,8 +276,9 @@ const km = {
     [/^Global \/ Cambodia$/, 'គណនី Global និងកម្ពុជា'],
     [/^Supports KH \/ SG \/ MY \/ PH accounts$/, 'គណនីកម្ពុជា សិង្ហបុរី ម៉ាឡេស៊ី និងហ្វីលីពីន'],
     [
-      /^Gift card code in USD\. You redeem it yourself at roblox\.com\/redeem$/,
-      'កាតជាប្រាក់ដុល្លារ (USD)។ អ្នកបំពេញលេខកូដដោយខ្លួនឯងនៅ roblox.com/redeem',
+      // A database from before we sold cards in Robux still says "in USD".
+      /^Gift card code(?: in USD)?\. You redeem it yourself at roblox\.com\/redeem$/,
+      'អ្នកទទួលបានលេខកូដកាត Roblox។ អ្នកបំពេញវាដោយខ្លួនឯងនៅ roblox.com/redeem',
     ],
   ],
 };
