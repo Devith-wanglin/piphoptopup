@@ -279,7 +279,8 @@ project/
       ▼
 [6a] PRIMARY: scheduler runs payments:poll-pending every 10 seconds
       │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
-      │  continues for 15 minutes after expires_at; a payment found then → manual_review
+      │  continues after expires_at until Bakong clearly says "not paid"; a payment made too late → manual_review
+      │  GET /api/orders/t/{public_token} asks the same about its own order, at most every 5 seconds
       │
 [6b] OPTIONAL: Bakong → POST /webhook/bakong
       │  Laravel verifies the md5 signature
@@ -336,6 +337,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
+- `orders.unpaid_confirmed_at` is the first time after the expiry when Bakong said that the order was not paid. While it is `null`, nobody knows, and the order is still checked (see Section 7).
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
 - `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
 - **Time zone:** the database, the application (`app.timezone`) and the API use UTC. Only `BusinessDay` knows the time zone of the business, `Asia/Phnom_Penh`. Order numbers, the order filter and the daily report get their days from it, so never compare a date with a timestamp column directly.
@@ -371,15 +373,16 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 
 **`payments:poll-pending` steps:**
 1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. Reading an order does this too, but nobody reads it after the customer has closed the page.
-2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose `expires_at` is less than 15 minutes ago. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
+2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose grace period is not over. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
 3. Ask the gateway about each order with `md5(qr_string)`.
 4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
 
-- **A scheduler process is required.** In production, the `scheduler` container runs `php artisan schedule:work`. Without it, no payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is missed.
+- **A scheduler process is required.** In production, the `scheduler` container runs `php artisan schedule:work`. Without it, a payment is only found while the customer has the page of the order open. When it runs again, it finds the payments of the last 24 hours.
 - **The scheduler of the dev environment** starts `php artisan schedule:run` again every minute, so it reads a changed `backend/.env` within a minute. With `schedule:work`, every run gets the settings from the start of the container: after a change to `BAKONG_DRIVER=real`, it would still ask the mock and find no payment. Production has no such problem, because Docker starts the containers again for a new setting.
+- **Never start `schedule:work` or `queue:work` by hand next to these containers.** Such a scheduler shares the lock with the container and takes its turns, but with the settings from its own start: on 25 December 2026, more than half of the checks asked a driver that did not exist any more. And a plain `queue:work` only takes the queue `default`, so it never delivers an order.
 - **No PHP process of its own for every run:** on a Windows drive, starting PHP can take many seconds. So `routes/console.php` runs both commands with `Schedule::call()` inside the scheduler. An exception then also says what went wrong, and not only "failed with exit code [1]".
 - The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
-- **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
+- **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of Bakong (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
 - **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 

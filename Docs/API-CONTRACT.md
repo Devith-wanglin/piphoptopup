@@ -508,8 +508,9 @@ Same fields as `pending_payment`, without the `payment` block.
 ```
 
 **Backend notes**
+- **Live check:** with `BAKONG_DRIVER=real`, the address with the `public_token` first asks Bakong about an order whose payment is still open. At most every 5 seconds per order, with one try of 3 seconds. After a failed try, no order is asked about in this way for 30 seconds. So a payment is found within seconds even when no scheduler is running, and a problem at Bakong never breaks this answer. The address with the order number does not ask Bakong, because these numbers can be guessed.
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
-- A `failed` order with `failure_reason = payment_expired` can still become `manual_review`, when a payment is found within 15 minutes after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
+- A `failed` order with `failure_reason = payment_expired` can still become `paid` or `manual_review`, when a payment is found after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - A `failed` order with another `failure_reason` was paid. The customer gets the money back from an admin, so the frontend must send them to the support.
 - Guest access (no auth). A wrong or unknown token gets the same 404 as an unknown order number.
 - The browser keeps the token together with the last order (`localStorage`), so a customer who returns from the bank app finds the order again.
@@ -810,9 +811,10 @@ We found no webhook in the Bakong material we could read, so the backend asks Ba
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
 - Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
-- It then checks up to 50 orders, oldest first: `pending_payment` orders, and `payment_expired` orders until 15 minutes after `expires_at`. The next run continues where the last one stopped.
-- A payment found after `expires_at` takes the `late_payment` case. `expires_at` itself does not change.
-- One failed check is logged and does not stop the others.
+- It then checks up to 50 orders, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
+- An expired order is checked for 15 more minutes from the first clear "not paid" of Bakong after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of Bakong or of the scheduler does not lose a payment.
+- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
+- One failed check is logged and does not stop the others. When Bakong itself does not answer, the run ends, and the next run starts with the next order.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
 - A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
 - **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
@@ -836,10 +838,11 @@ POST {BAKONG_API_URL}/v1/check_transaction_by_md5
   "amount": "4000",
   "currency": "KHR",
   "transaction_hash": "abc123...",
+  "paid_at": "2025-01-01T12:01:30Z",
   "raw": { }
 }
 ```
-When no payment exists, `found` is `false` and the other fields except `raw` are `null`. Any other gateway error must throw an exception, so that it is not taken for "unpaid".
+When no payment exists, `found` is `false` and the other fields except `raw` are `null`. `paid_at` is a date object with the time at the bank, or `null` when it is unknown. Any other gateway error must throw an exception, so that it is not taken for "unpaid".
 
 **`PaymentConfirmationService` result:** `{ "status": "...", "handled_case": "..." }`
 | `status` | `handled_case` |
@@ -1551,7 +1554,7 @@ sequenceDiagram
 
     Note over F: user scans QR & pays
 
-    loop every 10 seconds, until paid or 15 minutes after expiry
+    loop every 10 seconds, until paid or clearly not paid after expiry
         B->>Bak: POST /v1/check_transaction_by_md5 (md5 of QR string)
         Bak-->>B: payment, or not found
     end
@@ -1632,7 +1635,7 @@ sequenceDiagram
 | v1.3 | 2026-12-24 | 3 | Topix as supplier and player lookup for MLBB, Free Fire and Robux (7.1), and `POST /api/webhooks/topix` (4.3). New fields: `delivery_types` in the games, `delivery_type` in every order, `fulfillment_request_ref` in the admin order. A Roblox package can now be `api_direct` (Robux), so look at `delivery_type` and not at the game. `delivery_time` depends on the package. A paid order can become `failed` with `supplier_failed` |
 | v1.4 | 2026-12-24 | 3 | Robux Send. Add `POST /api/roblox/lookup` (3.3). It replaces the older plan with `eligible_16plus` and `account_type`, because Roblox does not publish these. Add `robux_send` in the games (2.1), and `PATCH /admin/roblox/robux` with `robux_paused` (5.9). New error code `ACCOUNT_BANNED`, and `ACCOUNT_NOT_ELIGIBLE` is now in use. In an order for Robux, `player_id` is the current username of the account and `player_name` its display name |
 | v1.4.1 | 2026-12-25 | 3 | No new field. `robux_paused: false` (5.9) also switches the Robux packages on when all of them are inactive. `TopixPackageSeeder` creates Robux packages active (7.1) |
-| v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3) |
+| v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3). Reading an open order by its `public_token` also asks Bakong about it (2.4). A payment that was made in time is delivered even when it is found after `expires_at`, for example after an outage of Bakong (4.2) |
 
 ---
 

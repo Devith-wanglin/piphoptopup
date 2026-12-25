@@ -219,7 +219,7 @@ Both run as containers, and Docker does what Supervisor would do: it starts them
 | Container | Command | Without it |
 |---|---|---|
 | `queue` | `php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1 --max-time=3600` | Paid orders are not delivered, and no alert is sent |
-| `scheduler` | `php artisan schedule:work` | No payment is found, and nobody asks Topix when a webhook is missing. If it is down until more than 15 minutes after an order expired, a payment of that order is never found |
+| `scheduler` | `php artisan schedule:work` | A payment is only found while the customer has the page of the order open, and nobody asks Topix when a webhook is missing. If it is down for more than 24 hours after an order expired, a payment of that order is never found |
 
 - `queue` stops once per hour on purpose, to give memory back. Docker starts it again at once.
 - For more speed, run more workers: `dc up -d --scale queue=2`. Never run two schedulers.
@@ -350,7 +350,7 @@ curl -s https://topupkh.com/healthz
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |
-| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway` |
+| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" means that Bakong is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 
