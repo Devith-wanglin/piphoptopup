@@ -77,6 +77,18 @@ class RobloxPinDriverTest extends TestCase
         $this->assertDatabaseHas('pin_codes', ['status' => 'available']);
     }
 
+    /**
+     * A developer may use the real Bakong on a computer, and then a customer would pay real money for an invented code.
+     */
+    public function test_real_payments_refuse_the_mock_driver_everywhere(): void
+    {
+        config(['services.roblox.pin_driver' => 'mock', 'services.bakong.driver' => 'real']);
+        PinCode::factory()->create();
+
+        $this->assertFailure($this->createRobloxOrder(), null, 'are invented');
+        $this->assertDatabaseHas('pin_codes', ['status' => 'available']);
+    }
+
     public function test_production_accepts_the_real_stock_and_development_the_mock(): void
     {
         PinCode::factory()->count(2)->create();

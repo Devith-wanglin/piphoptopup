@@ -73,6 +73,7 @@ class AdminOrderService
 
         return [
             ...$this->summary($order),
+            'primary_sku' => $order->package->primary_sku,
             'failure_reason' => $order->failure_reason,
             'payment_mismatch_notes' => $order->payment_mismatch_notes,
             'payment_method' => $order->payment_method,

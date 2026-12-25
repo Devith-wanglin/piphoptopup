@@ -17,16 +17,20 @@ use App\Models\Package;
 use App\Models\PinCode;
 use App\Services\Roblox\PinStockService;
 use App\Services\Roblox\Suppliers\FazerCardsPinSupplier;
+use App\Services\Roblox\Suppliers\TopixPinSupplier;
+use App\Services\Suppliers\TopixCatalog;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Delivers a Roblox gift card code from our own stock.
+ * Delivers a Roblox gift card code. A card in Robux (`RBX-PIN-1000 Robux`) is always bought from Topix for the order, and
+ * a card in USD (`RBX-PIN-10`) comes from our own stock.
  *
- * `stock` and `mock` both read the table pin_codes. `mock` says that it holds the invented codes of the local seeder,
- * so production refuses it until someone has added real codes and set `stock`.
+ * `stock` and `mock` both read the table pin_codes. `mock` says that it holds the invented codes of the local seeder. So
+ * production refuses it, and every other server that takes real payments, until someone has added real codes and set
+ * `stock`.
  *
  * With ROBLOX_PIN_SUPPLIER=fazercards, a code that our own stock does not have is bought for the order. The mock never
  * buys one, because its orders are not paid with real money.
@@ -62,10 +66,10 @@ class RobloxPinDriver implements SupplierInterface
     {
         try {
             $value = $this->valueOf($package);
-            $supplier = $this->pinSupplier();
+            $supplier = $this->pinSupplier($package);
             $supplier?->assertConfigured();
 
-            if ($this->pins->countAvailable($value) === 0) {
+            if ($value === null || $this->pins->countAvailable($value) === 0) {
                 ($supplier ?? throw $this->outOfStock($value))->assertCanBuy($package);
             }
         } catch (Throwable $e) {
@@ -95,7 +99,7 @@ class RobloxPinDriver implements SupplierInterface
             return $this->delivered($order, $pin);
         }
 
-        $supplier = $this->pinSupplier() ?? throw $this->outOfStock($value);
+        $supplier = $this->pinSupplier($order->package) ?? throw $this->outOfStock($value);
         $purchase = $supplier->buyPin($order);
         $pin = $this->pins->addBought($value, $purchase['code'], $order);
 
@@ -127,22 +131,36 @@ class RobloxPinDriver implements SupplierInterface
             'pin' => $pin->maskedCode(),
             'supplier_ref' => $reference,
         ]);
-        $this->warnAboutLowStock((int) $pin->value_usd);
+
+        if ($pin->value_usd !== null) {
+            $this->warnAboutLowStock((int) $pin->value_usd);
+        }
 
         return ['success' => true, 'supplier_ref' => $reference];
     }
 
     /**
+     * @return int|null the value in USD, or null for a card in Robux
+     *
      * @throws PermanentSupplierException
      */
-    private function valueOf(Package $package): int
+    private function valueOf(Package $package): ?int
     {
+        if (TopixCatalog::isGiftCard($package->primary_sku)) {
+            return null;
+        }
+
         $driver = (string) config('services.roblox.pin_driver');
 
         if ($driver === 'mock' && app()->environment('production')) {
             Log::critical('roblox.pin.mock_driver_in_production');
 
             throw new PermanentSupplierException('The mock PIN driver must not run in production.');
+        }
+        if ($driver === 'mock' && config('services.bakong.driver') !== 'mock') {
+            throw new PermanentSupplierException(
+                'The codes of the mock PIN driver are invented, but customers pay with real money. Set ROBLOX_PIN_DRIVER=stock.',
+            );
         }
         if (! in_array($driver, self::DRIVERS, true)) {
             throw new PermanentSupplierException("PIN driver [{$driver}] is not implemented.");
@@ -159,8 +177,12 @@ class RobloxPinDriver implements SupplierInterface
      *
      * @throws PermanentSupplierException
      */
-    private function pinSupplier(): ?PinSupplierInterface
+    private function pinSupplier(Package $package): ?PinSupplierInterface
     {
+        if (TopixCatalog::isGiftCard($package->primary_sku)) {
+            return $this->container->make(TopixPinSupplier::class);
+        }
+
         $supplier = (string) config('services.roblox.pin_supplier');
 
         if (! array_key_exists($supplier, self::PIN_SUPPLIERS)) {
@@ -172,10 +194,10 @@ class RobloxPinDriver implements SupplierInterface
         return $class === null || config('services.roblox.pin_driver') === 'mock' ? null : $this->container->make($class);
     }
 
-    private function outOfStock(int $value): PermanentSupplierException
+    private function outOfStock(?int $value): PermanentSupplierException
     {
         return new PermanentSupplierException(
-            "OUT_OF_STOCK: there is no \${$value} PIN.",
+            $value === null ? 'OUT_OF_STOCK: cards in Robux are not in our stock.' : "OUT_OF_STOCK: there is no \${$value} PIN.",
             PermanentSupplierException::OUT_OF_STOCK,
         );
     }

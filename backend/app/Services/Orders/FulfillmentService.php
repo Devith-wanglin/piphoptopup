@@ -17,6 +17,7 @@ use App\Models\Order;
 use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\TopixCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -58,7 +59,8 @@ class FulfillmentService
 
     /**
      * For an admin who completes an order by hand. The customer of a gift card still needs a PIN, so this takes one from
-     * the stock. Everything else returns nothing, because the admin has delivered the order outside this app.
+     * the stock. Everything else returns nothing, because the admin has delivered the order outside this app. So does a
+     * card in Robux whose code we do not have, because the stock has no such cards.
      *
      * @return array<string, string|null> the columns to save with the order
      *
@@ -71,8 +73,12 @@ class FulfillmentService
             return [];
         }
 
-        // Without a PIN of its own, the order gets one from our stock, whatever supplier has tried it before.
         if ($order->pinCode === null) {
+            if (TopixCatalog::isGiftCard($order->package->primary_sku)) {
+                return [];
+            }
+
+            // Without a PIN of its own, the order gets one from our stock, whatever supplier has tried it before.
             $order->fill(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
         }
 
@@ -119,22 +125,36 @@ class FulfillmentService
      *
      * An order that waits for an admin is completed too, because nobody knew whether the supplier had it.
      *
+     * The report has no gift card code. So this asks for it first, and an order without its code stays open.
+     *
      * @return bool whether this has changed the order
+     *
+     * @throws SupplierException when the code of a gift card is not there yet
      */
     public function completeReported(Order $order): bool
     {
-        [$fresh, $isCompleted] = DB::transaction(function () use ($order): array {
+        $pinRef = $order->package->isGiftCard() && $this->isOpen($order)
+            ? $this->robloxPins->fulfill($order)['supplier_ref']
+            : null;
+
+        [$fresh, $isCompleted] = DB::transaction(function () use ($order, $pinRef): array {
             $fresh = $this->lock($order);
 
-            if (! $this->isInProgress($fresh) && $fresh->status !== OrderStatus::ManualReview) {
+            if (! $this->isOpen($fresh)) {
                 return [$fresh, false];
             }
 
             $fresh->update([
-                ...$this->recordSuccess($fresh, ['supplier_ref' => $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref]),
+                ...$this->recordSuccess($fresh, [
+                    'supplier_ref' => $pinRef ?? $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref,
+                ]),
                 'status' => OrderStatus::Completed,
                 'completed_at' => now(),
             ]);
+
+            if ($fresh->pinCode !== null) {
+                $this->pins->markUsed($fresh->pinCode, $fresh);
+            }
 
             return [$fresh, true];
         });
@@ -333,5 +353,13 @@ class FulfillmentService
     private function isInProgress(Order $order): bool
     {
         return in_array($order->status, [OrderStatus::Paid, OrderStatus::Processing], true);
+    }
+
+    /**
+     * Neither the supplier nor an admin has settled the order yet.
+     */
+    private function isOpen(Order $order): bool
+    {
+        return $this->isInProgress($order) || $order->status === OrderStatus::ManualReview;
     }
 }

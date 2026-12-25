@@ -26,7 +26,7 @@ class GameSeeder extends Seeder
             'slug' => Game::ROBLOX,
             'name' => 'Roblox',
             'input_type' => 'username',
-            'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
+            'region_notice' => 'Gift card code. You redeem it yourself at roblox.com/redeem',
         ],
     ];
 

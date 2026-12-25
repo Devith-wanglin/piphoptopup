@@ -14,7 +14,7 @@ use Illuminate\Console\Command;
 class CheckTopixCommand extends Command
 {
     protected $signature = 'topix:check
-        {--game=mlbb : The code of a game at Topix, such as mlbb, freefire_sg or robux_viaid}
+        {--game=mlbb : The code of a game at Topix, such as mlbb, freefire_sg, robux_viaid or roblox (gift cards)}
         {--userid= : A player to look up. For robux_viaid, this is the Roblox username}
         {--serverid= : The zone of the player, only for mlbb}';
 

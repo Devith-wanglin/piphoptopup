@@ -16,9 +16,25 @@ use Illuminate\Support\Facades\Log;
 class OrderPinService
 {
     /**
+     * Only for a completed order, and only for somebody who has its public token.
+     *
+     * @return string|null null when an admin has sent the code to the customer in another way
+     */
+    public function codeOf(Order $order): ?string
+    {
+        $pin = $order->pinCode;
+
+        if ($pin !== null) {
+            Log::info('order.pin.shown', ['order_number' => $order->order_number, 'pin' => $pin->maskedCode()]);
+        }
+
+        return $pin?->code;
+    }
+
+    /**
      * A wrong token, an unknown order and an order without a PIN all get the same answer.
      *
-     * @return array{order_number: string, code: string, value_usd: string}
+     * @return array{order_number: string, code: string, value_usd: string|null}
      *
      * @throws OrderNotFoundException
      */
@@ -33,10 +49,8 @@ class OrderPinService
             throw new OrderNotFoundException;
         }
 
-        $pin = $order->pinCode ?? throw new OrderNotFoundException;
+        $code = $this->codeOf($order) ?? throw new OrderNotFoundException;
 
-        Log::info('order.pin.shown', ['order_number' => $orderNumber, 'pin' => $pin->maskedCode()]);
-
-        return ['order_number' => $orderNumber, 'code' => $pin->code, 'value_usd' => $pin->value_usd];
+        return ['order_number' => $orderNumber, 'code' => $code, 'value_usd' => $order->pinCode->value_usd];
     }
 }

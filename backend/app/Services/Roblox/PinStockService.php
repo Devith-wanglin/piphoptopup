@@ -36,8 +36,10 @@ class PinStockService
      *
      * With an order, the PIN belongs to that order from the start. A second call for the same order returns the same
      * PIN, so a delivery that is tried again never takes two.
+     *
+     * @param  int|null  $valueUsd  null for a card in Robux. The stock has none, so only the PIN of the order can be found
      */
-    public function reserve(int $valueUsd, ?Order $order = null): ?PinCode
+    public function reserve(?int $valueUsd, ?Order $order = null): ?PinCode
     {
         return DB::transaction(function () use ($valueUsd, $order): ?PinCode {
             if ($order !== null) {
@@ -47,6 +49,9 @@ class PinStockService
                 if ($existing !== null) {
                     return $existing;
                 }
+            }
+            if ($valueUsd === null) {
+                return null;
             }
 
             $pin = PinCode::where('status', PinCodeStatus::Available)
@@ -63,23 +68,35 @@ class PinStockService
     /**
      * Save a code that was bought for one order. It never enters the stock, so nobody else can get it.
      *
+     * A webhook and the polling can bring the same code at the same time. The second one gets the PIN of the first.
+     *
+     * @param  int|null  $valueUsd  null for a card in Robux
+     *
      * @throws PermanentSupplierException when we already have this code, because then another customer may have it too
      */
-    public function addBought(int $valueUsd, #[SensitiveParameter] string $code, Order $order): PinCode
+    public function addBought(?int $valueUsd, #[SensitiveParameter] string $code, Order $order): PinCode
     {
         $hash = PinCode::hashOf($code);
 
-        if (PinCode::where('code_hash', $hash)->exists()) {
-            throw new PermanentSupplierException('UNKNOWN: the supplier has sold us a code that we already had.');
-        }
+        return DB::transaction(function () use ($valueUsd, $code, $hash, $order): PinCode {
+            Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            $existing = $order->pinCode()->first();
 
-        return PinCode::create([
-            'code' => $code,
-            'code_hash' => $hash,
-            'value_usd' => $valueUsd,
-            'status' => PinCodeStatus::Reserved,
-            'order_id' => $order->id,
-        ]);
+            if ($existing !== null) {
+                return $existing;
+            }
+            if (PinCode::where('code_hash', $hash)->exists()) {
+                throw new PermanentSupplierException('UNKNOWN: the supplier has sold us a code that we already had.');
+            }
+
+            return PinCode::create([
+                'code' => $code,
+                'code_hash' => $hash,
+                'value_usd' => $valueUsd,
+                'status' => PinCodeStatus::Reserved,
+                'order_id' => $order->id,
+            ]);
+        });
     }
 
     /**
@@ -115,12 +132,14 @@ class PinStockService
     }
 
     /**
-     * Give the PIN of an order back to the stock. Only a reserved one, because the customer has never seen it.
+     * Give the PIN of an order back to the stock. Only a reserved one, because the customer has never seen it. A card in
+     * Robux stays with its order, because the stock does not sell such cards.
      */
     public function release(Order $order): void
     {
         $order->pinCode()
             ->where('status', PinCodeStatus::Reserved)
+            ->whereNotNull('value_usd')
             ->update(['status' => PinCodeStatus::Available, 'order_id' => null]);
     }
 

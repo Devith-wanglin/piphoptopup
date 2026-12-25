@@ -33,7 +33,8 @@ class OrderController extends Controller
 
     public function showByToken(string $publicToken, OrderService $service): JsonResponse
     {
-        return response()->json(['data' => $service->getOrderByToken($publicToken)], 200);
+        // The answer can have a gift card code, so no browser may keep a copy.
+        return response()->json(['data' => $service->getOrderByToken($publicToken)], 200)->header('Cache-Control', 'no-store');
     }
 
     public function showPin(ShowOrderPinRequest $request, string $orderNumber, OrderPinService $service): JsonResponse
