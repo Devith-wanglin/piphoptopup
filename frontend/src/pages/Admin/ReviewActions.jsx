@@ -2,19 +2,30 @@ import { useState } from 'react';
 import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import kmAdmin from '../../locales/kmAdmin';
+import { isRobuxCardSku } from '../../utils/robux';
 import SettleOrderModal from './SettleOrderModal';
+
+const getAdvice = ({ delivery_type: deliveryType, primary_sku: sku, failure_reason: reason }) => {
+  const isUnclear = reason === 'delivery_unclear';
+
+  if (deliveryType !== 'pin_stock') {
+    return isUnclear ? kmAdmin.review.byHandUnclear : kmAdmin.review.byHand;
+  }
+  if (isRobuxCardSku(sku)) {
+    return kmAdmin.review.withTopixPin;
+  }
+
+  return isUnclear ? kmAdmin.review.withPinUnclear : kmAdmin.review.withPin;
+};
 
 export default function ReviewActions({ order, onSettled }) {
   const [status, setStatus] = useState(null);
-  const isUnclear = order.failure_reason === 'delivery_unclear';
-  const byHand = isUnclear ? kmAdmin.review.byHandUnclear : kmAdmin.review.byHand;
-  const withPin = isUnclear ? kmAdmin.review.withPinUnclear : kmAdmin.review.withPin;
 
   return (
     <>
       <Alert tone="warning">
         <p className="font-semibold">{kmAdmin.review.reasons[order.failure_reason] ?? kmAdmin.review.otherReason}</p>
-        <p>{order.delivery_type === 'pin_stock' ? withPin : byHand}</p>
+        <p>{getAdvice(order)}</p>
         <div className="flex flex-wrap gap-3">
           <Button size="small" onClick={() => setStatus('completed')}>
             {kmAdmin.review.markCompleted}

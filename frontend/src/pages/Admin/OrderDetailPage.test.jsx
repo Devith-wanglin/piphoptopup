@@ -217,6 +217,22 @@ describe('order', () => {
     expect(screen.getByText(kmAdmin.order.supplierReference).nextSibling.textContent).toBe('TOPUKH-1-a');
   });
 
+  it('asks the admin to send the code of a card from Topix, because our stock has none', async () => {
+    const order = {
+      ...ORDER,
+      game: 'roblox',
+      delivery_type: 'pin_stock',
+      primary_sku: 'RBX-PIN-1000 Robux',
+      failure_reason: 'delivery_unclear',
+      transactions: [],
+    };
+    const { user } = await openOrder({ 'GET /orders/7': [ok({ data: order })] });
+    screen.getByText(kmAdmin.review.withTopixPin);
+
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
+    expect(screen.getByRole('dialog').textContent).toContain(kmAdmin.review.completedCheck);
+  });
+
   it('asks for codes before a Roblox order without a PIN can be completed', async () => {
     const order = { ...ORDER, game: 'roblox', delivery_type: 'pin_stock', failure_reason: 'out_of_stock', transactions: [] };
     const { user } = await openOrder({

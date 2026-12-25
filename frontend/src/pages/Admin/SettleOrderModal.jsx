@@ -7,6 +7,7 @@ import Modal from '../../components/Modal';
 import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { formatPlayer } from '../../utils/playerId';
+import { isRobuxCardSku } from '../../utils/robux';
 
 const TEXTS = {
   completed: {
@@ -25,6 +26,7 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
   const [note, setNote] = useState('');
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const takesPin = status === 'completed' && order.delivery_type === 'pin_stock' && !isRobuxCardSku(order.primary_sku);
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -49,7 +51,7 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
         )}
       </p>
       <p>
-        {order.delivery_type === 'pin_stock' && status === 'completed' ? kmAdmin.review.pinCheck : TEXTS[status].check}{' '}
+        {takesPin ? kmAdmin.review.pinCheck : TEXTS[status].check}{' '}
         <strong>{kmAdmin.review.noUndo}</strong>
       </p>
       <form onSubmit={handleSubmit} className="space-y-4">
