@@ -8,8 +8,10 @@ use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -83,6 +85,7 @@ class RealBakongDriver implements PaymentInterface
                 'amount' => null,
                 'currency' => null,
                 'transaction_hash' => null,
+                'paid_at' => null,
                 'raw' => (array) $response->json(),
             ];
         }
@@ -95,7 +98,7 @@ class RealBakongDriver implements PaymentInterface
     }
 
     /**
-     * @return array{found: true, external_ref: string|null, amount: string, currency: string, transaction_hash: string, raw: array<string, mixed>}
+     * @return array{found: true, external_ref: string|null, amount: string, currency: string, transaction_hash: string, paid_at: CarbonInterface|null, raw: array<string, mixed>}
      */
     private function found(string $md5Hash, Response $response): array
     {
@@ -118,6 +121,7 @@ class RealBakongDriver implements PaymentInterface
             'amount' => (string) $data['amount'],
             'currency' => (string) $data['currency'],
             'transaction_hash' => (string) $data['hash'],
+            'paid_at' => is_numeric($data['createdDateMs'] ?? null) ? Date::createFromTimestampMs($data['createdDateMs']) : null,
             'raw' => $data,
         ];
     }
@@ -148,7 +152,7 @@ class RealBakongDriver implements PaymentInterface
         }
 
         if ($response->serverError() || $response->status() === 429) {
-            throw new PaymentGatewayException("Bakong answered with status {$response->status()}.");
+            throw new PaymentGatewayException("Bakong answered with status {$response->status()}. {$response->json('responseMessage')}");
         }
 
         return $response;

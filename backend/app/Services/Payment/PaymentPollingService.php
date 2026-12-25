@@ -21,6 +21,8 @@ class PaymentPollingService
 
     private const int GRACE_MINUTES = 15;
 
+    private const int LIMIT_HOURS = 24;
+
     private const string CURSOR_KEY = 'payments.poll.cursor';
 
     private const int CURSOR_SECONDS = 3600;
@@ -39,8 +41,8 @@ class PaymentPollingService
     ) {}
 
     /**
-     * Ask the gateway about unpaid orders until 15 minutes after their expiry, and confirm those that were paid.
-     * An expired order that was paid becomes a late payment in manual review.
+     * Ask the gateway about unpaid orders, also for some time after their expiry, and confirm those that were paid.
+     * An order that was paid after its expiry becomes a late payment in manual review.
      *
      * @return array{checked: int, confirmed: int, errors: int}
      */
@@ -119,11 +121,17 @@ class PaymentPollingService
     }
 
     /**
+     * The orders whose payment can still be found. The 15 minutes after the expiry only start when the gateway has said that
+     * the order is not paid. Otherwise a customer who paid while the gateway was down would lose the money.
+     *
      * @return Builder<Order>
      */
     private function unpaid(): Builder
     {
-        return Order::where('expires_at', '>', now()->subMinutes(self::GRACE_MINUTES))
+        return Order::where('expires_at', '>', now()->subHours(self::LIMIT_HOURS))
+            ->where(fn (Builder $unanswered): Builder => $unanswered
+                ->whereNull('unpaid_confirmed_at')
+                ->orWhere('unpaid_confirmed_at', '>', now()->subMinutes(self::GRACE_MINUTES)))
             ->where(fn (Builder $unpaid): Builder => $unpaid
                 ->where('status', OrderStatus::PendingPayment)
                 ->orWhere(fn (Builder $expired): Builder => $expired
@@ -134,7 +142,10 @@ class PaymentPollingService
 
     private function reportFailure(Order $order, Throwable $e): void
     {
-        Log::warning('payments.poll.failed', ['order_number' => $order->order_number, 'error' => $e->getMessage()]);
+        Log::warning('payments.poll.failed', [
+            'order_number' => $order->order_number,
+            'error' => ($e->getPrevious() ?? $e)->getMessage(),
+        ]);
 
         if ($e instanceof PaymentAccessDeniedException) {
             // A problem with the alert must not stop the polling.
@@ -148,6 +159,10 @@ class PaymentPollingService
         $result = $this->bakong->checkTransactionByMd5($md5Hash, $isCustomerWaiting);
 
         if (! $result['found']) {
+            if ($order->expires_at->isPast() && $order->unpaid_confirmed_at === null) {
+                $order->update(['unpaid_confirmed_at' => now()]);
+            }
+
             return false;
         }
 
@@ -160,7 +175,7 @@ class PaymentPollingService
             'md5_hash' => $md5Hash,
         ];
         $confirmation = $this->confirmation->confirm(
-            ['external_ref' => $order->order_number, ...$payment],
+            ['external_ref' => $order->order_number, 'paid_at' => $result['paid_at'] ?? null, ...$payment],
             ['source' => 'polling', 'external_ref' => $result['external_ref'], ...$payment, 'raw' => $result['raw']],
         );
 

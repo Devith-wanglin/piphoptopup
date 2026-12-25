@@ -20,6 +20,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -129,14 +130,16 @@ class PollPendingPaymentsTest extends TestCase
      * @param  array<string, mixed>  $state
      */
     #[DataProvider('expiredStates')]
-    public function test_an_order_is_not_checked_later_than_fifteen_minutes_after_expiry(array $state): void
+    public function test_an_expired_order_is_not_checked_forever(array $state): void
     {
-        $limit = $this->createOrder(1, [...$state, 'expires_at' => now()->subMinutes(15)]);
-        $older = $this->createOrder(2, [...$state, 'expires_at' => now()->subMinutes(16)]);
+        $unpaid = $this->createOrder(1, [
+            ...$state, 'expires_at' => now()->subMinutes(16), 'unpaid_confirmed_at' => now()->subMinutes(15),
+        ]);
+        $neverAnswered = $this->createOrder(2, [...$state, 'expires_at' => now()->subDay()]);
 
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
 
-        foreach ([$limit, $older] as $order) {
+        foreach ([$unpaid, $neverAnswered] as $order) {
             $this->assertSame(OrderStatus::Failed, $order->fresh()->status);
             $this->assertSame('payment_expired', $order->fresh()->failure_reason);
         }
@@ -239,6 +242,19 @@ class PollPendingPaymentsTest extends TestCase
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
 
         $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+    }
+
+    public function test_the_log_says_why_a_check_failed(): void
+    {
+        $this->createOrder(1);
+        config(['services.bakong.driver' => 'bakong']);
+        Log::spy();
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
+
+        Log::shouldHaveReceived('warning')->once()->with('payments.poll.failed', [
+            'order_number' => 'TKH-20250101-0001', 'error' => 'Bakong driver [bakong] does not exist.',
+        ]);
     }
 
     public function test_a_wrong_amount_goes_to_manual_review(): void

@@ -11,7 +11,7 @@ class PollPendingPaymentsCommand extends Command
 {
     protected $signature = 'payments:poll-pending';
 
-    protected $description = 'Check unpaid orders at the payment gateway, until 15 minutes after expiry, and confirm those that were paid';
+    protected $description = 'Check unpaid orders at the payment gateway, also for some time after expiry, and confirm those that were paid';
 
     public function handle(PaymentPollingService $polling): int
     {

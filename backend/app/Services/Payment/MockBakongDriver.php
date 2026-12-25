@@ -36,6 +36,7 @@ class MockBakongDriver implements PaymentInterface
                 'amount' => null,
                 'currency' => null,
                 'transaction_hash' => null,
+                'paid_at' => null,
                 'raw' => ['mock' => true],
             ];
         }
@@ -48,6 +49,7 @@ class MockBakongDriver implements PaymentInterface
             'amount' => $amount,
             'currency' => $currency,
             'transaction_hash' => hash('sha256', $md5Hash),
+            'paid_at' => null,
             'raw' => ['mock' => true],
         ];
     }
