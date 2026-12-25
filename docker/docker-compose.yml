@@ -70,7 +70,10 @@ services:
       context: ./php
       dockerfile: Dockerfile
     container_name: topup_scheduler
-    command: php artisan schedule:work
+    # A new PHP process every minute reads backend/.env again. schedule:work would give every run the settings from the
+    # start of the container: after a change to BAKONG_DRIVER=real, it would still ask the mock for payments.
+    command: sh -c 'while true; do php artisan schedule:run; sleep 1; done'
+    init: true
     volumes:
       - ../backend:/var/www/backend
     environment:
