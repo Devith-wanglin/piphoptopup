@@ -7,12 +7,14 @@ namespace Tests\Feature\Console;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\TransactionStatus;
+use App\Exceptions\PaymentAccessDeniedException;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Transaction;
 use App\Services\Payment\MockBakongDriver;
+use App\Services\Payment\PaymentAlertService;
 use App\Services\Payment\PaymentConfirmationService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Console\Scheduling\Event;
@@ -226,6 +228,19 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame($second->order_number, Transaction::sole()->external_ref);
     }
 
+    public function test_a_problem_with_the_alert_does_not_stop_the_polling(): void
+    {
+        $order = $this->createOrder(1);
+        $this->mockCheck(fn (): array => throw new PaymentAccessDeniedException('HTTP 401'));
+        $this->mock(PaymentAlertService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('sendAccessDenied')->once()->andThrow(new RuntimeException('The queue is down'));
+        });
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+    }
+
     public function test_a_wrong_amount_goes_to_manual_review(): void
     {
         $order = $this->createOrder(1);
@@ -306,7 +321,7 @@ class PollPendingPaymentsTest extends TestCase
     {
         $events = array_filter(
             $this->app->make(Schedule::class)->events(),
-            fn (Event $event): bool => str_contains((string) $event->command, self::COMMAND),
+            fn (Event $event): bool => $event->description === self::COMMAND,
         );
 
         $this->assertCount(1, $events);
@@ -314,6 +329,12 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame(10, $event->repeatSeconds);
         $this->assertTrue($event->withoutOverlapping);
         $this->assertSame(10, $event->expiresAt);
+
+        $order = $this->createOrder(1);
+        $event->run($this->app);
+
+        $this->assertSame(0, $event->exitCode);
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
     }
 
     private function mockCheck(callable $check): void

@@ -7,6 +7,7 @@ namespace App\Services\Suppliers;
 use App\Enums\OrderStatus;
 use App\Enums\TopixOrderStatus;
 use App\Exceptions\DeliveryPendingException;
+use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\OrderNotFoundException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
@@ -17,17 +18,17 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * Reads what became of the orders that Topix has accepted. Topix calls our webhook, and when that does not happen
- * within three minutes, we ask.
+ * Reads what became of the orders that Topix has accepted. Topix calls our webhook. Until it does, we ask every few
+ * seconds, because a customer is waiting in front of the page, and the webhook cannot reach a computer without a public
+ * address.
  */
 class TopixOrderService
 {
-    private const int ASK_AFTER_MINUTES = 3;
-
     /**
-     * Topix allows 20 requests per minute. The rest is for customers who are ordering.
+     * Topix allows 20 requests per minute. With 6 runs per minute, this uses 12 of them. The rest is for customers who
+     * are ordering.
      */
-    private const int BATCH_SIZE = 12;
+    private const int BATCH_SIZE = 2;
 
     /**
      * After this time, an admin has to look at the order. Robux can wait at Roblox for up to a week.
@@ -49,6 +50,7 @@ class TopixOrderService
      * The caller must have checked the signature.
      *
      * @throws OrderNotFoundException
+     * @throws SupplierException when the code of a gift card is not there yet. Topix sends a webhook again that fails
      */
     public function handleWebhook(string $reference, string $status, ?string $message): void
     {
@@ -81,7 +83,7 @@ class TopixOrderService
                 $isSettled = $this->settle($order, $answer['order_status'], $message, source: 'polling');
             } catch (SupplierException $e) {
                 $summary['errors']++;
-                $isTopixAvailable = $e instanceof PermanentSupplierException;
+                $isTopixAvailable = $e instanceof PermanentSupplierException || $e instanceof DeliveryReportedLaterException;
                 Log::warning('topix.poll.failed', ['order_number' => $order->order_number, 'error' => $e->getMessage()]);
             }
 
@@ -140,16 +142,16 @@ class TopixOrderService
             ->where('status', OrderStatus::Processing)
             ->where('fulfillment_supplier', TopixService::SUPPLIER)
             ->whereNotNull('fulfillment_ref')
-            ->where('paid_at', '<', now()->subMinutes(self::ASK_AFTER_MINUTES))
             ->where('id', '>', (int) Cache::get(self::CURSOR_KEY, 0))
             ->orderBy('id')
-            ->limit(self::BATCH_SIZE)
+            // One more than we ask about, to see whether the next run has something to continue with.
+            ->limit(self::BATCH_SIZE + 1)
             ->get();
+        $batch = $orders->take(self::BATCH_SIZE);
 
-        $reachedTheEnd = $orders->count() < self::BATCH_SIZE;
-        Cache::put(self::CURSOR_KEY, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
+        Cache::put(self::CURSOR_KEY, $orders->count() > self::BATCH_SIZE ? $batch->last()->id : 0, self::CURSOR_SECONDS);
 
-        return $orders;
+        return $batch;
     }
 
     private function hasWaitedTooLong(Order $order): bool

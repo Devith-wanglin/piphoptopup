@@ -11,7 +11,7 @@ class PollPendingTopixOrdersCommand extends Command
 {
     protected $signature = 'topix:poll-pending';
 
-    protected $description = 'Ask Topix about orders that are in processing for more than 3 minutes, and complete or fail them';
+    protected $description = 'Ask Topix about the orders that it has accepted, and complete or fail them';
 
     public function handle(TopixOrderService $orders): int
     {

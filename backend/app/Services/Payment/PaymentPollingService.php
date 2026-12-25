@@ -56,7 +56,8 @@ class PaymentPollingService
                 ]);
 
                 if ($e instanceof PaymentAccessDeniedException) {
-                    $this->alerts->sendAccessDenied();
+                    // A problem with the alert must not stop the polling.
+                    rescue(fn () => $this->alerts->sendAccessDenied());
                 }
 
                 // Every further order would fail too, each after up to 3 tries of 10 seconds.

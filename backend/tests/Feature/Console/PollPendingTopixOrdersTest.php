@@ -83,7 +83,6 @@ class PollPendingTopixOrdersTest extends TestCase
     public static function ordersWithoutAQuestion(): array
     {
         return [
-            'paid less than 3 minutes ago' => [['paid_at' => '2025-01-01 11:57:01']],
             'completed' => [['status' => OrderStatus::Completed]],
             'waits for an admin' => [['status' => OrderStatus::ManualReview]],
             'at another supplier' => [['fulfillment_supplier' => 'nexus']],
@@ -91,22 +90,51 @@ class PollPendingTopixOrdersTest extends TestCase
         ];
     }
 
-    public function test_each_run_asks_about_twelve_orders_and_the_next_run_continues(): void
+    #[DataProvider('queues')]
+    public function test_each_run_asks_about_two_orders_and_the_next_run_continues(int $orders, array $asked): void
     {
-        for ($i = 1; $i <= 14; $i++) {
+        for ($i = 1; $i <= $orders; $i++) {
             $this->sentOrder(['fulfillment_ref' => "TPX-{$i}"]);
         }
         $this->fakeTopix(['/track_order' => fn (): PromiseInterface => $this->tracked('pending')]);
 
-        $this->artisan(self::COMMAND)->expectsOutput('Checked: 12, settled: 0, errors: 0');
-        $this->travel(1)->minutes();
-        $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, settled: 0, errors: 0');
-        $this->travel(1)->minutes();
-        $this->artisan(self::COMMAND)->expectsOutput('Checked: 12, settled: 0, errors: 0');
+        foreach (range(1, 3) as $run) {
+            $this->artisan(self::COMMAND)->assertSuccessful();
+        }
 
-        $asked = array_map(fn (Request $request): string => $request['order_id'], $this->requestsTo('/track_order'));
-        $this->assertCount(14, array_unique($asked));
-        $this->assertSame('TPX-1', $asked[14]);
+        $this->assertSame(
+            $asked,
+            array_map(fn (Request $request): string => $request['order_id'], $this->requestsTo('/track_order')),
+        );
+    }
+
+    /**
+     * @return array<string, array{int, list<string>}>
+     */
+    public static function queues(): array
+    {
+        return [
+            'one order' => [1, ['TPX-1', 'TPX-1', 'TPX-1']],
+            'a full run has no empty run after it' => [2, ['TPX-1', 'TPX-2', 'TPX-1', 'TPX-2', 'TPX-1', 'TPX-2']],
+            'three orders' => [3, ['TPX-1', 'TPX-2', 'TPX-3', 'TPX-1', 'TPX-2']],
+        ];
+    }
+
+    /**
+     * Topix allows 20 questions per minute, and customers who are ordering need some of them.
+     */
+    public function test_a_minute_of_polling_leaves_questions_for_customers(): void
+    {
+        foreach (range(1, 5) as $i) {
+            $this->sentOrder(['fulfillment_ref' => "TPX-{$i}"]);
+        }
+        $this->fakeTopix(['/track_order' => fn (): PromiseInterface => $this->tracked('pending')]);
+
+        foreach (range(1, 6) as $run) {
+            $this->artisan(self::COMMAND)->assertSuccessful();
+        }
+
+        $this->assertLessThanOrEqual(12, count($this->requestsTo('/track_order')));
     }
 
     #[DataProvider('problems')]
@@ -185,16 +213,16 @@ class PollPendingTopixOrdersTest extends TestCase
         Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryFailed);
     }
 
-    public function test_it_is_scheduled_every_minute_without_overlapping(): void
+    public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void
     {
         $events = array_filter(
             $this->app->make(Schedule::class)->events(),
-            fn (Event $event): bool => str_contains((string) $event->command, self::COMMAND),
+            fn (Event $event): bool => $event->description === self::COMMAND,
         );
 
         $this->assertCount(1, $events);
         $event = reset($events);
-        $this->assertSame('* * * * *', $event->expression);
+        $this->assertSame(10, $event->repeatSeconds);
         $this->assertTrue($event->withoutOverlapping);
         $this->assertSame(10, $event->expiresAt);
     }
