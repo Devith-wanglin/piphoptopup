@@ -39,6 +39,7 @@
         <env name="ROBLOX_LOOKUP_DRIVER" value="mock"/>
         <env name="ROBLOX_PIN_DRIVER" value="mock"/>
         <env name="SUPPLIER_DRIVER" value="mock"/>
+        <env name="ROBLOX_STOCK_GROUP_URL" value=""/>
         <!-- Docker sets DB_* and QUEUE_CONNECTION as real variables. $_SERVER outranks <env>, so pin them here too. -->
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>
