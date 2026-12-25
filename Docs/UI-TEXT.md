@@ -43,15 +43,17 @@ No component contains Khmer words of its own.
 | to top up | `បញ្ចូល` | | |
 | to fill in a form | `បំពេញ` | `បញ្ចូល` | That word means "to top up" here |
 | to deliver | `ផ្ញើ` | | |
-| gift card | `កាត Roblox` | | |
-| Robux | `100 Robux` | `កាត` | Robux go into the account. A gift card is a code |
+| gift card | `កាត Roblox` | | With its value: `កាត Roblox 1000 Robux`, `កាត Roblox $10` |
+| Robux that we send to the account | `100 Robux` | `កាត` | They go into the account. A gift card is a code |
 | the product that sends Robux | `Robux Send` | | The name of this service at Roblox and in other shops |
 | the product with the gift cards | `Roblox Gift Card` | | Only where the customer chooses between the two products. Everywhere else, a gift card is `កាត Roblox` |
 | in stock, out of stock for now | `មានស្តុក`, `អស់ស្តុកបណ្តោះអាសន្ន` | | |
 | the account can, cannot buy | `ទិញបាន`, `ធ្វើមិនបាន` | | On the four pictures of Roblox accounts |
 | age of the account | `អាយុគណនី` | `អាយុ` alone | That is the age of the player |
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
-| how a game is delivered, on its card | `តាម ID` (into the account), `កូដ USD` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
+| how a game is delivered, on its card | `តាម ID` (into the account), `លេខកូដ` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
+| how fast a gift card can be used | `ទទួលបានភ្លាមៗ • គ្មានជាប់ Pending` | | Badge on "Roblox Gift Card". Chosen by the owner word for word |
+| how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 1–2 នាទី • Roblox Pending 5–7 ថ្ងៃ` | | Badge on "Robux Send". Chosen by the owner word for word |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |

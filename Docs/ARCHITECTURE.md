@@ -66,7 +66,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
 | Payment | Bakong Open API (KHQR) | v1 | Dynamic QR + md5 verify |
-| Supplier | Topix (MLBB, Free Fire, Robux), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 |
+| Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 |
 | Alerts | Telegram Bot API | - | Admin notifications |
 | Testing | Postman | - | API collections per phase |
 
@@ -84,7 +84,7 @@ This is the development setup (`docker-compose.yml`). For production, see "Produ
 | `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
 | `node` | node:20-alpine | 5173 | `./frontend` | React dev server, forwards `/api` to `nginx` |
 | `queue` | php:8.4-fpm | - | `./backend` | `queue:work` runner |
-| `scheduler` | php:8.4-fpm | - | `./backend` | `schedule:work` runner, polls for payments every 10 seconds and asks Topix about open orders every minute |
+| `scheduler` | php:8.4-fpm | - | `./backend` | Scheduler: asks Bakong about payments and Topix about open orders, both every 10 seconds |
 
 **Network:** all services on one Docker bridge network `app_net`.
 **Persistent volumes:** `mysql_data`, `redis_data` (backed up in production).
@@ -156,6 +156,7 @@ project/
 │   │   │   ├── Roblox/
 │   │   │   │   ├── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
 │   │   │   │   └── Suppliers/
+│   │   │   │       ├── TopixPinSupplier.php      # Buys a gift card in Robux for an order, and reads its code
 │   │   │   │       └── FazerCardsPinSupplier.php # Buys a gift card code for an order when our stock has none
 │   │   │   ├── Notification/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
@@ -291,9 +292,9 @@ project/
       ▼
 [8] Queue worker runs FulfillOrderJob
       │  calls SmileOneService → supplier API
-      │  Gift card: RobloxPinDriver → one code from pin_codes, or bought from FazerCards
+      │  Gift card: RobloxPinDriver → bought from Topix, or one code from pin_codes
       │  Topix: accepts the order and reports the result later → order stays in processing
-      │         POST /api/webhooks/topix, or topix:poll-pending after 3 minutes → [9a], [9b] or [9c]
+      │         POST /api/webhooks/topix, or topix:poll-pending every 10 seconds → [9a], [9b] or [9c]
       ▼
 [9a] Supplier success → order.status = completed
       │  supplier_ref saved
@@ -324,13 +325,13 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 
 **Key design decisions:**
 - `orders` vs `transactions` are separate: one order may have multiple payment attempts.
-- `pin_codes` is the stock of Roblox gift card codes. `code` is encrypted with `APP_KEY`. The encrypted text is different every time, so `code_hash` (HMAC-SHA256 of the code, unique) finds a code that was added twice. A code has a value (`value_usd`) and no package: the SKU of the package (`RBX-PIN-10`) names the value.
+- `pin_codes` is the stock of Roblox gift card codes. `code` is encrypted with `APP_KEY`. The encrypted text is different every time, so `code_hash` (HMAC-SHA256 of the code, unique) finds a code that was added twice. A code has a value (`value_usd`) and no package: the SKU of the package (`RBX-PIN-10`) names the value. `value_usd` is `null` for a card in Robux: the app buys it from Topix for one order, so it is never in the stock.
 - `fulfillment_attempts` has one row for every try to deliver an order, for all games. `orders.fulfillment_method`, `fulfillment_supplier` and `fulfillment_ref` describe the try that worked.
 - `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
 - `orders.fulfillment_request_ref` is the reference that we give to an order at Topix. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the webhook finds the order by it.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
-- `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. `orders.delivered_pin` is not used, because it is not encrypted.
+- `orders.age_verified` is `true` when a Roblox customer confirmed the age of 16. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
@@ -365,8 +366,8 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 
 | Command | Schedule | Runs in | Purpose |
 |---|---|---|---|
-| `payments:poll-pending` | Every 10 seconds, without overlapping | The scheduler process, not the queue | Find payments of unpaid orders |
-| `topix:poll-pending` | Every minute, without overlapping | The scheduler process, not the queue | Find the result of orders that Topix has had for more than 3 minutes. See `API-CONTRACT.md` Section 4.3 |
+| `payments:poll-pending` | Every 10 seconds, without overlapping | Inside the scheduler process, not the queue | Find payments of unpaid orders |
+| `topix:poll-pending` | Every 10 seconds, without overlapping | Inside the scheduler process, not the queue | Find the result of orders that Topix has accepted. See `API-CONTRACT.md` Section 4.3 |
 
 **`payments:poll-pending` steps:**
 1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. Reading an order does this too, but nobody reads it after the customer has closed the page.
@@ -374,8 +375,9 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 3. Ask the gateway about each order with `md5(qr_string)`.
 4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
 
-- **A scheduler process is required.** The `scheduler` container runs `php artisan schedule:work`. Without it, no payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is missed.
-- **Slow on Windows bind mounts:** when the project folder is on a Windows drive, starting PHP took about 34 seconds in our test, so polls run far less often than every 10 seconds. On the container's own disk, a poll took under 1 second.
+- **A scheduler process is required.** In production, the `scheduler` container runs `php artisan schedule:work`. Without it, no payment is found. If it is down until more than 15 minutes after an order expired, a payment of that order is missed.
+- **The scheduler of the dev environment** starts `php artisan schedule:run` again every minute, so it reads a changed `backend/.env` within a minute. With `schedule:work`, every run gets the settings from the start of the container: after a change to `BAKONG_DRIVER=real`, it would still ask the mock and find no payment. Production has no such problem, because Docker starts the containers again for a new setting.
+- **No PHP process of its own for every run:** on a Windows drive, starting PHP can take many seconds. So `routes/console.php` runs both commands with `Schedule::call()` inside the scheduler. An exception then also says what went wrong, and not only "failed with exit code [1]".
 - The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
 - **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues for 15 more minutes. A payment found in that time takes the `late_payment` case: the order becomes `manual_review`, and the admin gets an alert. Nothing is delivered automatically. After the 15 minutes, the order is never checked again.
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
@@ -385,8 +387,9 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 
 **Worker command:**
 ```bash
-php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
+php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
 ```
+The worker reads the settings and the code only when it starts. After a change in development, run `php artisan queue:restart`: Docker starts it again.
 
 **`FulfillOrderJob` steps:**
 1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
@@ -394,7 +397,7 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
 4. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
 5. A `DeliveryPendingException` means that the supplier has the order and is still working on it. The job goes back into the queue and asks again after 1, 2, 3, 5, 10, 15 and 20 minutes. After that, the supplier takes too long and the order counts as failed.
-6. A `DeliveryReportedLaterException` means that the supplier has the order and tells us the result by itself (Topix). The job ends, and the order stays in `processing`. `TopixOrderService` settles it with the webhook or with `topix:poll-pending`, under the same row lock.
+6. A `DeliveryReportedLaterException` means that the supplier has the order and tells us the result by itself (Topix). The job ends, and the order stays in `processing`. `TopixOrderService` settles it with the webhook or with `topix:poll-pending`, under the same row lock. For a gift card, it reads the code from Topix first. Without the code, the order stays open.
 7. After the final failure, the order becomes `manual_review`, and `NotifyAdminJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock` or `unsupported_value`, and nothing was delivered.
 
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
@@ -436,7 +439,7 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
 - The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
 - The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
-- **Roblox PINs:** encrypted in the database, never complete in a log or in the admin panel, and never part of the order status. The customer reads the PIN with `POST /api/orders/{order_number}/pin` and the `public_token` of the order. The token is in the body of the request, not in its address.
+- **Roblox PINs:** encrypted in the database, and never complete in a log or in the admin panel. The order status has the PIN only at the address with the `public_token`, which nobody can guess, and never at the address with the order number. This answer has `Cache-Control: no-store`, the page never saves the PIN on the device, and the production Nginx masks the token in its log.
 - **`APP_KEY` protects the stock.** Without it, no code can be read. After a change of the key, put the old one into `APP_PREVIOUS_KEYS`: codes can then still be read, but a code that was added before the change is no longer recognized as a duplicate.
 
 ---
@@ -474,7 +477,7 @@ interface SupplierInterface {
     public function fulfill(Order $order): array;        // returns { success, supplier_ref, cost_usd? }
 }
 ```
-- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB.
+- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB. Gift cards do not go through `SmileOneService`, see `RobloxPinDriver` below.
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - `TopixSupplierDriver` follows the public documentation of Topix. Two of its answers are special: 409 means that Topix already has this order, and a success only means that Topix has accepted it. The result comes later (Section 7, step 6).
 - `TheNexusSupplierDriver` and `FazerCardsPinSupplier` follow the public OpenAPI descriptions of these suppliers. `SmileOneSupplierDriver` is **unverified**: Smile.one publishes no documentation for resellers. None of them was tried with a real account yet. Settings and SKUs are in `API-CONTRACT.md` Section 7.1.
@@ -483,8 +486,10 @@ interface SupplierInterface {
 - **A real driver sends an order only with `SupplierClient::order()`, or after `SupplierClient::claim()` (Topix).** `FulfillOrderJob` retries after a timeout, and the supplier may already have the order. So `order()` saves `orders.fulfillment_supplier` before the request, and sends the same idempotency key (`Order::idempotencyKey()`) with every try. A supplier that knows no such key gets the order only once. When the supplier has accepted the order, `orders.fulfillment_ref` has its number, and every later try only asks about that order.
 - **When a supplier clearly refuses the first try,** `fulfillment_supplier` is removed again, and an admin can deliver the order in another way. In every other case it stays, also when the settings change, and the order goes to `manual_review` as `delivery_unclear`.
 - To add a supplier: write a driver, add it to `SmileOneService::DRIVERS`, and add its settings to `config/services.php` and to `SupplierClient::REQUIRED_SETTINGS`. If it takes a key in a header and an `Idempotency-Key`, add it to `SupplierClient::KEY_HEADERS` too. Games other than MLBB go into `SmileOneService::GAMES`.
-- `RobloxPinDriver` delivers Roblox gift cards. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder, so production refuses it: new orders answer 503, and paid orders go to `manual_review`.
-- `PinSupplierInterface` is for shops where we buy a code for an order when our own stock has none. `ROBLOX_PIN_SUPPLIER` is `stock` (default, never buys) or `fazercards`. The code is saved in `pin_codes` as `reserved` for this order, so it never enters the stock. The mock driver never buys, and an admin who completes an order by hand never buys either.
+- `RobloxPinDriver` delivers Roblox gift cards. The SKU decides where the code comes from:
+  - **A card in Robux** (`RBX-PIN-1000 Robux`) is always bought from Topix (`TopixPinSupplier`), with the same checks and the same protection against a second order as a top-up.
+  - **A card in USD** (`RBX-PIN-10`) comes from our own stock. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder. So it is refused in production, and everywhere else while payments are real (`BAKONG_DRIVER` is not `mock`): new orders answer 503, and paid orders go to `manual_review`.
+- `PinSupplierInterface` is for shops where we buy a code for one order. For cards in USD, `ROBLOX_PIN_SUPPLIER` is `stock` (default, never buys) or `fazercards` (buys when our own stock has none). A bought code is saved in `pin_codes` as `reserved` for this order, so it never enters the stock. The mock driver never buys, and an admin who completes an order by hand never buys either.
 
 **Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production and `log` elsewhere.
 - `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection, a 429 and a 5xx are tried two more times. A wrong token or chat ID is not. The error text never contains the token.
@@ -498,8 +503,9 @@ SupplierInterface
   │     ├── TopixSupplierDriver     (MLBB, Free Fire, Robux)
   │     ├── SmileOneSupplierDriver
   │     └── TheNexusSupplierDriver
-  ├── RobloxPinDriver         (Roblox gift cards, our own stock)
-  │     └── FazerCardsPinSupplier  (buys a missing code, PinSupplierInterface)
+  ├── RobloxPinDriver         (Roblox gift cards: in Robux from Topix, in USD from our own stock)
+  │     ├── TopixPinSupplier       (buys a card in Robux, PinSupplierInterface)
+  │     └── FazerCardsPinSupplier  (buys a missing card in USD, PinSupplierInterface)
   ├── MooGoldService          (Phase 2+ — backup)
   └── SeagmService            (Phase 2+ — backup)
 ```
@@ -557,7 +563,7 @@ SMILE_ONE_BASE_URL=              # with the region, for example https://www.smil
 SMILE_ONE_UID=
 SMILE_ONE_EMAIL=
 SMILE_ONE_API_KEY=
-ROBLOX_PIN_DRIVER=mock           # mock | stock; production refuses mock
+ROBLOX_PIN_DRIVER=mock           # mock | stock; only for gift cards in USD. mock is refused with real payments
 ROBLOX_PIN_SUPPLIER=stock        # stock | fazercards; fazercards buys a code when our stock has none
 FAZERCARDS_BASE_URL=https://api.fzr.cards/api/v2
 FAZERCARDS_API_KEY=
@@ -677,14 +683,14 @@ $admin->tokens()->delete();
 
 ### Useful artisan commands
 ```bash
-php artisan queue:restart             # reload workers after deploy
+php artisan queue:restart             # after every change of the code or of backend/.env: the worker keeps the old ones
 php artisan queue:failed              # list failed jobs
 php artisan queue:retry all           # retry failed jobs
 php artisan schedule:work             # payment polling every 10 seconds
 php artisan payments:poll-pending     # check pending payments once
 php artisan topix:check               # balance and player check at Topix, never orders anything
 php artisan topix:poll-pending        # ask Topix once about orders without a result
-php artisan db:seed --class=TopixPackageSeeder  # add a package for everything that Topix sells. Only Robux are on sale at once
+php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that Topix sells, switch off what it cannot deliver
 ```
 
 **Production notes:**
@@ -702,7 +708,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add a package for everything t
 | Component | Phase 1 (MLBB) | Phase 2 (Free Fire) | Phase 3 (Roblox) |
 |---|---|---|---|
 | Payment | Bakong KHQR | Bakong KHQR | Bakong KHQR |
-| Supplier | Topix, The Nexus or Smile.one | Topix | Topix (Robux), own PIN stock, FazerCards (gift cards) |
+| Supplier | Topix, The Nexus or Smile.one | Topix | Topix (Robux, gift cards in Robux), own PIN stock or FazerCards (gift cards in USD) |
 | Tables | base 5 tables | base (no change) | + `pin_codes`, `fulfillment_attempts` |
 | Services | `MlbbService` | + `FreeFireService` | + `PinStockService`, `RobloxPinDriver`, `RobloxService`, `RobloxProfileService` |
 | Jobs | `FulfillOrderJob` | same | same |
@@ -711,7 +717,7 @@ php artisan db:seed --class=TopixPackageSeeder  # add a package for everything t
 | Age | none | none | customer confirms 16+ |
 | PIN handling | none | none | encrypted, locked |
 | Regions | Global / KH | KH / SG / MY / PH | Global |
-| Delivery time | up to 3 minutes | up to 3 minutes | gift card 1–5s, Robux up to 7 days |
+| Delivery time | up to 3 minutes | up to 3 minutes | gift card up to 3 minutes, Robux up to 7 days |
 
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
 **Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
@@ -730,9 +736,9 @@ php artisan db:seed --class=TopixPackageSeeder  # add a package for everything t
 | `POST` | `/api/roblox/lookup` | 3 | Fetch name, picture and age of a Roblox account by username, for Robux |
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
-| `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status |
-| `GET` | `/api/orders/{order_number}` | 1 | Same answer, deprecated: order numbers can be guessed |
-| `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `public_token` |
+| `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status. For a gift card, it has the code |
+| `GET` | `/api/orders/{order_number}` | 1 | Same answer without the code of a gift card, deprecated: order numbers can be guessed |
+| `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `public_token`. Deprecated: the order status has it |
 
 ### Webhooks and monitoring
 | Method | Endpoint | Phase | Purpose |

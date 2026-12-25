@@ -172,15 +172,15 @@ All containers must be `running`, and `nginx`, `php`, `mysql` and `redis` must b
 | `GameSeeder` | Creates the games | Careful: it makes every game active again |
 | `PackageSeeder` | Creates the packages with **placeholder prices**. It never changes an existing package | Safe |
 
-**The packages of Topix** are not part of it. This asks Topix what it sells, and adds a package for each product. **Robux are on sale right after it**, and all other new packages are inactive:
+**The packages of Topix** are not part of it. This asks Topix what it sells, and adds a package for each product. **All of them are on sale right after it.** Every package that Topix cannot deliver is switched off, such as the ones with placeholder prices:
 ```bash
 dc exec php php artisan db:seed --class=TopixPackageSeeder --force
 ```
-You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused.
+You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused. After an update from a version before 25 December 2026, run it once: it also adds the Roblox gift cards.
 
 **Right after the first start**
 1. Log in at `https://<domain>/admin`.
-2. Switch off all packages with placeholder prices, because Topix does not know their SKUs. Check the names and prices of the new ones, and switch on what you sell. If you do not sell Robux yet, press `ផ្អាកលក់` on `/admin/packages?game=roblox`. Read "Robux Send" in `PRD-Phase3-Roblox.md` first.
+2. Check the names and prices of the packages, and switch off what you do not want to sell. If you do not sell Robux yet, press `ផ្អាកលក់` on `/admin/packages?game=roblox`. Read "Robux Send" in `PRD-Phase3-Roblox.md` first.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
 4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
 
@@ -201,13 +201,13 @@ dc exec php php artisan payments:check-gateway
 # Topix: balance and one player check. It orders nothing
 dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zone>
 
-# The payment check must run every 10 seconds, and topix:poll-pending every minute
+# payments:poll-pending and topix:poll-pending must both run every 10 seconds
 dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
-- Look at the log after this order: `topix.report` with the source `webhook` means that the webhook works. With the source `polling`, results only arrive after 3 minutes, so check the webhook address and `TOPIX_WEBHOOK_SECRET`.
+- Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
 - Test an alert: an order in manual review must send a Telegram message.
 
 ---
@@ -218,7 +218,7 @@ Both run as containers, and Docker does what Supervisor would do: it starts them
 
 | Container | Command | Without it |
 |---|---|---|
-| `queue` | `php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --max-time=3600` | Paid orders are not delivered, and no alert is sent |
+| `queue` | `php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1 --max-time=3600` | Paid orders are not delivered, and no alert is sent |
 | `scheduler` | `php artisan schedule:work` | No payment is found, and nobody asks Topix when a webhook is missing. If it is down until more than 15 minutes after an order expired, a payment of that order is never found |
 
 - `queue` stops once per hour on purpose, to give memory back. Docker starts it again at once.
@@ -228,7 +228,7 @@ Both run as containers, and Docker does what Supervisor would do: it starts them
 **Without Docker** (PHP directly on the server), use Supervisor for both, in `/etc/supervisor/conf.d/topupkh.conf`:
 ```ini
 [program:topupkh-queue]
-command=php /var/www/backend/artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --max-time=3600
+command=php /var/www/backend/artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1 --max-time=3600
 user=www-data
 autostart=true
 autorestart=true
@@ -348,7 +348,7 @@ curl -s https://topupkh.com/healthz
 | Only the check of Roblox accounts answers 503, for a moment | Roblox allows about 30 new accounts per minute for one server. It works again in the next minute |
 | Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: run `TopixPackageSeeder` |
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
-| Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks after 3 minutes, and after 20 minutes an admin gets an alert (Robux: 8 days) |
+| Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |
 | Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway` |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |

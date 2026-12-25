@@ -40,7 +40,7 @@ POST /api/freefire/lookup   → { valid, nickname, uid, server, region }
 Free Fire has the same blockers as Phase 1. The complete list is in `PRD-Phase1-MLBB.md`. Two of them are new:
 - The mock lookup and the mock delivery must be replaced. Topix can do both (`FREE_FIRE_LOOKUP_DRIVER=topix` and `SUPPLIER_DRIVER=topix`, with its product `freefire_sg` for the SG server). With the mock driver, production lookups and orders for Free Fire return 503.
 - Topix does not say from which region an account is. Check with real Cambodian accounts that `freefire_sg` finds and tops them up.
-- The package prices are placeholders until the real list of the supplier is known.
+- The packages of `PackageSeeder` have placeholder prices and SKUs that no supplier knows. `php artisan db:seed --class=TopixPackageSeeder` adds the products of Topix (`freefire_sg:100`) and switches the placeholders off.
 
 ## Definition of Done
 Both games live, shared order flow, admin can filter by game
