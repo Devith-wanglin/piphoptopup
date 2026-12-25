@@ -70,8 +70,8 @@ const km = {
 
   roblox: {
     product: 'ជ្រើសរើសអ្វីដែលអ្នកចង់ទិញ',
-    giftCardBadge: 'ទទួលបានភ្លាមៗ • គ្មានជាប់ Pending',
-    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯងនៅ roblox.com/redeem។ ប្រើ Robux បានភ្លាមៗ។',
+    giftCardBadge: '1–3 នាទី • គ្មានជាប់ Pending',
+    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯងនៅ roblox.com/redeem។ បំពេញរួច ប្រើ Robux បានភ្លាមៗ។',
     howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',

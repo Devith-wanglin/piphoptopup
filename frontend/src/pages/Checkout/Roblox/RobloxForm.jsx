@@ -8,8 +8,9 @@ import { isRobux } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
 import RobuxForm from './RobuxForm';
 
-// On a phone, "1–2 minutes" would break after the dash and then read like "2 minutes".
-const RANGE = /(\d+–\d+ \S+)/;
+// On a phone, the badges break into lines. "1–2 minutes" could then read like "2 minutes",
+// and "not stuck in Pending" like "stuck in Pending".
+const TOGETHER = /(\d+–\d+ \S+|\S+ Pending$)/;
 
 const listProducts = (hasRobux) => [
   {
@@ -76,7 +77,7 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
                   className="justify-start text-balance rounded-lg px-2 text-left"
                 >
                   <span>
-                    {badge.split(RANGE).map((part, index) =>
+                    {badge.split(TOGETHER).map((part, index) =>
                       index % 2 ? (
                         <span key={part} className="whitespace-nowrap">
                           {part}
