@@ -25,7 +25,7 @@ class MockBakongDriver implements PaymentInterface
         ];
     }
 
-    public function checkTransactionByMd5(string $md5Hash): array
+    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
     {
         $qrString = config('services.bakong.mock_paid') ? $this->findUnpaidQr($md5Hash) : null;
 

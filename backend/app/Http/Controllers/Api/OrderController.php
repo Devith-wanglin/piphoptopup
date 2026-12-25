@@ -9,6 +9,7 @@ use App\Http\Requests\CreateOrderRequest;
 use App\Http\Requests\ShowOrderPinRequest;
 use App\Services\Orders\OrderPinService;
 use App\Services\Orders\OrderService;
+use App\Services\Payment\PaymentPollingService;
 use Illuminate\Http\JsonResponse;
 
 class OrderController extends Controller
@@ -31,8 +32,10 @@ class OrderController extends Controller
         return response()->json(['data' => $service->getOrder($orderNumber)], 200);
     }
 
-    public function showByToken(string $publicToken, OrderService $service): JsonResponse
+    public function showByToken(string $publicToken, PaymentPollingService $payments, OrderService $service): JsonResponse
     {
+        $payments->checkNow($publicToken);
+
         // The answer can have a gift card code, so no browser may keep a copy.
         return response()->json(['data' => $service->getOrderByToken($publicToken)], 200)->header('Cache-Control', 'no-store');
     }

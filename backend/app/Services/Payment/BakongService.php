@@ -44,9 +44,9 @@ class BakongService implements PaymentInterface
         return $payment;
     }
 
-    public function checkTransactionByMd5(string $md5Hash): array
+    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
     {
-        return $this->driver()->checkTransactionByMd5($md5Hash);
+        return $this->driver()->checkTransactionByMd5($md5Hash, $isCustomerWaiting);
     }
 
     /**

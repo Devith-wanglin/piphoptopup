@@ -281,6 +281,64 @@ class RealBakongDriverTest extends TestCase
         Queue::assertPushed(NotifyAdminJob::class, 2);
     }
 
+    public function test_the_status_of_an_order_finds_its_payment_without_a_scheduler(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Queue::fake();
+        $order = $this->pendingOrder('qr-1');
+        Http::fake([self::CHECK_URL => Http::sequence()->push(self::NOT_FOUND)->push(self::PAID)]);
+
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        // Bakong is asked at most every 5 seconds, no matter how often the page asks us.
+        $this->travel(4)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        Http::assertSentCount(1);
+
+        $this->travel(2)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'paid');
+        $this->travel(6)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'paid');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request): bool => $request->data() === ['md5' => md5('qr-1')]);
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+    }
+
+    public function test_a_gateway_that_is_down_never_breaks_or_delays_the_status_of_an_order(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        [$first, $second] = [$this->pendingOrder('qr-1'), $this->pendingOrder('qr-2')];
+        $tries = 0;
+        Http::fake(function () use (&$tries): never {
+            $tries++;
+
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        });
+
+        $this->getJson("/api/orders/t/{$first->public_token}")->assertOk()->assertJsonPath('data.status', 'pending_payment');
+        $this->getJson("/api/orders/t/{$second->public_token}")->assertOk()->assertJsonPath('data.status', 'pending_payment');
+        $this->assertSame(1, $tries);
+
+        $this->travel(31)->seconds();
+        $this->getJson("/api/orders/t/{$second->public_token}")->assertOk();
+        $this->assertSame(2, $tries);
+    }
+
+    /**
+     * Order numbers can be guessed, so nobody may use them to send requests to the bank.
+     */
+    public function test_the_status_by_order_number_does_not_ask_the_gateway(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Http::fake();
+
+        $this->getJson("/api/orders/{$this->pendingOrder('qr-1')->order_number}")->assertJsonPath('data.status', 'pending_payment');
+
+        Http::assertNothingSent();
+    }
+
     public function test_the_gateway_check_command_reports_a_working_token(): void
     {
         Http::fake([self::CHECK_URL => Http::response(self::NOT_FOUND)]);

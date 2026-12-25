@@ -22,6 +22,8 @@ class RealBakongDriver implements PaymentInterface
 {
     private const int TIMEOUT_SECONDS = 10;
 
+    private const int TIMEOUT_SECONDS_FOR_CUSTOMERS = 3;
+
     /**
      * Waiting time before the second and the third try.
      */
@@ -62,9 +64,9 @@ class RealBakongDriver implements PaymentInterface
     /**
      * @throws PaymentGatewayException when no other order can be checked right now either
      */
-    public function checkTransactionByMd5(string $md5Hash): array
+    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
     {
-        $response = $this->post('/v1/check_transaction_by_md5', ['md5' => $md5Hash]);
+        $response = $this->post('/v1/check_transaction_by_md5', ['md5' => $md5Hash], $isCustomerWaiting);
         $errorCode = $response->json('errorCode');
 
         if ($response->json('responseCode') === 0) {
@@ -125,14 +127,14 @@ class RealBakongDriver implements PaymentInterface
      *
      * @throws PaymentGatewayException
      */
-    private function post(string $path, array $body): Response
+    private function post(string $path, array $body, bool $isCustomerWaiting): Response
     {
         try {
             $response = Http::baseUrl((string) config('services.bakong.api_url'))
                 ->withToken($this->token())
                 ->acceptJson()
-                ->timeout(self::TIMEOUT_SECONDS)
-                ->retry(self::RETRY_MILLISECONDS, when: $this->isTemporary(...), throw: false)
+                ->timeout($isCustomerWaiting ? self::TIMEOUT_SECONDS_FOR_CUSTOMERS : self::TIMEOUT_SECONDS)
+                ->retry($isCustomerWaiting ? [] : self::RETRY_MILLISECONDS, when: $this->isTemporary(...), throw: false)
                 ->post($path, $body);
         } catch (ConnectionException $e) {
             throw new PaymentGatewayException('Bakong could not be reached.', previous: $e);

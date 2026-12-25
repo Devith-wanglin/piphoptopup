@@ -25,6 +25,12 @@ class PaymentPollingService
 
     private const int CURSOR_SECONDS = 3600;
 
+    private const string PAUSE_KEY = 'payments.check-now.paused';
+
+    private const int PAUSE_SECONDS = 30;
+
+    private const int CHECK_NOW_SECONDS = 5;
+
     public function __construct(
         private readonly BakongService $bakong,
         private readonly PaymentConfirmationService $confirmation,
@@ -50,15 +56,7 @@ class PaymentPollingService
                 $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
             } catch (Throwable $e) {
                 $summary['errors']++;
-                Log::warning('payments.poll.failed', [
-                    'order_number' => $order->order_number,
-                    'error' => $e->getMessage(),
-                ]);
-
-                if ($e instanceof PaymentAccessDeniedException) {
-                    // A problem with the alert must not stop the polling.
-                    rescue(fn () => $this->alerts->sendAccessDenied());
-                }
+                $this->reportFailure($order, $e);
 
                 // Every further order would fail too, each after up to 3 tries of 10 seconds.
                 if ($e instanceof PaymentGatewayException) {
@@ -71,6 +69,36 @@ class PaymentPollingService
     }
 
     /**
+     * Ask the gateway about one order while its customer is looking at it, so that a payment is found within seconds even
+     * without a scheduler. Whatever the gateway does, the customer still gets the status of the order.
+     */
+    public function checkNow(string $publicToken): void
+    {
+        // The mock would report every order as paid.
+        if (config('services.bakong.driver') !== 'real' || Cache::has(self::PAUSE_KEY)) {
+            return;
+        }
+
+        $order = $this->unpaid()->where('public_token', $publicToken)->first();
+
+        // The page asks every 3 seconds, and a customer can have it open more than once.
+        if ($order === null || ! Cache::add("payments.check-now.{$order->id}", true, self::CHECK_NOW_SECONDS)) {
+            return;
+        }
+
+        try {
+            $this->checkOrder($order, isCustomerWaiting: true);
+        } catch (Throwable $e) {
+            $this->reportFailure($order, $e);
+
+            // Every waiting customer blocks a PHP process until the timeout, so a gateway that is down could stop the shop.
+            if ($e instanceof PaymentGatewayException) {
+                Cache::put(self::PAUSE_KEY, true, self::PAUSE_SECONDS);
+            }
+        }
+    }
+
+    /**
      * Oldest orders first. Each run continues where the last one stopped, because otherwise 50 abandoned
      * orders would keep every newer order from being checked until they expire.
      *
@@ -78,13 +106,7 @@ class PaymentPollingService
      */
     private function nextBatch(): Collection
     {
-        $orders = Order::where('expires_at', '>', now()->subMinutes(self::GRACE_MINUTES))
-            ->where(fn (Builder $unpaid): Builder => $unpaid
-                ->where('status', OrderStatus::PendingPayment)
-                ->orWhere(fn (Builder $expired): Builder => $expired
-                    ->where('status', OrderStatus::Failed)
-                    ->where('failure_reason', OrderService::REASON_PAYMENT_EXPIRED)))
-            ->whereNotNull('qr_string')
+        $orders = $this->unpaid()
             ->where('id', '>', (int) Cache::get(self::CURSOR_KEY, 0))
             ->orderBy('id')
             ->limit(self::BATCH_SIZE)
@@ -96,10 +118,34 @@ class PaymentPollingService
         return $orders;
     }
 
-    private function checkOrder(Order $order): bool
+    /**
+     * @return Builder<Order>
+     */
+    private function unpaid(): Builder
+    {
+        return Order::where('expires_at', '>', now()->subMinutes(self::GRACE_MINUTES))
+            ->where(fn (Builder $unpaid): Builder => $unpaid
+                ->where('status', OrderStatus::PendingPayment)
+                ->orWhere(fn (Builder $expired): Builder => $expired
+                    ->where('status', OrderStatus::Failed)
+                    ->where('failure_reason', OrderService::REASON_PAYMENT_EXPIRED)))
+            ->whereNotNull('qr_string');
+    }
+
+    private function reportFailure(Order $order, Throwable $e): void
+    {
+        Log::warning('payments.poll.failed', ['order_number' => $order->order_number, 'error' => $e->getMessage()]);
+
+        if ($e instanceof PaymentAccessDeniedException) {
+            // A problem with the alert must not stop the polling.
+            rescue(fn () => $this->alerts->sendAccessDenied());
+        }
+    }
+
+    private function checkOrder(Order $order, bool $isCustomerWaiting = false): bool
     {
         $md5Hash = $this->bakong->transactionMd5($order);
-        $result = $this->bakong->checkTransactionByMd5($md5Hash);
+        $result = $this->bakong->checkTransactionByMd5($md5Hash, $isCustomerWaiting);
 
         if (! $result['found']) {
             return false;
