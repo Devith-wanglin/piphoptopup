@@ -54,7 +54,7 @@ jobs:
           found=$(git grep -nIE "${shapes[@]}") || [ $? -eq 1 ]
 
           # The keys of the suppliers have no known shape. The example files must leave all keys empty.
-          filled=$(git grep -nIE '^[A-Z0-9_]*(TOKEN|SECRET|API_KEY|APP_KEY|ACCESS_KEY|KEY_ID)=[^[:space:]]' -- '*.example') || [ $? -eq 1 ]
+          filled=$(git grep -nIE '^[A-Z0-9_]*(TOKEN|SECRET|SECRET_KEY|API_KEY|APP_KEY|ACCESS_KEY|KEY_ID)=[^[:space:]]' -- '*.example') || [ $? -eq 1 ]
 
           if [ -n "$found$filled" ]; then
             # File and line only, so that the secret is not copied into the log.
