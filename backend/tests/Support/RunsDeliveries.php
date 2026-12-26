@@ -31,19 +31,35 @@ trait RunsDeliveries
     {
         config(['queue.default' => 'database']);
         FulfillOrderJob::dispatch($order);
-        $waited = 0;
-
-        for ($try = 1; $availableAt = DB::table('jobs')->where('queue', 'high')->value('available_at'); $try++) {
-            $this->assertLessThanOrEqual(10, $try, 'The delivery does not end.');
-            $seconds = max(0, $availableAt - now()->timestamp);
-            $waited += $seconds;
-            $this->travel($seconds)->seconds();
-            $this->artisan('queue:work', ['--once' => true, '--queue' => 'high', '--sleep' => 0]);
-        }
-
+        $waits = $this->work('high');
+        $this->assertLessThanOrEqual(10, count($waits), 'The delivery does not end.');
         $order->refresh();
 
-        return $waited;
+        return array_sum($waits);
+    }
+
+    /**
+     * Runs the worker until the queue is empty, and skips the time between the tries.
+     *
+     * @return list<int> the seconds before every try
+     */
+    private function work(string $queue): array
+    {
+        $waits = [];
+
+        while (($availableAt = DB::table('jobs')->where('queue', $queue)->min('available_at')) !== null) {
+            $this->assertLessThan(30, count($waits), "The queue [{$queue}] does not end.");
+            $waits[] = $seconds = max(0, $availableAt - now()->timestamp);
+            $this->travel($seconds)->seconds();
+            $this->workOnce($queue);
+        }
+
+        return $waits;
+    }
+
+    private function workOnce(string $queue): void
+    {
+        $this->artisan('queue:work', ['--once' => true, '--queue' => $queue, '--sleep' => 0]);
     }
 
     /**

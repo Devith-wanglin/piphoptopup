@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Enums\AdminAlert;
+use App\Exceptions\NotificationRateLimitedException;
 use App\Services\Notification\TelegramService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -13,7 +14,12 @@ class NotifyAdminJob implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 2;
+    public int $maxExceptions = 2;
+
+    /**
+     * Waiting for the rate limit of Telegram counts as a try too, so this is the number of waits and of exceptions together.
+     */
+    public int $tries = 25;
 
     /**
      * The Telegram driver may need 32 seconds: three requests of 10 seconds and the waits between them.
@@ -40,6 +46,10 @@ class NotifyAdminJob implements ShouldQueue
             $lines[] = "{$name}: ".($value ?? '-');
         }
 
-        $telegram->send(implode("\n", $lines));
+        try {
+            $telegram->send(implode("\n", $lines));
+        } catch (NotificationRateLimitedException $e) {
+            $this->release($e->retryAfter);
+        }
     }
 }
