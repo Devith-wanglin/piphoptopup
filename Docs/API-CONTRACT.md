@@ -760,7 +760,7 @@ md5_hash = md5(external_ref + "|" + amount + "|" + currency + "|" + BAKONG_WEBHO
 |---|---|---|---|
 | Same `external_ref` and same `transaction_hash` already stored | none | unchanged | none |
 | Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
-| `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob` |
+| `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob`, and `SendOrderTelegramNotificationJob` after the commit |
 | `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review`, flagged | `NotifyAdminJob` |
 | `failed` or `manual_review` (late payment) | `late_payment` | `manual_review`, flagged when the amount is wrong | `NotifyAdminJob` |
 | `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
@@ -1588,6 +1588,26 @@ curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftca
 curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftcards/cards?category_id=<category_id>'
 ```
 
+### 7.2 Telegram Messages
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | from @BotFather, and the ID of the chat | The bot, and the chat or group of the admins. A group has a negative number |
+| `TG_DRIVER` | `log`, `real` | Empty means `real` as soon as the token and the chat ID are set. Production refuses `log` |
+| `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` (default), `false` | A message for every paid and every delivered order. `false` stops only these two: a failed or unclear delivery is always reported |
+
+| Message | When | What it says |
+|---|---|---|
+| `PAID` | The order becomes `paid` | Order, package, player, ID, zone, amount in USD and KHR, gateway, payment reference, Bakong MD5 |
+| `DELIVERED` | The order becomes `completed` by the supplier | Order, package, player, supplier and its reference. Never the code of a gift card |
+| `FAILED` | The delivery failed | What to do now, then the order, the amount, the supplier that has got the order and its reference, `status`, `failure_reason` and the error |
+| `DELIVERY UNCLEAR` | `failure_reason` becomes `delivery_unclear` | The same. Look at the supplier before you deliver by hand or pay the money back |
+
+- `Payment ref` is the transaction hash of Bakong. AnajakPay does not tell this hash, so it is `orders.payment_ref` there. `Bakong MD5` finds the payment at Bakong in both cases (`check_transaction_by_md5`).
+- Every message is sent once. When the supplier reports another result later, that result gets its own message.
+- Late, wrong and repeated payments have their own alerts and send no `PAID`.
+- After a change of a setting, run `php artisan queue:restart`, because the worker reads the settings only when it starts.
+
 ---
 
 ## 8. End-to-End Sequence (Phase 1 reference)
@@ -1701,6 +1721,7 @@ sequenceDiagram
 | v1.4.1 | 2026-12-25 | 3 | No new field. `robux_paused: false` (5.9) also switches the Robux packages on when all of them are inactive. `TopixPackageSeeder` creates Robux packages active (7.1) |
 | v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3). Reading an open order by its `public_token` also asks Bakong about it (2.4). A payment that was made in time is delivered even when it is found after `expires_at`, for example after an outage of Bakong (4.2) |
 | v1.6 | 2026-12-26 | 3 | Payments with AnajakPay (`BAKONG_DRIVER=anajakpay`, 4.4), and `POST /api/webhooks/anajakpay`. No new field: `payment.method`, `payment_method` and `gateway` can now be `anajakpay`, and `expires_at` can be only 3 minutes away. An order stays with the gateway that made its QR (4.2). The `note` of an expired order no longer names 30 minutes. The frontend asks every 2.5 seconds (2.4) |
+| v1.6.1 | 2026-12-26 | 3 | No new field. Telegram messages about paid, delivered and failed orders (7.2), with the setting `TELEGRAM_ORDER_ALERTS_ENABLED` |
 
 ---
 
