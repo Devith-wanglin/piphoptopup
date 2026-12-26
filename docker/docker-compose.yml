@@ -75,7 +75,9 @@ services:
     container_name: topup_scheduler
     # A new PHP process every minute reads backend/.env again. schedule:work would give every run the settings from the
     # start of the container: after a change to BAKONG_DRIVER=real, it would still ask the mock for payments.
-    command: sh -c 'while true; do php artisan schedule:run; sleep 1; done'
+    # A stop can kill a run that holds the overlap lock, and then nobody would ask about payments for 10 minutes. So the first
+    # command releases it.
+    command: sh -c 'php artisan schedule:clear-cache; while true; do php artisan schedule:run; sleep 1; done'
     init: true
     volumes:
       - ../backend:/var/www/backend

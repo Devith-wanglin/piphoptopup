@@ -243,7 +243,7 @@ redirect_stderr=true
 stdout_logfile=/var/log/topupkh-queue.log
 
 [program:topupkh-scheduler]
-command=php /var/www/backend/artisan schedule:work
+command=sh -c "php /var/www/backend/artisan schedule:clear-cache; exec php /var/www/backend/artisan schedule:work"
 user=www-data
 autostart=true
 autorestart=true
