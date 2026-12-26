@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentUnavailableException;
+use App\Exceptions\UnreadablePaymentException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
 use Illuminate\Contracts\Container\Container;
@@ -65,7 +66,9 @@ class BakongService implements PaymentInterface
             // While a customer waits, there is only one short try. That can fail without a real problem.
             if (! $isCustomerWaiting || $e instanceof PaymentAccessDeniedException) {
                 // A problem with the alert must not stop the polling.
-                rescue(fn () => $this->alerts->sendGatewayProblem($driver, $e));
+                rescue(fn () => $e instanceof UnreadablePaymentException
+                    ? $this->alerts->sendUnreadablePayment($order, $e)
+                    : $this->alerts->sendGatewayProblem($driver, $e));
             }
 
             throw $e;

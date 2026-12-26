@@ -6,7 +6,9 @@ namespace App\Services\Payment;
 
 use App\Enums\AdminAlert;
 use App\Exceptions\PaymentAccessDeniedException;
+use App\Exceptions\UnreadablePaymentException;
 use App\Jobs\NotifyAdminJob;
+use App\Models\Order;
 use Illuminate\Support\Facades\RateLimiter;
 use Throwable;
 
@@ -43,6 +45,22 @@ class PaymentAlertService
             1,
             fn () => NotifyAdminJob::dispatch($alert, ['gateway' => $gateway, 'error' => ($e->getPrevious() ?? $e)->getMessage()]),
             3600,
+        );
+    }
+
+    /**
+     * This customer may have paid. So every such order has its own message, and only one, although it is asked about for a day.
+     */
+    public function sendUnreadablePayment(Order $order, UnreadablePaymentException $e): void
+    {
+        RateLimiter::attempt(
+            "admin-alert:unreadable-payment:{$order->order_number}",
+            1,
+            fn () => NotifyAdminJob::dispatch(
+                AdminAlert::UnreadablePayment,
+                ['order_number' => $order->order_number, 'error' => $e->getMessage()],
+            ),
+            86400,
         );
     }
 

@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
  */
 class PaymentConfirmationService
 {
-    private const array CURRENCIES = ['USD', 'KHR'];
+    public const array CURRENCIES = ['USD', 'KHR'];
 
     public function __construct(
         private readonly PaymentAlertService $alerts,

@@ -812,11 +812,13 @@ We found no webhook in the Bakong material we could read, and no webhook reaches
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
 - Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
-- It then checks up to 50 orders, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
+- It then checks up to 50 orders of each gateway, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
 - **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
 - An expired order is checked for 15 more minutes from the first clear "not paid" of the gateway after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of the gateway or of the scheduler does not lose a payment.
-- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay names no time, but its QR cannot be paid after `expires_at`, so its payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
+- AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: after the 15 minutes, every run asks again about one of its expired orders, chosen at random, until 24 hours after `expires_at`.
+- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay names no time, so its payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
 - One failed check is logged and does not stop the others. When a gateway itself does not answer, the run skips its other orders, and the next run starts with the next order. The orders of the other gateway are still checked. The admin gets one alert per hour (`payment_gateway_down`, or `payment_access_denied` for a wrong key).
+- An answer that we cannot read, such as "paid" without an amount, is never "paid" and never "not paid". The admin gets one alert for each such order (`unreadable_payment`), because its customer may have paid.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
 - A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
 - **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
@@ -916,7 +918,7 @@ AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when i
 | Setting | Meaning |
 |---|---|
 | `ANAJAKPAY_BASE_URL` | `https://anajakpay.com` (default) |
-| `ANAJAKPAY_API_KEY` | The "Profile ID" in the portal. It is a part of every address, so no address is ever logged |
+| `ANAJAKPAY_API_KEY` | The "Profile ID" in the portal. It is a part of every address, so the log and the alerts show `***` in its place |
 | `ANAJAKPAY_SECRET_KEY` | The "Secret Key". It signs our requests and their webhooks |
 | `ANAJAKPAY_TIMEOUT` | Seconds until a request counts as failed (default 10). A check while a customer waits ends after 3 |
 | `BAKONG_ACCOUNT_ID` | The account that must get the money. A QR for another account is refused |
@@ -934,7 +936,7 @@ currency        USD                           not a part of the hash
 hash            sha1(secret + transaction_id + amount + success_url + remark)
 ```
 - Only `data.qr` of the answer is used. The page draws the picture itself.
-- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC), pay into `BAKONG_ACCOUNT_ID`, in USD, and exactly `amount_usd`. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert.
+- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC), pay into `BAKONG_ACCOUNT_ID`, in USD, and exactly `amount_usd`. It must not have expired, and no other order may have it. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert.
 - `expires_at` is the time in the QR, or 3 minutes when it has none.
 
 **Ask for the payment** (4.2)
@@ -944,8 +946,9 @@ transaction_id, hash = sha1(secret + transaction_id)
 ```
 | Answer | Meaning |
 |---|---|
-| `responseCode` 0 and `data.status` `success` | Paid. `data.amount` is compared with the order |
-| `data.status` `pending`, `failed` or `expired`, or "Transaction Not Found" | Not paid |
+| `responseCode` 0 and `data.status` `success`, with an amount in USD or KHR | Paid. `data.amount` is compared with the order |
+| `data.status` `pending`, `failed` or `expired`, or a message such as "Transaction Not Found" | Not paid |
+| Another status, or another message about the transaction | Not understood: `unreadable_payment`. The other orders are still checked |
 | Any other `responseCode`, for example "Merchant Profile Not Found" | Wrong keys: `payment_access_denied` |
 | 429, 5xx, no answer | The gateway is down: `payment_gateway_down`. Never "not paid" |
 
@@ -958,7 +961,7 @@ hash = hex(SHA-256(secret + req_time + transaction_id + amount + status))
 ```
 Enter `https://<your-domain>/api/webhooks/anajakpay` as the webhook address in their portal.
 
-1. Check the hash → missing or wrong → **401** `WEBHOOK_INVALID_SIGNATURE`. An amount such as 12.50 is accepted in the hash as `12.5` too.
+1. Check the hash → missing or wrong → **401** `WEBHOOK_INVALID_SIGNATURE`. An amount such as 12.50 is accepted in the hash as `12.5` too, and a status in small letters as `SUCCESS`.
 2. Validate the body → **400** `VALIDATION_FAILED`.
 3. Find the order by its `payment_ref` → **404** `ORDER_NOT_FOUND`.
 4. Ask AnajakPay as above. **A webhook alone never marks an order as paid**, and its amount and status are not used.

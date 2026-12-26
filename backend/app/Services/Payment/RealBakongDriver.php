@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
+use App\Exceptions\UnreadablePaymentException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
 use Carbon\CarbonInterface;
@@ -91,7 +92,7 @@ class RealBakongDriver implements PaymentInterface
             ];
         }
 
-        throw new RuntimeException(sprintf(
+        throw new UnreadablePaymentException(sprintf(
             'Bakong gave an unexpected answer: status %d, error code %s.',
             $response->status(),
             json_encode($errorCode),
@@ -106,7 +107,7 @@ class RealBakongDriver implements PaymentInterface
         $data = $response->json('data');
 
         if (! is_array($data) || ! isset($data['hash'], $data['amount'], $data['currency'])) {
-            throw new RuntimeException('Bakong reported a payment without a hash, an amount or a currency.');
+            throw new UnreadablePaymentException('Bakong reported a payment without a hash, an amount or a currency.');
         }
 
         Log::info('bakong.check.paid', [

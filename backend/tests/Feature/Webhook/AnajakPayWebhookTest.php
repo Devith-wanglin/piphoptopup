@@ -90,6 +90,16 @@ class AnajakPayWebhookTest extends TestCase
         return ['short' => ['12.5'], 'with 2 decimals' => ['12.50']];
     }
 
+    public function test_the_status_may_be_in_small_letters(): void
+    {
+        $this->fakeAnajakPay($this->paymentIs('success'));
+
+        $this->sendAnajakPayWebhook([
+            'status' => 'success',
+            'hash' => hash('sha256', "test-secret20300101120030{$this->order->payment_ref}0.99SUCCESS"),
+        ])->assertStatus(200);
+    }
+
     /**
      * @param  array<string, mixed>  $payload
      */

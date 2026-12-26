@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
+use App\Exceptions\UnreadablePaymentException;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
@@ -19,6 +20,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
@@ -94,7 +96,11 @@ class AnajakPayDriverTest extends TestCase
         $order = new Order(['order_number' => 'TKH-20300101-0001', 'amount_usd' => '0.99', 'expires_at' => now()->addMinutes(30)]);
         $this->fakeAnajakPay();
 
-        $this->assertNotSame($this->service()->generateQr($order)['reference'], $this->service()->generateQr($order)['reference']);
+        $first = $this->service()->generateQr($order);
+        // The other database has its own cache, so it does not know the QR of the fake gateway yet.
+        Cache::flush();
+
+        $this->assertNotSame($first['reference'], $this->service()->generateQr($order)['reference']);
     }
 
     /**
@@ -132,6 +138,31 @@ class AnajakPayDriverTest extends TestCase
             'no profile' => [self::KHQR, ['services.anajakpay.api_key' => null]],
             'no secret' => [self::KHQR, ['services.anajakpay.secret_key' => null]],
         ];
+    }
+
+    /**
+     * Otherwise every order would fail at once, without a word to the admin.
+     */
+    public function test_a_qr_that_has_already_expired_is_refused(): void
+    {
+        $this->fakeAnajakPay();
+        $this->travelTo('2030-01-01 12:03:01');
+
+        $this->order()->assertStatus(503);
+
+        $this->assertDatabaseCount('orders', 0);
+        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => str_contains($job->details['error'], 'Check the clock'));
+    }
+
+    public function test_two_orders_never_share_a_qr(): void
+    {
+        $this->fakeAnajakPay();
+
+        $this->order()->assertStatus(201);
+        $this->order()->assertStatus(503);
+
+        $this->assertDatabaseCount('orders', 1);
+        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => str_contains($job->details['error'], 'QR of another order'));
     }
 
     #[DataProvider('payments')]
@@ -184,6 +215,8 @@ class AnajakPayDriverTest extends TestCase
             'expired' => [['responseCode' => 0, 'data' => ['status' => 'expired']]],
             'not known yet' => [['responseCode' => 1, 'responseMessage' => 'Transaction Not Found']],
             'not known yet, with status 404' => [['responseCode' => 1, 'responseMessage' => 'Transaction not found'], 404],
+            'not known yet, without a code' => [['responseMessage' => 'Transaction Not Found'], 404],
+            'the expiry as a message' => [['responseCode' => 1, 'responseMessage' => 'Transaction Expired']],
         ];
     }
 
@@ -218,27 +251,55 @@ class AnajakPayDriverTest extends TestCase
             'wrong secret' => [['responseCode' => 1, 'responseMessage' => 'Invalid hash'], 200, PaymentAccessDeniedException::class],
             'blocked' => ['<html></html>', 403, PaymentAccessDeniedException::class],
             'page instead of JSON' => ['<html></html>', 200, PaymentAccessDeniedException::class],
-            'success without an amount' => [['responseCode' => 0, 'data' => ['status' => 'success']], 200, RuntimeException::class],
-            'success without data' => [['responseCode' => 0, 'responseMessage' => 'Success'], 200, RuntimeException::class],
-            'another status' => [['responseCode' => 0, 'data' => ['status' => 'refunded', 'amount' => '0.99']], 200, RuntimeException::class],
+            'redirect without an address' => ['', 302, PaymentAccessDeniedException::class],
+            'success without an amount' => [['responseCode' => 0, 'data' => ['status' => 'success']], 200, UnreadablePaymentException::class],
+            'success without data' => [['responseCode' => 0, 'responseMessage' => 'Success'], 200, UnreadablePaymentException::class],
+            'success with nothing paid' => [['responseCode' => 0, 'data' => ['status' => 'success', 'amount' => 0]], 200, UnreadablePaymentException::class],
+            'success in an unknown currency' => [['responseCode' => 0, 'data' => ['status' => 'success', 'amount' => '0.99', 'currency' => '840']], 200, UnreadablePaymentException::class],
+            'another status' => [['responseCode' => 0, 'data' => ['status' => 'refunded', 'amount' => '0.99']], 200, UnreadablePaymentException::class],
+            'a new message about this order' => [['responseCode' => 1, 'responseMessage' => 'Transaction on hold'], 200, UnreadablePaymentException::class],
         ];
     }
 
     /**
-     * The customer may have paid, so somebody has to look at it.
+     * Both customers may have paid, so somebody has to look at both orders.
      */
-    public function test_the_admin_hears_once_about_a_payment_that_cannot_be_read(): void
+    public function test_the_admin_hears_once_about_every_payment_that_cannot_be_read(): void
     {
         $this->fakeAnajakPay($this->paymentIs('success', []));
-        $order = $this->anajakPayOrder();
+        $first = $this->anajakPayOrder('first');
+        $second = $this->anajakPayOrder('second');
 
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 0, errors: 2');
+        $this->travel(5)->hours();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 0, errors: 2');
 
-        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
-        Queue::assertCount(1);
-        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::PaymentGatewayDown
-            && $job->details === ['gateway' => 'anajakpay', 'error' => "AnajakPay gave an unexpected answer about {$order->payment_ref}: status \"success\", amount null."]);
+        $alerts = Queue::pushed(NotifyAdminJob::class);
+        $this->assertSame([AdminAlert::UnreadablePayment, AdminAlert::UnreadablePayment], $alerts->pluck('alert')->all());
+        $this->assertSame([
+            ['order_number' => $first->order_number, 'error' => 'AnajakPay gave an unexpected answer about first: "success", amount null USD.'],
+            ['order_number' => $second->order_number, 'error' => 'AnajakPay gave an unexpected answer about second: "success", amount null USD.'],
+        ], $alerts->pluck('details')->all());
+    }
+
+    /**
+     * It is about one order, and not about our keys.
+     */
+    public function test_a_message_about_one_order_does_not_delay_the_others(): void
+    {
+        $this->fakeAnajakPay(fn (Request $request) => $request['transaction_id'] === 'odd'
+            ? Http::response(['responseCode' => 1, 'responseMessage' => 'Transaction on hold'])
+            : $this->paymentIs('success'));
+        $odd = $this->anajakPayOrder('odd');
+        $first = $this->anajakPayOrder('first');
+        $second = $this->anajakPayOrder('second');
+
+        $this->getJson("/api/orders/t/{$odd->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        $this->getJson("/api/orders/t/{$first->public_token}")->assertJsonPath('data.status', 'paid');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 1, errors: 1');
+
+        $this->assertSame(OrderStatus::Paid, $second->fresh()->status);
+        $this->assertSame([AdminAlert::UnreadablePayment], Queue::pushed(NotifyAdminJob::class)->pluck('alert')->all());
     }
 
     #[DataProvider('triesOfACheck')]
@@ -273,7 +334,7 @@ class AnajakPayDriverTest extends TestCase
         Http::fake([
             self::ANAJAKPAY_URL.'/qr-api' => $this->timeout($tries),
             self::ANAJAKPAY_URL.'/check-trans' => Http::sequence()
-                ->pushResponse(Http::response(['responseCode' => 1, 'responseMessage' => 'Invalid hash']))
+                ->pushResponse(Http::response(['responseCode' => 1, 'responseMessage' => 'Invalid hash of test-profile']))
                 ->pushResponse($this->timeout($tries)),
         ]);
         $order = $this->anajakPayOrder();
@@ -281,11 +342,16 @@ class AnajakPayDriverTest extends TestCase
         $this->order()->assertStatus(503);
         $this->getJson("/api/orders/t/{$order->public_token}")->assertOk();
         $this->artisan('payments:poll-pending');
+        config(['services.anajakpay.base_url' => 'https:///anajakpay.test']);
+        $this->travel(2)->hours();
+        $this->order()->assertStatus(503);
 
         $alerts = Queue::pushed(NotifyAdminJob::class);
-        $this->assertCount(2, $alerts);
-        $text = implode("\n", (array) $logs).json_encode($alerts->pluck('details'));
-        $this->assertStringContainsString('/api/***/payment-gateway', $text);
+        $this->assertCount(3, $alerts);
+        $text = implode("\n", (array) $logs).json_encode($alerts->pluck('details'), JSON_UNESCAPED_SLASHES);
+        $this->assertStringContainsString('Operation timed out for https://anajakpay.test/api/***/payment-gateway', $text);
+        $this->assertStringContainsString('Unable to parse URI: https:///anajakpay.test/api/***/payment-gateway', $text);
+        $this->assertStringContainsString('Invalid hash of ***', $text);
         $this->assertStringNotContainsString('test-profile', $text);
         $this->assertStringNotContainsString('test-secret', $text);
     }
@@ -346,6 +412,52 @@ class AnajakPayDriverTest extends TestCase
         Queue::assertPushed(FulfillOrderJob::class, 1);
     }
 
+    /**
+     * AnajakPay asks Bakong itself, and on 25 December 2026 Bakong was down for more than 12 hours.
+     */
+    #[DataProvider('lateNews')]
+    public function test_a_payment_that_the_gateway_itself_finds_late_is_delivered(string $statusBefore, int $minutes): void
+    {
+        $isKnown = false;
+        $this->fakeAnajakPay(function () use (&$isKnown, $statusBefore) {
+            return $this->paymentIs($isKnown ? 'success' : $statusBefore);
+        });
+        $order = $this->anajakPayOrder();
+        $this->travel(4)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
+        $this->travel($minutes)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
+
+        $isKnown = true;
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function lateNews(): array
+    {
+        return ['20 minutes' => ['pending', 20], '23 hours' => ['expired', 23 * 60]];
+    }
+
+    public function test_every_run_asks_again_about_one_expired_order_for_a_day(): void
+    {
+        $this->fakeAnajakPay();
+        foreach (['first', 'second', 'third'] as $reference) {
+            $this->anajakPayOrder($reference);
+        }
+        $this->travel(4)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 3, confirmed: 0, errors: 0');
+
+        $this->travel(16)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
+        $this->travel(24)->hours();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+    }
+
     public function test_a_wrong_amount_is_not_delivered(): void
     {
         $this->fakeAnajakPay($this->paymentIs('success', ['amount' => '0.01', 'currency' => 'USD']));
@@ -394,7 +506,10 @@ class AnajakPayDriverTest extends TestCase
         $this->useBakongToo();
         Http::fake([self::BAKONG_URL => Http::response('', 503), self::ANAJAKPAY_URL.'/check-trans' => $this->paymentIs('success')]);
         $old = $this->createOrder(['qr_string' => 'bakong-1', 'expires_at' => now()->addMinutes(30)]);
-        $this->createOrder(['qr_string' => 'bakong-2', 'expires_at' => now()->addMinutes(30)]);
+        // More than one run can check.
+        for ($number = 2; $number <= 51; $number++) {
+            $this->createOrder(['qr_string' => "bakong-{$number}", 'expires_at' => now()->addMinutes(30)]);
+        }
         $first = $this->anajakPayOrder('first');
         $second = $this->anajakPayOrder('second');
 
