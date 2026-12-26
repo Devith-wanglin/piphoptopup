@@ -129,7 +129,8 @@ class TopixCatalog
      */
     public function balance(): float
     {
-        return Cache::remember(
+        // Redis gives a number back as text.
+        return (float) Cache::remember(
             'topix.balance',
             self::BALANCE_CACHE_SECONDS,
             fn (): float => (float) $this->topix->getBalance()['balance'],
