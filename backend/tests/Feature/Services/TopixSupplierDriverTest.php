@@ -246,6 +246,18 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertSame([], $this->requestsTo(self::TOP_UP));
     }
 
+    public function test_an_order_with_a_qr_of_anajakpay_is_delivered_after_a_change_to_the_mock(): void
+    {
+        $this->fakeTopix();
+        config(['services.topix.allow_mock_payments' => false]);
+        $order = $this->paidOrder(player: ['payment_method' => 'anajakpay']);
+
+        $this->deliver($order);
+
+        $this->assertSame('TPX-1', $order->fresh()->fulfillment_ref);
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+    }
+
     public function test_a_customer_can_order_what_topix_offers(): void
     {
         $this->fakeTopix();
