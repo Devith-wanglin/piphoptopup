@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Tests\Feature\Jobs;
 
 use App\Enums\AdminAlert;
+use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Services\Supplier\MockSmileOneDriver;
@@ -17,11 +19,12 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\ReadsTelegramMessages;
 use Tests\TestCase;
 
 class FulfillOrderJobTest extends TestCase
 {
-    use RefreshDatabase;
+    use ReadsTelegramMessages, RefreshDatabase;
 
     protected function setUp(): void
     {
@@ -132,12 +135,12 @@ class FulfillOrderJobTest extends TestCase
         $this->assertSame(0, DB::table('jobs')->where('queue', 'high')->count());
         $alerts = DB::table('jobs')->where('queue', 'default')->pluck('payload');
         $this->assertCount(1, $alerts);
-        $this->assertSame(NotifyAdminJob::class, json_decode($alerts[0], true)['displayName']);
+        $this->assertSame(SendOrderTelegramNotificationJob::class, json_decode($alerts[0], true)['displayName']);
     }
 
     public function test_a_rejected_delivery_is_treated_as_a_failure(): void
     {
-        Queue::fake([NotifyAdminJob::class]);
+        Queue::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $order = $this->createOrder();
         $this->mock(MockSmileOneDriver::class, function (MockInterface $mock): void {
             $mock->shouldReceive('fulfill')->once()->andReturn(['success' => false, 'supplier_ref' => null]);
@@ -146,12 +149,13 @@ class FulfillOrderJobTest extends TestCase
         rescue(fn () => FulfillOrderJob::dispatchSync($order), report: false);
 
         $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
-        Queue::assertPushed(NotifyAdminJob::class, 1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertNotPushed(NotifyAdminJob::class);
     }
 
     public function test_production_with_the_mock_supplier_goes_to_manual_review_without_a_fake_success(): void
     {
-        Queue::fake([NotifyAdminJob::class]);
+        Queue::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $order = $this->createOrder();
         $this->app->detectEnvironment(fn (): string => 'production');
 
@@ -161,9 +165,10 @@ class FulfillOrderJobTest extends TestCase
         $this->assertSame(OrderStatus::ManualReview, $order->status);
         $this->assertSame('supplier_failed', $order->failure_reason);
         $this->assertNull($order->supplier_ref);
-        Queue::assertPushedOn('default', NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
-            && $job->details['order_number'] === 'TKH-20250101-0001');
-        Queue::assertPushed(NotifyAdminJob::class, 1);
+        Queue::assertPushedOn('default', SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->notification === OrderNotification::Delivery);
+        Queue::assertNotPushed(NotifyAdminJob::class);
+        $message = $this->messageOf(Queue::pushed(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame([AdminAlert::ManualReview->title(), 'TKH-20250101-0001'], [$message[1], $message['Order']]);
     }
 
     private function runWorkerOnce(): void

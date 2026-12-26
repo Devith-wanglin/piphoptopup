@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\PinCode;
 use App\Models\User;
@@ -70,7 +71,8 @@ class TopixPinSupplierTest extends TestCase
         $this->assertStringContainsString('****5678', implode("\n", (array) $logs));
         $this->assertStringNotContainsString('1234-5678', implode("\n", (array) $logs));
         // No stock is low, because these cards never come from the stock.
-        Bus::assertNothingDispatched();
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        Bus::assertDispatchedTimes(SendOrderTelegramNotificationJob::class, 1);
     }
 
     public function test_the_polling_finds_a_code_that_comes_later(): void
@@ -132,6 +134,7 @@ class TopixPinSupplierTest extends TestCase
         $this->assertSame(OrderStatus::Failed, $order->fresh()->status);
         $this->assertDatabaseCount('pin_codes', 0);
         Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear);
+        Bus::assertNotDispatched(SendOrderTelegramNotificationJob::class);
     }
 
     public function test_a_card_that_topix_could_not_deliver_fails_and_the_admin_hears_about_it(): void
@@ -144,7 +147,9 @@ class TopixPinSupplierTest extends TestCase
 
         $this->assertSame([OrderStatus::Failed, 'supplier_failed'], [$order->fresh()->status, $order->fresh()->failure_reason]);
         $this->assertDatabaseCount('pin_codes', 0);
-        Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryFailed);
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        $message = $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame(AdminAlert::DeliveryFailed->title(), $message[1]);
     }
 
     public function test_a_card_without_a_code_is_never_completed_and_does_not_block_other_orders(): void

@@ -25,7 +25,7 @@ class TelegramService implements NotifierInterface
     /**
      * @throws NotificationUnavailableException
      */
-    public function send(string $message): void
+    public function send(string $message, bool $isHtml = false): void
     {
         $driver = (string) config('services.telegram.driver');
         $class = self::DRIVERS[$driver]
@@ -38,7 +38,7 @@ class TelegramService implements NotifierInterface
             throw new NotificationUnavailableException;
         }
 
-        $this->container->make($class)->send($message);
+        $this->container->make($class)->send($message, $isHtml);
     }
 
     private function reachesAdmin(string $driver): bool

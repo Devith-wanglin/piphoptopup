@@ -10,6 +10,7 @@ use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\FulfillmentAttempt;
 use App\Models\Order;
 use App\Models\PinCode;
@@ -19,17 +20,18 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use Tests\Support\CreatesRobloxOrders;
+use Tests\Support\ReadsTelegramMessages;
 use Tests\TestCase;
 
 class FulfillRobloxOrderTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase;
+    use CreatesRobloxOrders, ReadsTelegramMessages, RefreshDatabase;
 
     protected function setUp(): void
     {
         parent::setUp();
         config(['services.roblox.pin_driver' => 'stock', 'services.supplier.driver' => 'mock']);
-        Queue::fake([NotifyAdminJob::class]);
+        Queue::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $this->seed(DatabaseSeeder::class);
         $this->travelTo('2025-01-01 12:00:00');
     }
@@ -73,9 +75,13 @@ class FulfillRobloxOrderTest extends TestCase
         $attempt = FulfillmentAttempt::sole();
         $this->assertSame(FulfillmentAttemptStatus::Failed, $attempt->status);
         $this->assertStringContainsString('OUT_OF_STOCK', $attempt->error_message);
-        Queue::assertPushed(NotifyAdminJob::class, 1);
-        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::ManualReview
-            && $job->details === ['order_number' => $order->order_number, 'reason' => 'out_of_stock']);
+        Queue::assertNotPushed(NotifyAdminJob::class);
+        $message = $this->messageOf(Queue::pushed(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame(
+            [AdminAlert::ManualReview->title(), $order->order_number, 'out_of_stock'],
+            [$message[1], $message['Order'], $message['Reason']],
+        );
+        $this->assertArrayNotHasKey('Supplier', $message);
     }
 
     public function test_running_twice_uses_one_pin(): void

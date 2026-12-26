@@ -47,6 +47,8 @@ class Order extends Model
         'payment_mismatch_flag',
         'payment_mismatch_notes',
         'completed_at',
+        'telegram_notified_at',
+        'telegram_fulfillment_notified_at',
     ];
 
     /**
@@ -91,6 +93,8 @@ class Order extends Model
             'paid_at' => 'datetime',
             'payment_mismatch_flag' => 'boolean',
             'completed_at' => 'datetime',
+            'telegram_notified_at' => 'datetime',
+            'telegram_fulfillment_notified_at' => 'datetime',
             'age_verified' => 'boolean',
         ];
     }

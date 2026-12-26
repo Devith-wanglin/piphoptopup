@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Enums\AdminAlert;
+use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
@@ -22,6 +24,8 @@ use Illuminate\Support\Facades\Http;
  */
 trait RunsDeliveries
 {
+    use ReadsTelegramMessages;
+
     /**
      * Runs the worker until the job of the order has ended, and skips the time between the tries.
      *
@@ -31,23 +35,39 @@ trait RunsDeliveries
     {
         config(['queue.default' => 'database']);
         FulfillOrderJob::dispatch($order);
-        $waited = 0;
-
-        for ($try = 1; $availableAt = DB::table('jobs')->where('queue', 'high')->value('available_at'); $try++) {
-            $this->assertLessThanOrEqual(10, $try, 'The delivery does not end.');
-            $seconds = max(0, $availableAt - now()->timestamp);
-            $waited += $seconds;
-            $this->travel($seconds)->seconds();
-            $this->artisan('queue:work', ['--once' => true, '--queue' => 'high', '--sleep' => 0]);
-        }
-
+        $waits = $this->work('high');
+        $this->assertLessThanOrEqual(10, count($waits), 'The delivery does not end.');
         $order->refresh();
 
-        return $waited;
+        return array_sum($waits);
     }
 
     /**
-     * The order waits for an admin. When the supplier may have it, the alert says so and names the place to look at.
+     * Runs the worker until the queue is empty, and skips the time between the tries.
+     *
+     * @return list<int> the seconds before every try
+     */
+    private function work(string $queue): array
+    {
+        $waits = [];
+
+        while (($availableAt = DB::table('jobs')->where('queue', $queue)->min('available_at')) !== null) {
+            $this->assertLessThan(30, count($waits), "The queue [{$queue}] does not end.");
+            $waits[] = $seconds = max(0, $availableAt - now()->timestamp);
+            $this->travel($seconds)->seconds();
+            $this->workOnce($queue);
+        }
+
+        return $waits;
+    }
+
+    private function workOnce(string $queue): void
+    {
+        $this->artisan('queue:work', ['--once' => true, '--queue' => $queue, '--sleep' => 0]);
+    }
+
+    /**
+     * The order waits for an admin. When the supplier may have it, the message says so and names the place to look at.
      */
     private function assertManualReview(Order $order, string $reason, ?string $supplier = null, ?string $reference = null): void
     {
@@ -55,13 +75,19 @@ trait RunsDeliveries
         $this->assertSame($reason, $order->failure_reason);
         $this->assertSame([$supplier, $reference], [$order->fulfillment_supplier, $order->fulfillment_ref]);
 
-        $details = ['order_number' => $order->order_number, 'reason' => $reason];
-        $expected = $supplier === null
-            ? [AdminAlert::ManualReview, $details]
-            : [AdminAlert::DeliveryUnclear, [...$details, 'supplier' => $supplier, 'supplier_ref' => $reference]];
-        $alerts = Bus::dispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => [$job->alert, $job->details] === $expected);
+        $jobs = Bus::dispatched(SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->order->is($order)
+            && $job->notification === OrderNotification::Delivery);
+        $this->assertCount(1, $jobs, 'The admin did not get exactly one message.');
+        Bus::assertNotDispatched(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => ($job->details['order_number'] ?? null) === $order->order_number);
 
-        $this->assertCount(1, $alerts, 'The admin did not get the right alert.');
+        $message = $this->messageOf($jobs->first());
+        $expected = $supplier === null
+            ? ['❌ [TopUpKH] FAILED', AdminAlert::ManualReview->title()]
+            : ['⚠️ [TopUpKH] DELIVERY UNCLEAR', AdminAlert::DeliveryUnclear->title()];
+        $this->assertSame(
+            [...$expected, $order->order_number, $reason, $supplier, $supplier === null ? null : ($reference ?? $order->fulfillment_request_ref)],
+            [$message[0], $message[1], $message['Order'], $message['Reason'], $message['Supplier'] ?? null, $message['Supplier ref'] ?? null],
+        );
     }
 
     /**

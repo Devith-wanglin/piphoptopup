@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Tests\Feature\Console;
 
 use App\Enums\AdminAlert;
+use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Enums\TransactionStatus;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Transaction;
@@ -72,7 +74,9 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame(md5('MOCK-KHQR|TKH-20250101-0001|4000|KHR'), $transaction->md5_hash);
         $this->assertSame('polling', $transaction->raw_payload['source']);
         Queue::assertPushedOn('high', FulfillOrderJob::class, fn (FulfillOrderJob $job): bool => $job->order->is($order));
-        Queue::assertCount(1);
+        Queue::assertPushedOn('default', SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->order->is($order)
+            && $job->notification === OrderNotification::Payment);
+        Queue::assertCount(2);
     }
 
     public function test_looking_at_an_order_never_asks_the_mock(): void
@@ -204,7 +208,9 @@ class PollPendingPaymentsTest extends TestCase
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
 
         $this->assertDatabaseCount('transactions', 1);
-        Queue::assertCount(1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertCount(2);
     }
 
     public function test_a_payment_confirmed_by_the_webhook_during_the_check_is_not_recorded_again(): void
@@ -222,7 +228,9 @@ class PollPendingPaymentsTest extends TestCase
 
         $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
         $this->assertDatabaseCount('transactions', 1);
-        Queue::assertCount(1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertCount(2);
     }
 
     public function test_a_failed_check_does_not_stop_the_other_orders(): void

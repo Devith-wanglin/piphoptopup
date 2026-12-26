@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PinCode;
@@ -54,7 +55,7 @@ class SupplierGuardsTest extends TestCase
         ]);
         Http::preventStrayRequests();
         Http::fake(['https://smile-one.test/br/smilecoin/api/getrole' => Http::response(['status' => 200, 'username' => 'ProGamerKH'])]);
-        Bus::fake([NotifyAdminJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $this->seed(DatabaseSeeder::class);
         Package::where('primary_sku', 'MLBB-DIA-56')->update(['primary_sku' => '13']);
         PinCode::factory()->create();

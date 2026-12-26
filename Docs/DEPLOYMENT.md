@@ -109,7 +109,8 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
-| `TELEGRAM_*` | Without them, every alert fails and nobody hears about paid orders with a problem |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | Without them, every alert fails and nobody hears about paid orders with a problem |
+| `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` sends a message for every paid and every delivered order. A failed delivery is always reported |
 
 **In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
 
@@ -214,7 +215,7 @@ dc logs --since 2m scheduler
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
-- Test an alert: an order in manual review must send a Telegram message.
+- The admin chat must get two messages about this order: `PAID` and `DELIVERED`.
 
 ---
 
@@ -305,7 +306,7 @@ dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SELEC
 
 - Let a service outside the server ask `https://<domain>/healthz` every minute and tell you when the answer is not 200, for example UptimeRobot or Better Stack.
 - `/healthz` does not know whether the scheduler and the worker run. Look at them with the commands below, above all after a deploy.
-- Telegram tells the admin about orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a payment gateway that is down or rejects our keys.
+- Telegram tells the admin about every paid and every delivered order, orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a payment gateway that is down or rejects our keys.
 
 ```bash
 dc ps                                            # state of all containers

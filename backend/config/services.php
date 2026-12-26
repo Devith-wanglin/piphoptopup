@@ -91,6 +91,8 @@ return [
             : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
+        // Messages about paid and delivered orders. A failed delivery is always reported.
+        'order_alerts' => (bool) env('TELEGRAM_ORDER_ALERTS_ENABLED', true),
     ],
 
     'bakong' => [

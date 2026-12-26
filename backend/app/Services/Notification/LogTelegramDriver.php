@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Log;
  */
 class LogTelegramDriver implements NotifierInterface
 {
-    public function send(string $message): void
+    public function send(string $message, bool $isHtml = false): void
     {
         Log::info('[telegram]', ['message' => $message]);
     }

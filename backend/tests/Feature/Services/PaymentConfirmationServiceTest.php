@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Feature\Services;
 
 use App\Enums\OrderStatus;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Services\Payment\PaymentConfirmationService;
@@ -35,6 +36,8 @@ class PaymentConfirmationServiceTest extends TestCase
         $this->createOrder($orderStatus);
 
         $this->assertSame(['status' => $status, 'handled_case' => $case], $this->confirm($overrides));
+        // Every other case has its own alert, or is not a payment for an order.
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, $case === 'paid' ? 1 : 0);
     }
 
     /**
@@ -63,6 +66,7 @@ class PaymentConfirmationServiceTest extends TestCase
         $this->assertSame('duplicate_payment', $this->confirm(['transaction_hash' => 'second'])['handled_case']);
         $this->assertSame('already_processed', $this->confirm(['transaction_hash' => 'second'])['handled_case']);
         $this->assertDatabaseCount('transactions', 2);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
     }
 
     /**

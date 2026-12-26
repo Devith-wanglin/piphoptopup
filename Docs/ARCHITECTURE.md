@@ -154,6 +154,7 @@ project/
 │   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
 │   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
 │   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the public token
+│   │   │   │   ├── OrderNotificationService.php # Queues the Telegram messages: paid, delivered, delivery failed
 │   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier of the game
 │   │   │   ├── Roblox/
 │   │   │   │   ├── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
@@ -187,7 +188,8 @@ project/
 │   │   │   └── GameLookupInterface.php
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
-│   │   │   └── NotifyAdminJob.php
+│   │   │   ├── NotifyAdminJob.php
+│   │   │   └── SendOrderTelegramNotificationJob.php
 │   │   └── Exceptions/
 │   ├── database/
 │   │   ├── migrations/
@@ -294,6 +296,7 @@ project/
       │  idempotency check: payment already stored?
       │  if new → update order status = paid
       │  dispatch FulfillOrderJob to Redis queue
+      │  after the commit: dispatch SendOrderTelegramNotificationJob → admin chat: PAID
       ▼
 [8] Queue worker runs FulfillOrderJob
       │  calls SmileOneService → supplier API
@@ -303,6 +306,7 @@ project/
       ▼
 [9a] Supplier success → order.status = completed
       │  supplier_ref saved
+      │  SendOrderTelegramNotificationJob → admin chat: DELIVERED
       ▼
 [10] Frontend polls GET /api/orders/{order_number}
       │  sees completed → shows success screen
@@ -342,6 +346,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
 - `orders.payment_method` is the gateway that made the QR (`bakong` or `anajakpay`), and `orders.payment_ref` is the name of the order there. Only AnajakPay is asked with it.
+- `orders.telegram_notified_at` and `orders.telegram_fulfillment_notified_at` are the times when the admin chat got the message about the payment and about the result of the delivery. They are set only after Telegram has accepted the message. A new result empties the second one, because it needs a message of its own.
 - `orders.unpaid_confirmed_at` is the first time after the expiry when the gateway said that the order was not paid. While it is `null`, nobody knows, and the order is still checked (see Section 7).
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
 - `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
@@ -366,7 +371,8 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 | Job | Queue | Timeout | Retries | Purpose |
 |---|---|---|---|---|
 | `FulfillOrderJob` | high | 60s | 3, waits 10s then 30s | Call supplier API |
-| `NotifyAdminJob` | default | 40s | 2, waits 10s | Admin alert through `TG_DRIVER` |
+| `NotifyAdminJob` | default | 40s | 2, waits 10s. A 429 does not count | Admin alert through `TG_DRIVER` |
+| `SendOrderTelegramNotificationJob` | default | 40s | 5, waits 10s, 1, 5 and 15 minutes. A 429 does not count | One message about a paid order, and one about the result of its delivery |
 | `DailyReportJob` | low | 120s | 1 | Daily profit summary (not built yet, use the report page) |
 
 **Scheduled commands:**
@@ -406,13 +412,20 @@ The worker reads the settings and the code only when it starts. After a change i
 4. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
 5. A `DeliveryPendingException` means that the supplier has the order and is still working on it. The job goes back into the queue and asks again after 1, 2, 3, 5, 10, 15 and 20 minutes. After that, the supplier takes too long and the order counts as failed.
 6. A `DeliveryReportedLaterException` means that the supplier has the order and tells us the result by itself (Topix). The job ends, and the order stays in `processing`. `TopixOrderService` settles it with the webhook or with `topix:poll-pending`, under the same row lock. For a gift card, it reads the code from Topix first. Without the code, the order stays open.
-7. After the final failure, the order becomes `manual_review`, and `NotifyAdminJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock` or `unsupported_value`, and nothing was delivered.
+7. After the final failure, the order becomes `manual_review`, and `SendOrderTelegramNotificationJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock` or `unsupported_value`, and nothing was delivered.
 
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
+**`SendOrderTelegramNotificationJob`:**
+- `OrderNotificationService` queues it after the commit. When that fails, the error is only logged: a problem with the queue or with Telegram never undoes a payment or a delivery.
+- **No message twice:** the row lock of the order lets only one webhook or poll confirm a payment, so there is one job. In addition, the job takes a lock in the cache, reads the order again, and stops when the time of the message is already set. Only one case remains: Telegram accepts a message, but its answer gets lost. Nobody can know that, so the message is sent again.
+- **A new result while a message is being sent:** the time is only saved while the order still has the result that the message was about. So a late "delivered" is never lost behind "unclear".
+- **429:** Telegram says in `parameters.retry_after` how long to wait. The job goes back into the queue for that time, and so does `NotifyAdminJob`. A group allows about 20 messages per minute.
+- **When Telegram does not answer,** one try takes up to 32 seconds, and the same worker also delivers the orders. `FulfillOrderJob` is always next in line, so a delivery waits 32 seconds at most. If that is ever too long, start a second worker for `default,low`.
+
 **Failure handling:**
 - After 3 failed attempts, a permanent failure or 20 minutes of waiting → order moves to `manual_review`.
-- `NotifyAdminJob` fires Telegram alert.
+- `SendOrderTelegramNotificationJob` tells the admin what happened and what to do.
 - Failed jobs logged to `failed_jobs` table for debugging.
 
 ---
@@ -503,8 +516,9 @@ interface SupplierInterface {
   - **A card in USD** (`RBX-PIN-10`) comes from our own stock. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder. So it is refused in production, and everywhere else while payments are real (`BAKONG_DRIVER` is not `mock`): new orders answer 503, and paid orders go to `manual_review`.
 - `PinSupplierInterface` is for shops where we buy a code for one order. For cards in USD, `ROBLOX_PIN_SUPPLIER` is `stock` (default, never buys) or `fazercards` (buys when our own stock has none). A bought code is saved in `pin_codes` as `reserved` for this order, so it never enters the stock. The mock driver never buys, and an admin who completes an order by hand never buys either.
 
-**Same pattern for admin alerts:** `NotifierInterface::send(string $message)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production and `log` elsewhere.
-- `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection, a 429 and a 5xx are tried two more times. A wrong token or chat ID is not. The error text never contains the token.
+**Same pattern for admin alerts:** `NotifierInterface::send(string $message, bool $isHtml = false)`. `TelegramService` picks its driver from `TG_DRIVER` (`log` or `real`). The default is `real` in production, and elsewhere as soon as the token and the chat ID are set.
+- `RealTelegramDriver` sends `POST https://api.telegram.org/bot<token>/sendMessage` with a timeout of 10 seconds. A lost connection and a 5xx are tried two more times. A wrong token or chat ID is not, and a 429 goes back to the job, which waits as long as Telegram says. The error text never contains the token.
+- **HTML:** only the messages about orders use it. `SendOrderTelegramNotificationJob` puts every value through one method with `e()` and into `<code>`. So a player name like `<b>_*Ai_SavageBot` cannot break the message, and Telegram makes no link or mention of it. The alerts of `NotifyAdminJob` are plain text.
 - **Production guard:** with `TG_DRIVER=log`, an empty token or an empty chat ID, every alert fails with `NotificationUnavailableException` (status 503). Alerts run in the queue, so no customer sees the error. The job ends up in `failed_jobs`, and the text of the alert is in the application log as `telegram.not_ready_in_production`.
 - Outside production, an empty token or chat ID only logs a warning.
 
@@ -588,6 +602,7 @@ FAZERCARDS_API_KEY=
 TG_DRIVER=log                    # log | real; production refuses log
 TELEGRAM_BOT_TOKEN=
 TELEGRAM_ADMIN_CHAT_ID=
+TELEGRAM_ORDER_ALERTS_ENABLED=true  # a message for every paid and every delivered order
 
 # Frontend (frontend/.env, read when Vite starts or builds)
 VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development
@@ -799,6 +814,11 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 ---
 
 ## 14. Monitoring & Alerts
+
+**Telegram messages about orders** (the first two only with `TELEGRAM_ORDER_ALERTS_ENABLED=true`):
+- `PAID`: a payment is confirmed. With the package, the player, the amount, the gateway, the reference of the payment and the MD5 of the QR, which Bakong knows
+- `DELIVERED`: the supplier has delivered the order. With its reference, for example `TPX...`. No message has the code of a gift card. An order that an admin settles by hand sends nothing
+- `FAILED` or `DELIVERY UNCLEAR`: see the first three alerts below
 
 **Telegram alerts fired on:**
 - Order enters `manual_review` (supplier failed)

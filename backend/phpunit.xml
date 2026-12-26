@@ -47,6 +47,7 @@
         <env name="TG_DRIVER" value="log"/>
         <env name="TELEGRAM_BOT_TOKEN" value=""/>
         <env name="TELEGRAM_ADMIN_CHAT_ID" value=""/>
+        <env name="TELEGRAM_ORDER_ALERTS_ENABLED" value="true"/>
         <!-- Docker sets DB_* and QUEUE_CONNECTION as real variables. $_SERVER outranks <env>, so pin them here too. -->
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>

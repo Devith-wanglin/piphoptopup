@@ -7,6 +7,7 @@ namespace Tests\Feature\Services;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use Database\Seeders\DatabaseSeeder;
@@ -138,12 +139,12 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertCount(3, $this->requestsTo(self::TOP_UP));
         $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$order->status, $order->failure_reason]);
         // Topix has given us no number, so the admin has to look for our reference there.
-        Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear && $job->details === [
-            'order_number' => $order->order_number,
-            'reason' => 'delivery_unclear',
-            'supplier' => 'topix',
-            'supplier_ref' => $order->fulfillment_request_ref,
-        ]);
+        $message = $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame(
+            [AdminAlert::DeliveryUnclear->title(), $order->order_number, 'delivery_unclear', 'topix', $order->fulfillment_request_ref],
+            [$message[1], $message['Order'], $message['Reason'], $message['Supplier'], $message['Supplier ref']],
+        );
+        Bus::assertNotDispatched(NotifyAdminJob::class);
     }
 
     /**

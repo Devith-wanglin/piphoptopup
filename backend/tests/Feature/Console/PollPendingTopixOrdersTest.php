@@ -7,6 +7,7 @@ namespace Tests\Feature\Console;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use Database\Seeders\DatabaseSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
@@ -210,7 +211,9 @@ class PollPendingTopixOrdersTest extends TestCase
 
         $this->artisan(self::COMMAND)->assertSuccessful();
 
-        Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryFailed);
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        $message = $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame(AdminAlert::DeliveryFailed->title(), $message[1]);
     }
 
     public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void

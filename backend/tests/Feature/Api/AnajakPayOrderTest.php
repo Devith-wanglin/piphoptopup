@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Enums\OrderNotification;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -52,6 +54,12 @@ class AnajakPayOrderTest extends TestCase
         $this->assertSame($game, $bought[0]['game']);
         $this->assertDatabaseCount('transactions', 1);
         Bus::assertNotDispatched(NotifyAdminJob::class);
+        foreach (OrderNotification::cases() as $notification) {
+            $this->assertCount(1, Bus::dispatched(
+                SendOrderTelegramNotificationJob::class,
+                fn (SendOrderTelegramNotificationJob $job): bool => $job->notification === $notification,
+            ), $notification->name);
+        }
     }
 
     /**

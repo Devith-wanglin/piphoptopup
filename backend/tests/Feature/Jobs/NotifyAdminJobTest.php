@@ -9,18 +9,23 @@ use App\Exceptions\NotificationFailedException;
 use App\Exceptions\NotificationUnavailableException;
 use App\Jobs\NotifyAdminJob;
 use App\Services\Notification\TelegramService;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use RuntimeException;
+use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
 
 class NotifyAdminJobTest extends TestCase
 {
+    use RefreshDatabase, RunsDeliveries;
+
     private const string MESSAGE = "[TopUpKH] Late payment received, order needs manual review\norder_number: TKH-20250101-0001\nreason: -";
 
     protected function setUp(): void
@@ -35,6 +40,7 @@ class NotifyAdminJobTest extends TestCase
         ]);
         Http::preventStrayRequests();
         Sleep::fake();
+        $this->freezeSecond();
     }
 
     public function test_the_log_driver_writes_the_message_to_the_log(): void
@@ -56,8 +62,8 @@ class NotifyAdminJobTest extends TestCase
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
             && $request->url() === 'https://api.telegram.org/bottest-token/sendMessage'
-            && $request['chat_id'] === '42'
-            && $request['text'] === self::MESSAGE);
+            // No parse_mode: a text that is not HTML must not be read as HTML.
+            && $request->data() === ['chat_id' => '42', 'text' => self::MESSAGE]);
     }
 
     public function test_an_empty_token_logs_a_warning_and_sends_nothing(): void
@@ -74,11 +80,42 @@ class NotifyAdminJobTest extends TestCase
 
     public function test_a_short_outage_is_survived(): void
     {
-        Http::fake(['api.telegram.org/*' => Http::sequence()->push([], 502)->push([], 429)->push(['ok' => true])]);
+        Http::fake(['api.telegram.org/*' => Http::sequence()->push([], 502)->push([], 503)->push(['ok' => true])]);
 
         $this->runJob();
 
         Http::assertSentCount(3);
+    }
+
+    /**
+     * The chat has one limit for all messages. Telegram says it more often than the job may fail, because waiting is not a
+     * failure.
+     */
+    public function test_it_waits_as_long_as_telegram_says(): void
+    {
+        config(['queue.default' => 'database']);
+        Http::fake(['api.telegram.org/*' => Http::sequence(array_fill(0, 3, Http::response(['parameters' => ['retry_after' => 17]], 429)))
+            ->push(['ok' => true])]);
+        NotifyAdminJob::dispatch(AdminAlert::LatePayment);
+
+        $this->workOnce('default');
+
+        Http::assertSentCount(1);
+        $this->assertSame(now()->timestamp + 17, DB::table('jobs')->sole()->available_at);
+
+        $this->assertSame([17, 17, 17], $this->work('default'));
+        Http::assertSentCount(4);
+        $this->assertDatabaseCount('failed_jobs', 0);
+    }
+
+    public function test_a_message_that_cannot_be_sent_is_tried_twice(): void
+    {
+        config(['queue.default' => 'database']);
+        Http::fake(['api.telegram.org/*' => Http::response([], 500)]);
+        NotifyAdminJob::dispatch(AdminAlert::LatePayment);
+
+        $this->assertSame([0, 10], $this->work('default'));
+        $this->assertDatabaseCount('failed_jobs', 1);
     }
 
     public function test_a_long_outage_makes_the_job_fail_so_that_it_is_retried(): void

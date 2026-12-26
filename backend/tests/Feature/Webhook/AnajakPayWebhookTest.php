@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Webhook;
 
+use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Jobs\FulfillOrderJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -41,7 +43,9 @@ class AnajakPayWebhookTest extends TestCase
         $this->assertSame(OrderStatus::Paid, $this->order->fresh()->status);
         $this->assertDatabaseCount('transactions', 1);
         Queue::assertPushed(FulfillOrderJob::class, 1);
-        Queue::assertCount(1);
+        Queue::assertPushedOn('default', SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->order->is($this->order)
+            && $job->notification === OrderNotification::Payment);
+        Queue::assertCount(2);
     }
 
     /**
