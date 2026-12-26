@@ -85,7 +85,10 @@ return [
     ],
 
     'telegram' => [
-        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'real' : 'log'),
+        // Without TG_DRIVER, alerts are sent as soon as there is a bot and a chat. Production never only writes them to a log.
+        'driver' => env('TG_DRIVER') ?: (env('APP_ENV') === 'production' || (env('TELEGRAM_BOT_TOKEN') && env('TELEGRAM_ADMIN_CHAT_ID'))
+            ? 'real'
+            : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
     ],
