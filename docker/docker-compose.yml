@@ -19,6 +19,9 @@ services:
       context: ./php
       dockerfile: Dockerfile
     container_name: topup_php
+    # On Windows, PHP needs 3 seconds to look at every file for changes, and by default it does that every 2 seconds.
+    # So a change of the code is seen after 10 seconds, or at once after `docker compose restart php`.
+    command: php-fpm -d opcache.revalidate_freq=10
     volumes:
       - ../backend:/var/www/backend
     environment:
