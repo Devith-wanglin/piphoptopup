@@ -218,7 +218,7 @@ class CreateOrderTest extends TestCase
             ->assertStatus(503)
             ->assertJsonPath('error.code', 'PAYMENT_UNAVAILABLE');
 
-        Log::shouldHaveReceived('critical')->once();
+        Log::shouldHaveReceived('critical')->with('bakong.mock_driver_in_production')->once();
         $this->assertDatabaseCount('orders', 0);
     }
 

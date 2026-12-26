@@ -6,7 +6,6 @@ namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
 use App\Exceptions\OrderNotFoundException;
-use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
 use App\Models\Order;
 use App\Services\Orders\OrderService;
@@ -40,7 +39,6 @@ class PaymentPollingService
         private readonly BakongService $bakong,
         private readonly PaymentConfirmationService $confirmation,
         private readonly OrderService $orders,
-        private readonly PaymentAlertService $alerts,
     ) {}
 
     /**
@@ -71,7 +69,7 @@ class PaymentPollingService
                 $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
             } catch (Throwable $e) {
                 $summary['errors']++;
-                $this->reportFailure($order, $e);
+                $this->logFailure($order, $e);
 
                 if ($e instanceof PaymentGatewayException) {
                     // The next run starts with the next order, in case it is only this one that fails.
@@ -112,7 +110,7 @@ class PaymentPollingService
         try {
             $this->checkOrder($order, isCustomerWaiting: true);
         } catch (Throwable $e) {
-            $this->reportFailure($order, $e, isCustomerWaiting: true);
+            $this->logFailure($order, $e);
 
             // Every waiting customer blocks a PHP process until the timeout, so a gateway that is down could stop the shop.
             if ($e instanceof PaymentGatewayException) {
@@ -175,18 +173,12 @@ class PaymentPollingService
             ->whereNotNull('qr_string');
     }
 
-    private function reportFailure(Order $order, Throwable $e, bool $isCustomerWaiting = false): void
+    private function logFailure(Order $order, Throwable $e): void
     {
         Log::warning('payments.poll.failed', [
             'order_number' => $order->order_number,
             'error' => ($e->getPrevious() ?? $e)->getMessage(),
         ]);
-
-        // While a customer waits, there is only one short try. That can fail without a real problem.
-        if ($e instanceof PaymentAccessDeniedException || ($e instanceof PaymentGatewayException && ! $isCustomerWaiting)) {
-            // A problem with the alert must not stop the polling.
-            rescue(fn () => $this->alerts->sendGatewayProblem($this->bakong->driverOf($order), $e));
-        }
     }
 
     private function checkOrder(Order $order, bool $isCustomerWaiting = false): bool

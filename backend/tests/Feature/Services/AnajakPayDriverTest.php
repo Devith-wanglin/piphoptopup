@@ -224,6 +224,23 @@ class AnajakPayDriverTest extends TestCase
         ];
     }
 
+    /**
+     * The customer may have paid, so somebody has to look at it.
+     */
+    public function test_the_admin_hears_once_about_a_payment_that_cannot_be_read(): void
+    {
+        $this->fakeAnajakPay($this->paymentIs('success', []));
+        $order = $this->anajakPayOrder();
+
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+        Queue::assertCount(1);
+        Queue::assertPushed(NotifyAdminJob::class, fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::PaymentGatewayDown
+            && $job->details === ['gateway' => 'anajakpay', 'error' => "AnajakPay gave an unexpected answer about {$order->payment_ref}: status \"success\", amount null."]);
+    }
+
     #[DataProvider('triesOfACheck')]
     public function test_a_timeout_is_tried_again_only_while_no_customer_waits(bool $isCustomerWaiting, int $expected): void
     {

@@ -339,7 +339,8 @@ class PollPendingPaymentsTest extends TestCase
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
 
         $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(FulfillOrderJob::class);
+        Queue::assertPushed(NotifyAdminJob::class, 1);
     }
 
     public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void

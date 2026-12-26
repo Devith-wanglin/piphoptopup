@@ -110,7 +110,8 @@ class AnajakPayDriver implements PaymentInterface
         }
 
         throw new RuntimeException(sprintf(
-            'AnajakPay gave an unexpected answer about a payment: status "%s", amount %s.',
+            'AnajakPay gave an unexpected answer about %s: status "%s", amount %s.',
+            $order->payment_ref,
             $status,
             json_encode($payment['amount'] ?? null),
         ));

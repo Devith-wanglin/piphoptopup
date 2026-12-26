@@ -41,7 +41,7 @@ class PaymentAlertService
         RateLimiter::attempt(
             "admin-alert:{$alert->value}:{$gateway}",
             1,
-            fn () => NotifyAdminJob::dispatch($alert, ['gateway' => $gateway, 'error' => $e->getMessage()]),
+            fn () => NotifyAdminJob::dispatch($alert, ['gateway' => $gateway, 'error' => ($e->getPrevious() ?? $e)->getMessage()]),
             3600,
         );
     }

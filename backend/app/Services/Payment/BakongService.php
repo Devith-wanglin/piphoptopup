@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentUnavailableException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
@@ -38,14 +39,13 @@ class BakongService implements PaymentInterface
      */
     public function generateQr(Order $order): array
     {
-        $name = (string) config('services.bakong.driver');
-        $driver = $this->driver($name);
+        $driver = (string) config('services.bakong.driver');
 
         try {
-            $payment = $driver->generateQr($order);
+            $payment = $this->driver($driver)->generateQr($order);
         } catch (Throwable $e) {
             report($e);
-            rescue(fn () => $this->alerts->sendGatewayProblem($name, $e));
+            rescue(fn () => $this->alerts->sendGatewayProblem($driver, $e));
 
             throw new PaymentUnavailableException($e);
         }
@@ -57,7 +57,19 @@ class BakongService implements PaymentInterface
 
     public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
-        return $this->driver($this->driverOf($order))->verifyTransaction($order, $isCustomerWaiting);
+        $driver = $this->driverOf($order);
+
+        try {
+            return $this->driver($driver)->verifyTransaction($order, $isCustomerWaiting);
+        } catch (Throwable $e) {
+            // While a customer waits, there is only one short try. That can fail without a real problem.
+            if (! $isCustomerWaiting || $e instanceof PaymentAccessDeniedException) {
+                // A problem with the alert must not stop the polling.
+                rescue(fn () => $this->alerts->sendGatewayProblem($driver, $e));
+            }
+
+            throw $e;
+        }
     }
 
     /**
