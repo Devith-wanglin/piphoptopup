@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use RuntimeException;
 use Tests\TestCase;
 
@@ -190,6 +191,22 @@ class NotifyAdminJobTest extends TestCase
         $this->runJob();
 
         Http::assertSentCount(1);
+    }
+
+    #[WithEnvironmentVariable('TG_DRIVER', '')]
+    #[WithEnvironmentVariable('TELEGRAM_BOT_TOKEN', 'test-token')]
+    #[WithEnvironmentVariable('TELEGRAM_ADMIN_CHAT_ID', '42')]
+    public function test_a_bot_and_a_chat_are_enough_to_send_alerts(): void
+    {
+        $this->assertSame('real', (require config_path('services.php'))['telegram']['driver']);
+    }
+
+    #[WithEnvironmentVariable('TG_DRIVER', '')]
+    #[WithEnvironmentVariable('TELEGRAM_BOT_TOKEN', 'test-token')]
+    #[WithEnvironmentVariable('TELEGRAM_ADMIN_CHAT_ID', '')]
+    public function test_without_a_chat_alerts_only_go_to_the_log(): void
+    {
+        $this->assertSame('log', (require config_path('services.php'))['telegram']['driver']);
     }
 
     public function test_an_unknown_driver_is_an_error(): void

@@ -5,7 +5,7 @@
 
 **Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery need a real supplier. This guide uses Topix, which has MLBB, Free Fire and Robux. In production the mock drivers are refused, so without the settings of a supplier the site opens, but every player check answers 503.
 
-**Bakong:** the real driver is written, and the value is `BAKONG_DRIVER=real`. Some parts of `PRD-Phase1-MLBB.md`, `ARCHITECTURE.md` and `API-CONTRACT.md` still describe the old plan (`BAKONG_DRIVER=bakong`, a driver that is only a stub). For the server, this guide is right.
+**Payments:** `BAKONG_DRIVER=real` asks the Bakong Open API. `BAKONG_DRIVER=anajakpay` uses AnajakPay instead (`API-CONTRACT.md` Section 4.4), which nobody has tested with a real payment yet. Some parts of `PRD-Phase1-MLBB.md` still describe the old plan (`BAKONG_DRIVER=bakong`). For the server, this guide is right.
 
 | File | Purpose |
 |---|---|
@@ -34,6 +34,7 @@
 **Accounts and keys**
 - [ ] A domain name
 - [ ] Bakong Open API token, the Bakong account that receives the money, and the shop name for the QR
+- [ ] Only for AnajakPay instead of the token: Profile ID and Secret Key. The same Bakong account must be connected to the profile
 - [ ] Telegram bot token and the ID of the admin chat. The admin must send the bot a message first
 - [ ] Topix account with an API key, a webhook secret and a balance. The other suppliers are in `API-CONTRACT.md` Section 7.1
 - [ ] A place outside the server for the backups, for example an S3 bucket or Google Drive
@@ -104,12 +105,15 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
+| `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
 | `TELEGRAM_*` | Without them, every alert fails and nobody hears about paid orders with a problem |
 
 **In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
+
+**In the portal of AnajakPay,** enter this webhook address: `https://<domain>/api/webhooks/anajakpay`. Without it, payments are still found, but a customer who has closed the page waits up to 10 seconds longer.
 
 - `.env.production` is ignored by git. Never commit it.
 - The database passwords are only used when the database is created for the first time.
@@ -195,7 +199,8 @@ curl -s https://topupkh.com/healthz
 curl -sI http://topupkh.com | head -3          # 301 to https
 curl -sI https://topupkh.com/admin/orders      # 200, with Strict-Transport-Security
 
-# Bakong: asks about a new, unpaid QR. It costs nothing and saves nothing
+# Payments: asks about a new, unpaid QR. It costs nothing and saves nothing here.
+# AnajakPay lists it as an open payment of 0.03 USD, which nobody pays
 dc exec php php artisan payments:check-gateway
 
 # Topix: balance and one player check. It orders nothing
@@ -204,7 +209,8 @@ dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zon
 # payments:poll-pending and topix:poll-pending must both run every 10 seconds
 dc logs --since 2m scheduler
 ```
-- `payments:check-gateway` must say `OK: driver real`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
+- `payments:check-gateway` must say `OK: driver real` or `OK: driver anajakpay`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
+- For AnajakPay, "Merchant Profile Not Found" means that `ANAJAKPAY_API_KEY` is not the Profile ID. "BAKONG_ACCOUNT_ID is another account" means that customers would pay into another account than the one in `.env.production`: correct one of the two.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
@@ -237,7 +243,7 @@ redirect_stderr=true
 stdout_logfile=/var/log/topupkh-queue.log
 
 [program:topupkh-scheduler]
-command=php /var/www/backend/artisan schedule:work
+command=sh -c "php /var/www/backend/artisan schedule:clear-cache; exec php /var/www/backend/artisan schedule:work"
 user=www-data
 autostart=true
 autorestart=true
@@ -299,7 +305,7 @@ dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SELEC
 
 - Let a service outside the server ask `https://<domain>/healthz` every minute and tell you when the answer is not 200, for example UptimeRobot or Better Stack.
 - `/healthz` does not know whether the scheduler and the worker run. Look at them with the commands below, above all after a deploy.
-- Telegram tells the admin about orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a rejected Bakong token.
+- Telegram tells the admin about orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a payment gateway that is down or rejects our keys.
 
 ```bash
 dc ps                                            # state of all containers
@@ -349,8 +355,8 @@ curl -s https://topupkh.com/healthz
 | Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: run `TopixPackageSeeder` |
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code |
-| New orders answer 503 `PAYMENT_UNAVAILABLE` | `BAKONG_DRIVER` is not `real`, or the token, the account or the shop name is empty |
-| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" means that Bakong is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
+| New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
+| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" and "AnajakPay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 

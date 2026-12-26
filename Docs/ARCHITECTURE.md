@@ -45,7 +45,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 2. Nginx routes API calls to Laravel (PHP-FPM).
 3. Laravel writes to MySQL, pushes jobs to Redis.
 4. Queue workers call Supplier API + Telegram Bot.
-5. `payments:poll-pending` asks Bakong every 10 seconds whether unpaid orders were paid → triggers fulfillment. The Bakong webhook is optional and does the same.
+5. `payments:poll-pending` asks the payment gateway (Bakong or AnajakPay) every 10 seconds whether unpaid orders were paid → triggers fulfillment. The webhooks are optional and do the same.
 
 ---
 
@@ -65,7 +65,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | Web Server | Nginx | 1.25+ | Reverse proxy + static |
 | PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
-| Payment | Bakong Open API (KHQR) | v1 | Dynamic QR + md5 verify |
+| Payment | Bakong Open API (KHQR), or AnajakPay | v1 | Dynamic QR, and one question per order. See `API-CONTRACT.md` Sections 4.2 and 4.4 |
 | Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 |
 | Alerts | Telegram Bot API | - | Admin notifications |
 | Testing | Postman | - | API collections per phase |
@@ -140,7 +140,9 @@ project/
 │   │   │   ├── Payment/
 │   │   │   │   ├── BakongService.php        # Payment QR through the driver set in BAKONG_DRIVER
 │   │   │   │   ├── MockBakongDriver.php     # Fake KHQR and fake payment check until Bakong credentials exist
-│   │   │   │   ├── BakongDriver.php         # Real gateway, stub until Bakong credentials exist
+│   │   │   │   ├── RealBakongDriver.php     # Bakong Open API
+│   │   │   │   ├── AnajakPayDriver.php      # AnajakPay builds the QR and finds its payment
+│   │   │   │   ├── KhqrGenerator.php        # Builds the text of a KHQR, and reads one
 │   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
 │   │   │   │   ├── PaymentMismatchService.php # Flags orders with a wrong payment, and settles them
 │   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
@@ -281,9 +283,11 @@ project/
       │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
       │  continues after expires_at until Bakong clearly says "not paid"; a payment made too late → manual_review
       │  GET /api/orders/t/{public_token} asks the same about its own order, at most every 5 seconds
+      │  Orders with a QR of AnajakPay: POST .../check-trans instead, at most every 2 seconds
       │
 [6b] OPTIONAL: Bakong → POST /webhook/bakong
       │  Laravel verifies the md5 signature
+      │  or AnajakPay → POST /api/webhooks/anajakpay: Laravel verifies the hash, then asks as in 6a
       ▼
 [7] PaymentConfirmationService (same code for 6a and 6b)
       │  locks the order row
@@ -337,7 +341,8 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
-- `orders.unpaid_confirmed_at` is the first time after the expiry when Bakong said that the order was not paid. While it is `null`, nobody knows, and the order is still checked (see Section 7).
+- `orders.payment_method` is the gateway that made the QR (`bakong` or `anajakpay`), and `orders.payment_ref` is the name of the order there. Only AnajakPay is asked with it.
+- `orders.unpaid_confirmed_at` is the first time after the expiry when the gateway said that the order was not paid. While it is `null`, nobody knows, and the order is still checked (see Section 7).
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
 - `orders.public_token` is a random UUID version 4 that the `Order` model sets for every new order. Guests read their order with it, because order numbers can be guessed. It is hidden in the model and never logged.
 - **Time zone:** the database, the application (`app.timezone`) and the API use UTC. Only `BusinessDay` knows the time zone of the business, `Asia/Phnom_Penh`. Order numbers, the order filter and the daily report get their days from it, so never compare a date with a timestamp column directly.
@@ -373,16 +378,16 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 
 **`payments:poll-pending` steps:**
 1. Mark every `pending_payment` order past its `expires_at` as `failed` with `failure_reason = payment_expired`. Reading an order does this too, but nobody reads it after the customer has closed the page.
-2. Take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose grace period is not over. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones.
-3. Ask the gateway about each order with `md5(qr_string)`.
+2. For each gateway, take up to 50 orders, oldest first: every `pending_payment` order, and every `payment_expired` order whose grace period is not over. The next run continues after the last checked order and starts over at the end, so abandoned orders cannot block newer ones. Each gateway has its own batch, so many old orders of one that is down cannot hold up the orders of the other.
+3. Ask the gateway that made the QR of the order: Bakong with `md5(qr_string)`, AnajakPay with `payment_ref`. When one gateway does not answer, skip its other orders.
 4. Pass a found payment to `PaymentConfirmationService`. An exception is logged, and the batch continues.
 
 - **A scheduler process is required.** In production, the `scheduler` container runs `php artisan schedule:work`. Without it, a payment is only found while the customer has the page of the order open. When it runs again, it finds the payments of the last 24 hours.
 - **The scheduler of the dev environment** starts `php artisan schedule:run` again every minute, so it reads a changed `backend/.env` within a minute. With `schedule:work`, every run gets the settings from the start of the container: after a change to `BAKONG_DRIVER=real`, it would still ask the mock and find no payment. Production has no such problem, because Docker starts the containers again for a new setting.
 - **Never start `schedule:work` or `queue:work` by hand next to these containers.** Such a scheduler shares the lock with the container and takes its turns, but with the settings from its own start: on 25 December 2026, more than half of the checks asked a driver that did not exist any more. And a plain `queue:work` only takes the queue `default`, so it never delivers an order.
 - **No PHP process of its own for every run:** on a Windows drive, starting PHP can take many seconds. So `routes/console.php` runs both commands with `Schedule::call()` inside the scheduler. An exception then also says what went wrong, and not only "failed with exit code [1]".
-- The overlap lock is stored in the cache and expires after 10 minutes. Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
-- **Grace period:** the QR still expires after 30 minutes (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of Bakong (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
+- The overlap lock is stored in the cache and expires after 10 minutes. A stop of the container can kill a run that holds it, so the scheduler releases it when it starts (`schedule:clear-cache`). Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
+- **Grace period:** the QR still expires after 30 minutes, or about 3 with AnajakPay (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of the gateway (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. AnajakPay asks Bakong itself and can hear late about a payment, so after its "not paid" every run still asks again about one of its expired orders, for 24 hours. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
 - **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
@@ -422,7 +427,8 @@ The worker reads the settings and the code only when it starts. After a change i
 | API abuse | Own limits per IP for new orders (10 per minute) and lookups (20), per order for the order status (60), 60 for the rest, 120 per admin on admin routes. See `API-CONTRACT.md` Section 1 |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
-| Webhook spoofing | Verify the Bakong md5 hash, or the HMAC-SHA256 of Topix, before anything is read from the database |
+| Webhook spoofing | Verify the Bakong md5 hash, the HMAC-SHA256 of Topix, or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid |
+| QR of a gateway that pays somebody else | `AnajakPayDriver` reads the QR before the customer sees it: our account, our currency, the price of the order |
 | Old webhook sent again | Topix signs the time too. A request older than 5 minutes is refused, and a report changes an order only once |
 | Real money for unpaid test orders | Topix has no test mode. With `BAKONG_DRIVER=mock`, nothing is ordered there, unless `TOPIX_ALLOW_MOCK_PAYMENTS=true` |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
@@ -453,7 +459,7 @@ The worker reads the settings and the code only when it starts. After a change i
 // app/Interfaces/PaymentInterface.php
 interface PaymentInterface {
     public function generateQr(Order $order): array;      // returns { qr_string, qr_image_url, reference, expires_at }
-    public function checkTransactionByMd5(string $md5Hash): array; // returns { found, external_ref, amount, currency, transaction_hash, raw }
+    public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array; // returns { found, external_ref, amount, currency, transaction_hash, paid_at, raw }
 }
 ```
 `BakongService::verifyWebhook()` checks the webhook signature. It is not part of the interface, because the formula is the same for every driver (see `API-CONTRACT.md` Section 4.1).
@@ -461,14 +467,17 @@ interface PaymentInterface {
 **Implementations:**
 ```
 PaymentInterface
-  ├── BakongService       (Phase 1 — dynamic KHQR)
+  ├── BakongService       (Phase 1 — dynamic KHQR, picks one of the drivers below)
+  │     ├── MockBakongDriver
+  │     ├── RealBakongDriver
+  │     └── AnajakPayDriver
   ├── AbaPayWayService    (Phase 2+ — post registration)
   └── CardGatewayService  (Phase 2+ — Visa/Mastercard)
 ```
 
-**Bakong driver:** `BakongService` picks its driver from `BAKONG_DRIVER` (`mock` or `bakong`, default `mock`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. The real `BakongDriver` is a stub: creating an order returns 503 `PAYMENT_UNAVAILABLE`, and every payment check fails with an error.
+**Payment driver:** `BakongService` picks the driver of a new order from `BAKONG_DRIVER` (`mock`, `real` or `anajakpay`, default `mock`). An open order stays with the gateway that made its QR (`BakongService::driverOf()`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. `RealBakongDriver` builds the KHQR itself and asks the Bakong Open API. `AnajakPayDriver` gets the KHQR from AnajakPay.
 
-**Mock payment check:** `MockBakongDriver::checkTransactionByMd5()` reports every pending or failed mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
+**Mock payment check:** `MockBakongDriver::verifyTransaction()` reports every pending or failed mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
 
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
@@ -540,12 +549,16 @@ REDIS_PORT=6379
 QUEUE_CONNECTION=redis
 
 # Bakong Payment
-BAKONG_DRIVER=mock               # mock | bakong; a mock QR cannot be paid
+BAKONG_DRIVER=mock               # mock | real | anajakpay; a mock QR cannot be paid
 BAKONG_MOCK_PAID=true            # mock only: true = polling reports every unpaid order as paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
 BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is rejected
+ANAJAKPAY_BASE_URL=https://anajakpay.com
+ANAJAKPAY_API_KEY=               # the Profile ID
+ANAJAKPAY_SECRET_KEY=            # signs requests and webhooks
+ANAJAKPAY_TIMEOUT=10             # seconds
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | topix | smileone | nexus; production refuses mock, nexus has no lookup
@@ -749,6 +762,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `GET` | `/healthz` | 2 | 200 when the database and Redis work, otherwise 503 |
 | `POST` | `/webhook/bakong` | 1 | Payment confirmation (md5 verified) |
 | `POST` | `/api/webhooks/topix` | 3 | Result of an order at Topix (HMAC-SHA256 verified) |
+| `POST` | `/api/webhooks/anajakpay` | 3 | AnajakPay reports a payment (SHA-256 verified). The app then asks it |
 
 ### Admin (auth required)
 | Method | Endpoint | Purpose |
@@ -794,6 +808,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 - A supplier key is missing or rejected, at most one per hour and supplier
 - Late payment, possible duplicate payment, or a paid amount that does not match the order
 - Payment for an unknown order
+- The payment gateway does not work, or refuses our keys, at most one per hour and gateway
 - Webhook signature verification failure (potential attack), at most one per minute
 
 **Planned, not built yet:**

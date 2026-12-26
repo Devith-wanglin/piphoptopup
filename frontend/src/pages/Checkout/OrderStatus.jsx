@@ -1,8 +1,10 @@
 import StatusPanel from '../../components/StatusPanel';
+import en from '../../locales/en';
 import km from '../../locales/km';
 import { isRobux } from '../../utils/robux';
 import { translate } from '../../utils/translate';
 import CtaButton from './CtaButton';
+import DeliveryProgress from './DeliveryProgress';
 import GiftCardPin from './GiftCardPin';
 import NewOrderPrompt from './NewOrderPrompt';
 import PendingPayment from './PendingPayment';
@@ -21,6 +23,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
   }
 
   const hasRobux = isRobux(order.game, order.delivery_type);
+  const hasCode = order.game === 'roblox' && !hasRobux;
 
   switch (order.status) {
     case 'pending_payment':
@@ -30,7 +33,12 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
     case 'processing':
       // Robux may take days, so there is nothing wrong when they are not there after some minutes.
       return isPolling || hasRobux ? (
-        <StatusPanel tone="progress" title={km.order.paid}>
+        <StatusPanel
+          tone="progress"
+          title={km.order.paid}
+          english={isPolling && (hasCode ? en.preparingCode : en.sending(order.package_name))}
+        >
+          <DeliveryProgress order={order} hasCode={hasCode} />
           <p className="text-center text-muted-foreground">
             {hasRobux ? `${km.robux.pending} ${km.order.dontOrderAgain}` : km.order.paidText}
           </p>
@@ -44,12 +52,12 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
       );
 
     case 'completed':
-      return order.game === 'roblox' && !hasRobux ? (
-        <StatusPanel tone="success" title={km.order.giftCardReady}>
+      return hasCode ? (
+        <StatusPanel tone="success" title={km.order.giftCardReady} english={en.delivered}>
           <GiftCardPin order={order} onNewOrder={onNewOrder} />
         </StatusPanel>
       ) : (
-        <StatusPanel tone="success" title={km.order.completed}>
+        <StatusPanel tone="success" title={km.order.completed} english={en.delivered}>
           <p className="text-center text-muted-foreground">
             {km.order.completedText(translate(order.package_name), order.player_name)} {hasRobux && km.robux.pending}
           </p>

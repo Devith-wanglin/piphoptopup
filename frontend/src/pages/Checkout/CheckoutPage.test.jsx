@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import page from '../../../index.html?raw';
 import client from '../../api/client';
+import en from '../../locales/en';
 import km from '../../locales/km';
 import { createFakeApi, fail, OFFLINE, ok } from '../../testing/fakeApi';
 import CheckoutPage from './CheckoutPage';
@@ -541,6 +542,7 @@ describe('games', () => {
     await wait(6 * 60);
 
     expect(screen.queryByText(km.order.delayed)).toBeNull();
+    expect(screen.queryByText(en.sending('100 Robux'))).toBeNull();
     screen.getByText(new RegExp(km.robux.pending));
     screen.getByRole('button', { name: km.payment.checkAgain });
   });
@@ -871,6 +873,90 @@ describe('payment', () => {
     await wait(0);
     expect(afterTenSeconds - secondsLeft()).toBeGreaterThanOrEqual(59);
     expect(afterTenSeconds - secondsLeft()).toBeLessThanOrEqual(63);
+  });
+
+  it('asks again 2.5 seconds after each answer, until the order is delivered', async () => {
+    const PROCESSING = ok({ data: { ...PAID.data.data, status: 'processing' } });
+    answers[ORDER_URL] = [PENDING, PAID, PROCESSING, COMPLETED];
+    await openSavedOrder();
+    await wait(0.5);
+
+    for (const count of [1, 2, 3]) {
+      await wait(1.5);
+      expect(requestsTo(ORDER_URL)).toHaveLength(count);
+      await wait(1);
+      expect(requestsTo(ORDER_URL)).toHaveLength(count + 1);
+    }
+
+    await wait(60);
+    expect(requestsTo(ORDER_URL)).toHaveLength(4);
+  });
+
+  it('stops asking when the customer leaves the page', async () => {
+    await openSavedOrder();
+    cleanup();
+
+    await wait(60);
+    expect(requestsTo(ORDER_URL)).toHaveLength(1);
+  });
+
+  it.each([
+    [
+      'a top-up',
+      { ...ORDER, delivery_type: 'api_direct' },
+      COMPLETED,
+      en.sending('56 Diamonds'),
+      ['កំពុងផ្ញើទៅ Player6789', 'អ្នកទទួលបាន ពេជ្រ 56 គ្រាប់'],
+    ],
+    ['Robux', ROBUX_ORDER, COMPLETED, en.sending('100 Robux'), ['កំពុងផ្ញើទៅ Builder', 'អ្នកទទួលបាន 100 Robux']],
+    [
+      'a gift card',
+      { ...ROBLOX_ORDER, delivery_type: 'pin_stock' },
+      GIFT_CARD_READY,
+      en.preparingCode,
+      [km.order.preparingCode, 'អ្នកទទួលបាន កាត Roblox 1000 Robux'],
+    ],
+  ])('leads through the three stages of %s', async (_, order, delivered, english, [sending, willReceive]) => {
+    const answer = (status) => ok({ data: { ...order, public_token: undefined, status } });
+    const englishLine = () => screen.getByText((_text, { lang }) => lang === 'en').textContent;
+    answers[ORDER_URL] = [answer('pending_payment'), answer('paid'), answer('processing'), delivered];
+    await openSavedOrder(order);
+
+    screen.getByTitle(km.payment.qr);
+    screen.getByRole('timer');
+    expect(englishLine()).toBe('Waiting for Bakong scan...');
+
+    for (const seconds of [3, 2.5]) {
+      await wait(seconds);
+      screen.getByText(km.order.paid);
+      expect(englishLine()).toBe(english);
+      const steps = within(screen.getByRole('list', { name: km.order.progress })).getAllByRole('listitem');
+      expect(steps.map((step) => [step.textContent, step.getAttribute('aria-current')])).toEqual([
+        [`${km.order.received} ${km.checkout.stepDone}`, null],
+        [sending, 'step'],
+        [willReceive, null],
+      ]);
+    }
+
+    await wait(2.5);
+    expect(englishLine()).toBe('Delivered!');
+    screen.getByText(km.order.summary);
+    expect(screen.queryByTestId('pin')?.textContent).toBe(delivered.data.data.delivered_pin);
+    expect(screen.queryByRole('list', { name: km.order.progress })).toBeNull();
+  });
+
+  it('only warns 1 minute before the end of a KHQR that lives 3 minutes', async () => {
+    const order = { ...ORDER, payment: { ...ORDER.payment, method: 'anajakpay', expires_at: '2025-01-01T12:03:00Z' } };
+    const warnings = () => [5, 1].filter((minutes) => screen.queryByText(km.payment.almostOver(minutes)));
+    const isRed = () => screen.getByRole('timer').closest('.text-destructive') !== null;
+    answers[ORDER_URL] = [ok({ data: order })];
+    await openSavedOrder(order, 3);
+    expect(warnings()).toEqual([]);
+    expect(isRed()).toBe(false);
+
+    await wait(2 * 60 + 5);
+    expect(warnings()).toEqual([1]);
+    expect(isRed()).toBe(true);
   });
 
   it('warns screen readers 5 minutes and 1 minute before the end, and does not read every second', async () => {

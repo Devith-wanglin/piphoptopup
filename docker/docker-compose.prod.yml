@@ -89,7 +89,9 @@ services:
   # Finds payments every 10 seconds. Without it, no order is ever paid. Never run it twice.
   scheduler:
     <<: *app
-    command: php artisan schedule:work
+    # A stop can kill a run that holds the overlap lock, and then nobody would ask about payments for 10 minutes. So the first
+    # command releases it.
+    command: sh -c 'php artisan schedule:clear-cache; exec php artisan schedule:work'
     stop_grace_period: 60s
     deploy:
       resources:

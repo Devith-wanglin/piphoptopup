@@ -117,7 +117,7 @@ class RealBakongDriverTest extends TestCase
     {
         Http::fake([self::CHECK_URL => Http::response(self::PAID)]);
 
-        $result = $this->service()->checkTransactionByMd5(md5('qr'));
+        $result = $this->service()->verifyTransaction(new Order(['qr_string' => 'qr']));
 
         $this->assertSame([
             'found' => true,
@@ -139,7 +139,7 @@ class RealBakongDriverTest extends TestCase
     {
         Http::fake([self::CHECK_URL => Http::response([...self::NOT_FOUND, 'errorCode' => $errorCode, 'responseMessage' => $message])]);
 
-        $result = $this->service()->checkTransactionByMd5(md5('qr'));
+        $result = $this->service()->verifyTransaction(new Order(['qr_string' => 'qr']));
 
         $this->assertFalse($result['found']);
         $this->assertNull($result['transaction_hash']);
@@ -167,7 +167,7 @@ class RealBakongDriverTest extends TestCase
         Log::spy();
 
         try {
-            $this->service()->checkTransactionByMd5(md5('qr'));
+            $this->service()->verifyTransaction(new Order(['qr_string' => 'qr']));
             $this->fail('An exception was expected.');
         } catch (PaymentAccessDeniedException $e) {
             $this->assertStringNotContainsString('secret-token', (string) $e);
@@ -201,7 +201,7 @@ class RealBakongDriverTest extends TestCase
         });
 
         try {
-            $this->service()->checkTransactionByMd5(md5('qr'));
+            $this->service()->verifyTransaction(new Order(['qr_string' => 'qr']));
             $this->fail('An exception was expected.');
         } catch (PaymentGatewayException) {
             $this->assertSame(3, $tries);
@@ -212,7 +212,7 @@ class RealBakongDriverTest extends TestCase
     {
         Http::fake([self::CHECK_URL => Http::sequence()->push('', 502)->push(self::PAID)]);
 
-        $this->assertTrue($this->service()->checkTransactionByMd5(md5('qr'))['found']);
+        $this->assertTrue($this->service()->verifyTransaction(new Order(['qr_string' => 'qr']))['found']);
     }
 
     /**
@@ -225,7 +225,7 @@ class RealBakongDriverTest extends TestCase
         Http::fake([self::CHECK_URL => Http::response($body, $status)]);
         $this->expectException($exception);
 
-        $this->service()->checkTransactionByMd5(md5('qr'));
+        $this->service()->verifyTransaction(new Order(['qr_string' => 'qr']));
     }
 
     /**

@@ -1,6 +1,6 @@
 # UI-TEXT.md — Khmer Text of the User Interface
 
-Everything that customers and admins read is in simple Khmer. This file says which words to use, so that the same thing always has the same name.
+Everything that customers and admins read is in simple Khmer. Only the three stages of an order also have a short English line (Section 4). This file says which words to use, so that the same thing always has the same name.
 
 ---
 
@@ -10,7 +10,8 @@ Everything that customers and admins read is in simple Khmer. This file says whi
 |---|---|
 | `frontend/src/locales/km.js` | The checkout, the error messages, and the words that the checkout and the admin panel share |
 | `frontend/src/locales/kmAdmin.js` | The other texts of the admin panel. Customers do not download this file. |
-| `frontend/src/locales/km.test.js` | Checks both files (Section 7) |
+| `frontend/src/locales/en.js` | The English lines of the three stages, and nothing else |
+| `frontend/src/locales/km.test.js` | Checks the two Khmer files (Section 7) |
 
 No component contains Khmer words of its own.
 
@@ -98,6 +99,24 @@ No component contains Khmer words of its own.
 | `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
 
+**The three stages of an order.** The owner wants Khmer and English here, so a short English line stands under the Khmer title:
+
+| Stage | English line |
+|---|---|
+| `pending_payment` | `Waiting for Bakong scan...` |
+| `paid`, `processing` | `Payment confirmed! Sending 56 Diamonds to your account (about 30 seconds to 2 minutes)...`, for a Roblox gift card `Payment confirmed! Preparing your gift card code (about 30 seconds to 2 minutes)...` |
+| `completed` | `Delivered!` |
+
+While the order is `paid` or `processing`, a list shows how far it is:
+
+| Step | Customers read |
+|---|---|
+| Done | `បានទទួលប្រាក់` |
+| Now | `កំពុងផ្ញើទៅ Player6789`, for a Roblox gift card `កំពុងរៀបចំលេខកូដ` |
+| Next | `អ្នកទទួលបាន ពេជ្រ 56 គ្រាប់` |
+
+After 5 minutes the page stops asking by itself. The line with "about 30 seconds to 2 minutes" then disappears, because it is no longer true.
+
 The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `kmAdmin.js`.
 
 ---
@@ -110,6 +129,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 - Group and Banned, which players use in Khmer too.
 - Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.
 - What the server writes down for admins: error messages of suppliers and notes about payment problems.
+- The line under the title of the three stages of an order (Section 4). Its element has `lang="en"`, so that screen readers pronounce it correctly.
 
 ---
 
@@ -125,7 +145,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 
 ## 7. What the Tests Check
 
-`npm run test -- --run` fails when a text
+`npm run test -- --run` fails when a text in `km.js` or `kmAdmin.js`
 
 - has no Khmer letter,
 - contains a word or a spelling that this file rules out (`ទូទាត់`, `កុម្ម៉ង់`, `ម្តង`, `ប្តូរ`),

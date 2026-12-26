@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
-use App\Exceptions\PaymentAccessDeniedException;
+use App\Exceptions\OrderNotFoundException;
 use App\Exceptions\PaymentGatewayException;
 use App\Models\Order;
 use App\Services\Orders\OrderService;
@@ -23,21 +23,22 @@ class PaymentPollingService
 
     private const int LIMIT_HOURS = 24;
 
-    private const string CURSOR_KEY = 'payments.poll.cursor';
+    private const string CURSOR_KEY = 'payments.poll.cursor.';
 
     private const int CURSOR_SECONDS = 3600;
 
-    private const string PAUSE_KEY = 'payments.check-now.paused';
-
     private const int PAUSE_SECONDS = 30;
 
-    private const int CHECK_NOW_SECONDS = 5;
+    /**
+     * How often a waiting customer may ask about the same order. The mock is not here, because it would report every order
+     * as paid.
+     */
+    private const array CHECK_NOW_SECONDS = ['real' => 5, BakongService::ANAJAKPAY => 2];
 
     public function __construct(
         private readonly BakongService $bakong,
         private readonly PaymentConfirmationService $confirmation,
         private readonly OrderService $orders,
-        private readonly PaymentAlertService $alerts,
     ) {}
 
     /**
@@ -51,25 +52,28 @@ class PaymentPollingService
         $this->orders->expireOverdue();
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
-        $orders = $this->nextBatch();
+        // Each gateway has its own batch. Otherwise 50 orders of one that is down would hold up the orders of the other.
+        foreach ([BakongService::ANAJAKPAY, 'bakong'] as $paymentMethod) {
+            $orders = $this->nextBatch($paymentMethod);
 
-        foreach ($orders as $order) {
-            $summary['checked']++;
+            foreach ($orders as $order) {
+                $summary['checked']++;
 
-            try {
-                $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
-            } catch (Throwable $e) {
-                $summary['errors']++;
-                $this->reportFailure($order, $e);
+                try {
+                    $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
+                } catch (Throwable $e) {
+                    $summary['errors']++;
+                    $this->logFailure($order, $e);
 
-                // Every further order would fail too, each after up to 3 tries of 10 seconds. The next run starts with the
-                // next order, in case it is only this one that fails.
-                if ($e instanceof PaymentGatewayException) {
-                    if (! $order->is($orders->last())) {
-                        Cache::put(self::CURSOR_KEY, $order->id, self::CURSOR_SECONDS);
+                    if ($e instanceof PaymentGatewayException) {
+                        // The next run starts with the next order, in case it is only this one that fails.
+                        if (! $order->is($orders->last())) {
+                            Cache::put(self::CURSOR_KEY.$paymentMethod, $order->id, self::CURSOR_SECONDS);
+                        }
+
+                        // Every further order would fail too, each after up to 3 tries of 10 seconds.
+                        break;
                     }
-
-                    break;
                 }
             }
         }
@@ -83,28 +87,46 @@ class PaymentPollingService
      */
     public function checkNow(string $publicToken): void
     {
-        // The mock would report every order as paid.
-        if (config('services.bakong.driver') !== 'real' || Cache::has(self::PAUSE_KEY)) {
+        $order = $this->unpaid()->where('public_token', $publicToken)->first();
+
+        if ($order === null) {
             return;
         }
 
-        $order = $this->unpaid()->where('public_token', $publicToken)->first();
+        $gateway = $this->bakong->driverOf($order);
+        $pauseKey = "payments.check-now.paused.{$gateway}";
 
-        // The page asks every 3 seconds, and a customer can have it open more than once.
-        if ($order === null || ! Cache::add("payments.check-now.{$order->id}", true, self::CHECK_NOW_SECONDS)) {
+        // The page asks every 2.5 seconds, and a customer can have it open more than once.
+        if (! isset(self::CHECK_NOW_SECONDS[$gateway])
+            || Cache::has($pauseKey)
+            || ! Cache::add("pay_verify:{$order->id}", true, self::CHECK_NOW_SECONDS[$gateway])) {
             return;
         }
 
         try {
             $this->checkOrder($order, isCustomerWaiting: true);
         } catch (Throwable $e) {
-            $this->reportFailure($order, $e);
+            $this->logFailure($order, $e);
 
             // Every waiting customer blocks a PHP process until the timeout, so a gateway that is down could stop the shop.
             if ($e instanceof PaymentGatewayException) {
-                Cache::put(self::PAUSE_KEY, true, self::PAUSE_SECONDS);
+                Cache::put($pauseKey, true, self::PAUSE_SECONDS);
             }
         }
+    }
+
+    /**
+     * AnajakPay says that something happened to a payment. That is only a reason to ask it now: an order is never paid
+     * because of a webhook alone. When the gateway does not answer, the exception makes it send the webhook again.
+     *
+     * @throws OrderNotFoundException
+     */
+    public function checkReported(string $paymentRef): void
+    {
+        $order = Order::where('payment_method', BakongService::ANAJAKPAY)->where('payment_ref', $paymentRef)->first()
+            ?? throw new OrderNotFoundException;
+
+        $this->checkOrder($order, isCustomerWaiting: true);
     }
 
     /**
@@ -113,32 +135,57 @@ class PaymentPollingService
      *
      * @return Collection<int, Order>
      */
-    private function nextBatch(): Collection
+    private function nextBatch(string $paymentMethod): Collection
     {
         $orders = $this->unpaid()
-            ->where('id', '>', (int) Cache::get(self::CURSOR_KEY, 0))
+            ->where('payment_method', $paymentMethod)
+            ->where('id', '>', (int) Cache::get(self::CURSOR_KEY.$paymentMethod, 0))
             ->orderBy('id')
             ->limit(self::BATCH_SIZE)
             ->get();
 
         $reachedTheEnd = $orders->count() < self::BATCH_SIZE;
-        Cache::put(self::CURSOR_KEY, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
+        Cache::put(self::CURSOR_KEY.$paymentMethod, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
 
-        return $orders;
+        return $paymentMethod === BakongService::ANAJAKPAY ? $orders->concat($this->oneToAskAgain()) : $orders;
     }
 
     /**
-     * The orders whose payment can still be found. The 15 minutes after the expiry only start when the gateway has said that
-     * the order is not paid. Otherwise a customer who paid while the gateway was down would lose the money.
+     * AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: every
+     * run asks again about one of these orders, until 24 hours after the expiry.
+     *
+     * @return Collection<int, Order>
+     */
+    private function oneToAskAgain(): Collection
+    {
+        return $this->withoutPayment()
+            ->where('payment_method', BakongService::ANAJAKPAY)
+            ->where('unpaid_confirmed_at', '<=', now()->subMinutes(self::GRACE_MINUTES))
+            ->inRandomOrder()
+            ->limit(1)
+            ->get();
+    }
+
+    /**
+     * The orders to ask about in every run. The 15 minutes after the expiry only start when the gateway has said that the
+     * order is not paid. Otherwise a customer who paid while the gateway was down would lose the money.
      *
      * @return Builder<Order>
      */
     private function unpaid(): Builder
     {
-        return Order::where('expires_at', '>', now()->subHours(self::LIMIT_HOURS))
+        return $this->withoutPayment()
             ->where(fn (Builder $unanswered): Builder => $unanswered
                 ->whereNull('unpaid_confirmed_at')
-                ->orWhere('unpaid_confirmed_at', '>', now()->subMinutes(self::GRACE_MINUTES)))
+                ->orWhere('unpaid_confirmed_at', '>', now()->subMinutes(self::GRACE_MINUTES)));
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private function withoutPayment(): Builder
+    {
+        return Order::where('expires_at', '>', now()->subHours(self::LIMIT_HOURS))
             ->where(fn (Builder $unpaid): Builder => $unpaid
                 ->where('status', OrderStatus::PendingPayment)
                 ->orWhere(fn (Builder $expired): Builder => $expired
@@ -147,23 +194,17 @@ class PaymentPollingService
             ->whereNotNull('qr_string');
     }
 
-    private function reportFailure(Order $order, Throwable $e): void
+    private function logFailure(Order $order, Throwable $e): void
     {
         Log::warning('payments.poll.failed', [
             'order_number' => $order->order_number,
             'error' => ($e->getPrevious() ?? $e)->getMessage(),
         ]);
-
-        if ($e instanceof PaymentAccessDeniedException) {
-            // A problem with the alert must not stop the polling.
-            rescue(fn () => $this->alerts->sendAccessDenied());
-        }
     }
 
     private function checkOrder(Order $order, bool $isCustomerWaiting = false): bool
     {
-        $md5Hash = $this->bakong->transactionMd5($order);
-        $result = $this->bakong->checkTransactionByMd5($md5Hash, $isCustomerWaiting);
+        $result = $this->bakong->verifyTransaction($order, $isCustomerWaiting);
 
         if (! $result['found']) {
             if ($order->expires_at->isPast() && $order->unpaid_confirmed_at === null) {
@@ -173,13 +214,13 @@ class PaymentPollingService
             return false;
         }
 
-        // The hash already identifies the order. The gateway may use external_ref for its own reference,
-        // so that value is only kept in raw_payload.
+        // We asked about this order. The gateway may use external_ref for its own reference, so that value is only kept in
+        // raw_payload.
         $payment = [
             'amount' => $result['amount'],
             'currency' => $result['currency'],
             'transaction_hash' => $result['transaction_hash'],
-            'md5_hash' => $md5Hash,
+            'md5_hash' => $this->bakong->transactionMd5($order),
         ];
         $confirmation = $this->confirmation->confirm(
             ['external_ref' => $order->order_number, 'paid_at' => $result['paid_at'] ?? null, ...$payment],

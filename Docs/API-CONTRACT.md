@@ -16,7 +16,7 @@
 **Content-Type:** `application/json`
 **Auth:** public endpoints need no login. Every admin endpoint except `POST /admin/login` needs a Laravel Sanctum Bearer token (see Section 5).
 
-**Last updated:** 2026-12-25, Phase 3 (gift cards in Robux from Topix, see Sections 2.4, 4.3 and 7.1)
+**Last updated:** 2026-12-26, Phase 3 (payments with AnajakPay, see Sections 2.3, 2.4, 4.2 and 4.4)
 
 ---
 
@@ -64,7 +64,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it |
 | `RATE_LIMITED` | 429 | too many requests |
-| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, or a Topix signature that is missing, wrong or older than 5 minutes |
+| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, a wrong AnajakPay hash, or a Topix signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
 | `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
@@ -84,8 +84,8 @@ Every line has its own counter, so a customer who waits for a payment does not u
 | `GET /api/orders/t/{public_token}` | 60 / minute / order and IP, and 600 / minute / IP for all orders together |
 | `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
 
-- Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks 20 times per minute.
-- `POST /webhook/bakong` and `POST /api/webhooks/topix`: `300 requests / minute / IP` each, because all of them come from the same servers.
+- Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks up to 24 times per minute.
+- `POST /webhook/bakong`, `POST /api/webhooks/topix` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the same servers.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
@@ -392,7 +392,8 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
 - `payment.qr_image_url` is nullable. When it is `null`, the frontend renders the QR from `qr_string`.
 - `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only. In production it is refused with 503 `PAYMENT_UNAVAILABLE`.
-- KHQR expires in 30 minutes. Store `expires_at`.
+- `BAKONG_DRIVER=anajakpay` returns a KHQR from AnajakPay in USD (4.4). Then `payment.method` is `anajakpay`, and `reference` is the name of the order there.
+- KHQR expires in 30 minutes, and after about 3 minutes with AnajakPay. Store `expires_at`, and never calculate it in the frontend.
 - If player invalid → do NOT create order, do NOT generate QR.
 
 ---
@@ -492,7 +493,7 @@ Same fields as `pending_payment`, without the `payment` block.
     "order_number": "TKH-20250101-0001",
     "status": "failed",
     "failure_reason": "payment_expired",
-    "note": "Payment was not received within 30 minutes. Please create a new order."
+    "note": "Payment was not received in time. Please create a new order."
   }
 }
 ```
@@ -508,13 +509,13 @@ Same fields as `pending_payment`, without the `payment` block.
 ```
 
 **Backend notes**
-- **Live check:** with `BAKONG_DRIVER=real`, the address with the `public_token` first asks Bakong about an order whose payment is still open. At most every 5 seconds per order, with one try of 3 seconds. After a failed try, no order is asked about in this way for 30 seconds. So a payment is found within seconds even when no scheduler is running, and a problem at Bakong never breaks this answer. The address with the order number does not ask Bakong, because these numbers can be guessed.
+- **Live check:** the address with the `public_token` first asks the payment gateway about an order whose payment is still open: at most every 5 seconds per order at Bakong and every 2 seconds at AnajakPay, with one try of 3 seconds. After a failed try, no order of this gateway is asked about in this way for 30 seconds. So a payment is found within seconds even when no scheduler is running, and a problem at the gateway never breaks this answer. The address with the order number does not ask, because these numbers can be guessed. The mock is never asked.
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
 - A `failed` order with `failure_reason = payment_expired` can still become `paid` or `manual_review`, when a payment is found after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - A `failed` order with another `failure_reason` was paid. The customer gets the money back from an admin, so the frontend must send them to the support.
 - Guest access (no auth). A wrong or unknown token gets the same 404 as an unknown order number.
 - The browser keeps the token together with the last order (`localStorage`), so a customer who returns from the bank app finds the order again.
-- Frontend poll interval: 3s after each answer. The rate limit allows 60 requests per minute and order. After a 429, the frontend waits for `Retry-After`.
+- Frontend poll interval: 2.5s after each answer. The rate limit allows 60 requests per minute and order. After a 429, the frontend waits for `Retry-After`.
 - The frontend stops polling when the order is `completed`, `manual_review` or `failed` for another reason than `payment_expired`, 5 minutes after `expires_at`, or 5 minutes after it first saw the payment. After that, the customer can check again with a button.
 - The frontend shows its own texts and never `note`, because the note of an expired order tells customers to create a new order. A customer who already paid must not do that.
 - Never return `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`.
@@ -718,7 +719,7 @@ Robux cannot be taken back, so customers must see their own account before they 
 
 ## 4. Payment Confirmation
 
-A payment is found in two ways: polling (Section 4.2, primary) and the webhook (Section 4.1, optional). Both call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply to both.
+A payment is found in two ways: polling (Section 4.2, primary) and a webhook (Section 4.1 for Bakong, 4.4 for AnajakPay, both optional). All of them call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply everywhere.
 
 ### 4.1 Bakong Webhook (optional)
 ```
@@ -771,7 +772,7 @@ The first payment is stored with `external_ref = order_number`. A second payment
 **`failure_reason` values**
 | Value | Order status | Meaning |
 |---|---|---|
-| `payment_expired` | `failed` | Not paid within 30 minutes |
+| `payment_expired` | `failed` | Not paid before `expires_at` |
 | `late_payment` | `manual_review` | Paid after the order had failed |
 | `amount_mismatch` | `manual_review` | Paid amount or currency does not match the order |
 | `supplier_failed` | `manual_review` | The supplier refused the order or could not deliver it. Nothing was delivered |
@@ -805,16 +806,19 @@ An order already in `manual_review` keeps its first `failure_reason`. Guests do 
 
 ### 4.2 Payment Polling (primary)
 
-We found no webhook in the Bakong material we could read, so the backend asks Bakong itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/t/{public_token}`.
+We found no webhook in the Bakong material we could read, and no webhook reaches a computer at home. So the backend asks the payment gateway itself. This is a backend command, not an endpoint. The frontend only polls `GET /api/orders/t/{public_token}`.
 
 ```
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
 - Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
-- It then checks up to 50 orders, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
-- An expired order is checked for 15 more minutes from the first clear "not paid" of Bakong after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of Bakong or of the scheduler does not lose a payment.
-- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
-- One failed check is logged and does not stop the others. When Bakong itself does not answer, the run ends, and the next run starts with the next order.
+- It then checks up to 50 orders of each gateway, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
+- **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
+- An expired order is checked for 15 more minutes from the first clear "not paid" of the gateway after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of the gateway or of the scheduler does not lose a payment.
+- AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: after the 15 minutes, every run asks again about one of its expired orders, chosen at random, until 24 hours after `expires_at`.
+- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay names no time, so its payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
+- One failed check is logged and does not stop the others. When a gateway itself does not answer, the run skips its other orders, and the next run starts with the next order. The orders of the other gateway are still checked. The admin gets one alert per hour (`payment_gateway_down`, or `payment_access_denied` for a wrong key).
+- An answer that we cannot read, such as "paid" without an amount, is never "paid" and never "not paid". The admin gets one alert for each such order (`unreadable_payment`), because its customer may have paid.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
 - A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
 - **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
@@ -830,7 +834,7 @@ POST {BAKONG_API_URL}/v1/check_transaction_by_md5
 - **Unconfirmed:** the official NBC document could not be read, and third-party packages only suggest that the hash is made from the QR string.
 - This and all other launch blockers are in `PRD-Phase1-MLBB.md`.
 
-**Driver result** (`PaymentInterface::checkTransactionByMd5`)
+**Driver result** (`PaymentInterface::verifyTransaction`)
 ```json
 {
   "found": true,
@@ -906,6 +910,64 @@ php artisan topix:poll-pending      # scheduled every 10 seconds
 - It asks about at most 2 orders per run, which is 12 per minute. The next run continues where the last one stopped. Topix allows 20 requests per minute for all questions together, and the rest is for customers who are ordering.
 - When Topix does not answer, it stops until the next run.
 - After 20 minutes without a result, the order goes to `manual_review` as `delivery_unclear`. For Robux, this takes 8 days. A webhook that arrives after that still completes the order.
+
+### 4.4 AnajakPay (optional gateway)
+
+AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when it was paid. The money goes straight to the bank account that is connected to our profile there. `BAKONG_DRIVER=anajakpay` uses it for all new orders.
+
+| Setting | Meaning |
+|---|---|
+| `ANAJAKPAY_BASE_URL` | `https://anajakpay.com` (default) |
+| `ANAJAKPAY_API_KEY` | The "Profile ID" in the portal. It is a part of every address, so the log and the alerts show `***` in its place |
+| `ANAJAKPAY_SECRET_KEY` | The "Secret Key". It signs our requests and their webhooks |
+| `ANAJAKPAY_TIMEOUT` | Seconds until a request counts as failed (default 10). A check while a customer waits ends after 3 |
+| `BAKONG_ACCOUNT_ID` | The account that must get the money. A QR for another account is refused |
+
+**Unconfirmed:** their documentation needs a login. This section follows their public page `llms.txt`, the example on their home page, and public clients on GitHub that agree with it. No payment was made yet. Before the first customer, run `php artisan payments:check-gateway` and pay one cheap order yourself.
+
+**Create a QR**, one try, before the order is saved
+```
+POST {ANAJAKPAY_BASE_URL}/api/{ANAJAKPAY_API_KEY}/payment-gateway/v1/payments/qr-api      (form)
+transaction_id  TKH-20250101-0001-k3x9ab      orders.payment_ref: order number and 6 random characters
+amount          0.99
+success_url     {APP_URL}/api/webhooks/anajakpay
+remark          TKH-20250101-0001
+currency        USD                           not a part of the hash
+hash            sha1(secret + transaction_id + amount + success_url + remark)
+```
+- Only `data.qr` of the answer is used. The page draws the picture itself.
+- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC), pay into `BAKONG_ACCOUNT_ID`, in USD, and exactly `amount_usd`. It must not have expired, and no other order may have it. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert.
+- `expires_at` is the time in the QR, or 3 minutes when it has none.
+
+**Ask for the payment** (4.2)
+```
+POST .../v1/payments/check-trans              (form)
+transaction_id, hash = sha1(secret + transaction_id)
+```
+| Answer | Meaning |
+|---|---|
+| `responseCode` 0 and `data.status` `success`, with an amount in USD or KHR | Paid. `data.amount` is compared with the order |
+| `data.status` `pending`, `failed` or `expired`, or a message such as "Transaction Not Found" | Not paid |
+| Another status, or another message about the transaction | Not understood: `unreadable_payment`. The other orders are still checked |
+| Any other `responseCode`, for example "Merchant Profile Not Found" | Wrong keys: `payment_access_denied` |
+| 429, 5xx, no answer | The gateway is down: `payment_gateway_down`. Never "not paid" |
+
+**Webhook**
+```
+POST /api/webhooks/anajakpay
+{ "req_time": "...", "transaction_id": "TKH-20250101-0001-k3x9ab", "amount": 0.99, "status": "SUCCESS", "hash": "..." }
+
+hash = hex(SHA-256(secret + req_time + transaction_id + amount + status))
+```
+Enter `https://<your-domain>/api/webhooks/anajakpay` as the webhook address in their portal.
+
+1. Check the hash → missing or wrong → **401** `WEBHOOK_INVALID_SIGNATURE`. An amount such as 12.50 is accepted in the hash as `12.5` too, and a status in small letters as `SUCCESS`.
+2. Validate the body → **400** `VALIDATION_FAILED`.
+3. Find the order by its `payment_ref` → **404** `ORDER_NOT_FOUND`.
+4. Ask AnajakPay as above. **A webhook alone never marks an order as paid**, and its amount and status are not used.
+5. Return **200** `{ "ok": true }`, also when the order is not paid yet or was already paid. When AnajakPay does not answer → **500**, because it then sends the webhook again.
+
+On a computer at home, no webhook arrives. The payment is then found by the open page within about 3 seconds, and by the scheduler within 10.
 
 ---
 
@@ -1370,7 +1432,9 @@ TopUpKH/
 │   │   ├── Bakong Confirm (bad signature)
 │   │   ├── Topix Report (valid signature, unknown order)
 │   │   ├── Topix Report (bad signature)
-│   │   └── Topix Report (older than 5 minutes)
+│   │   ├── Topix Report (older than 5 minutes)
+│   │   ├── AnajakPay Report (valid hash, unknown order)
+│   │   └── AnajakPay Report (bad hash)
 │   └── Admin/
 │       ├── Login
 │       ├── Login (wrong password)
@@ -1425,7 +1489,7 @@ Environment variables per collection:
 - `package_id`
 - `freefire_package_id` (auto-set from List Packages (freefire))
 - `roblox_package_id` (auto-set from List Packages (roblox))
-- `webhook_secret` (`BAKONG_WEBHOOK_SECRET`), `topix_webhook_secret` (`TOPIX_WEBHOOK_SECRET`). Never save them in the file
+- `webhook_secret` (`BAKONG_WEBHOOK_SECRET`), `topix_webhook_secret` (`TOPIX_WEBHOOK_SECRET`), `anajakpay_secret_key` (`ANAJAKPAY_SECRET_KEY`). Never save them in the file
 
 ---
 
@@ -1636,6 +1700,7 @@ sequenceDiagram
 | v1.4 | 2026-12-24 | 3 | Robux Send. Add `POST /api/roblox/lookup` (3.3). It replaces the older plan with `eligible_16plus` and `account_type`, because Roblox does not publish these. Add `robux_send` in the games (2.1), and `PATCH /admin/roblox/robux` with `robux_paused` (5.9). New error code `ACCOUNT_BANNED`, and `ACCOUNT_NOT_ELIGIBLE` is now in use. In an order for Robux, `player_id` is the current username of the account and `player_name` its display name |
 | v1.4.1 | 2026-12-25 | 3 | No new field. `robux_paused: false` (5.9) also switches the Robux packages on when all of them are inactive. `TopixPackageSeeder` creates Robux packages active (7.1) |
 | v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3). Reading an open order by its `public_token` also asks Bakong about it (2.4). A payment that was made in time is delivered even when it is found after `expires_at`, for example after an outage of Bakong (4.2) |
+| v1.6 | 2026-12-26 | 3 | Payments with AnajakPay (`BAKONG_DRIVER=anajakpay`, 4.4), and `POST /api/webhooks/anajakpay`. No new field: `payment.method`, `payment_method` and `gateway` can now be `anajakpay`, and `expires_at` can be only 3 minutes away. An order stays with the gateway that made its QR (4.2). The `note` of an expired order no longer names 30 minutes. The frontend asks every 2.5 seconds (2.4) |
 
 ---
 
@@ -1656,6 +1721,7 @@ sequenceDiagram
 | **Section 3** | Lookup endpoints ទាំង **៣ games** (MLBB + FF + Roblox) |
 | **Section 3.3** | Roblox lookup សម្រាប់ Robux៖ ឈ្មោះ រូបភាព និងអាយុគណនី |
 | **Section 4.3** | Webhook របស់ Topix និងការពិនិត្យការបញ្ជាទិញដោយស្វ័យប្រវត្តិ |
+| **Section 4.4** | AnajakPay៖ បង្កើត KHQR ពិនិត្យការបង់ប្រាក់ និង webhook |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |

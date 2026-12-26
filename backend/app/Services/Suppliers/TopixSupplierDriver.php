@@ -13,6 +13,7 @@ use App\Interfaces\SupplierInterface;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Payment\BakongService;
 use App\Services\Supplier\SupplierClient;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -77,7 +78,7 @@ class TopixSupplierDriver implements SupplierInterface
      */
     public function submit(Order $order): string
     {
-        $this->assertReady();
+        $this->assertReady($order);
         $product = $this->catalog->productOf($order->package);
         $isFirstTry = $this->client->claim(TopixService::SUPPLIER, $order, [
             'fulfillment_request_ref' => config('services.topix.prefix').'-'.$order->idempotencyKey(),
@@ -110,12 +111,15 @@ class TopixSupplierDriver implements SupplierInterface
     /**
      * @throws PermanentSupplierException
      */
-    private function assertReady(): void
+    private function assertReady(?Order $order = null): void
     {
         $this->client->assertConfigured(TopixService::SUPPLIER);
 
-        // The mock reports orders as paid that nobody has paid, and Topix would take real money for each of them.
-        if (config('services.bakong.driver') === 'mock' && ! config('services.topix.allow_mock_payments')) {
+        // The mock reports orders as paid that nobody has paid, and Topix would take real money for each of them. An order with
+        // a QR of AnajakPay is never checked by the mock.
+        if (config('services.bakong.driver') === 'mock'
+            && $order?->payment_method !== BakongService::ANAJAKPAY
+            && ! config('services.topix.allow_mock_payments')) {
             throw new PermanentSupplierException(
                 'Topix takes real money, but BAKONG_DRIVER is mock. Set TOPIX_ALLOW_MOCK_PAYMENTS=true to order anyway.',
             );

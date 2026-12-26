@@ -211,8 +211,8 @@ class PollPendingPaymentsTest extends TestCase
     {
         $order = $this->createOrder(1);
         $payment = ['amount' => '4000', 'currency' => 'KHR', 'transaction_hash' => 'same-payment'];
-        $this->mockCheck(function (string $md5Hash) use ($order, $payment): array {
-            $webhook = ['external_ref' => $order->order_number, ...$payment, 'md5_hash' => $md5Hash];
+        $this->mockCheck(function (Order $order) use ($payment): array {
+            $webhook = ['external_ref' => $order->order_number, ...$payment, 'md5_hash' => md5($order->qr_string)];
             $this->app->make(PaymentConfirmationService::class)->confirm($webhook, $webhook);
 
             return ['found' => true, 'external_ref' => null, ...$payment, 'raw' => []];
@@ -229,7 +229,7 @@ class PollPendingPaymentsTest extends TestCase
     {
         $first = $this->createOrder(1);
         $second = $this->createOrder(2);
-        $this->mockCheck(fn (string $md5Hash): array => $md5Hash === md5($first->qr_string)
+        $this->mockCheck(fn (Order $order): array => $order->is($first)
             ? throw new RuntimeException('timeout')
             : ['found' => true, 'external_ref' => 'BANK-REF', 'amount' => '4000', 'currency' => 'KHR', 'transaction_hash' => 'tx', 'raw' => []]);
 
@@ -245,7 +245,7 @@ class PollPendingPaymentsTest extends TestCase
         $order = $this->createOrder(1);
         $this->mockCheck(fn (): array => throw new PaymentAccessDeniedException('HTTP 401'));
         $this->mock(PaymentAlertService::class, function (MockInterface $mock): void {
-            $mock->shouldReceive('sendAccessDenied')->once()->andThrow(new RuntimeException('The queue is down'));
+            $mock->shouldReceive('sendGatewayProblem')->once()->andThrow(new RuntimeException('The queue is down'));
         });
 
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
@@ -317,8 +317,8 @@ class PollPendingPaymentsTest extends TestCase
             $this->createOrder($i);
         }
         $checked = [];
-        $this->mockCheck(function (string $md5Hash) use (&$checked): array {
-            $checked[] = $md5Hash;
+        $this->mockCheck(function (Order $order) use (&$checked): array {
+            $checked[] = $order->id;
 
             return self::NOT_FOUND;
         });
@@ -339,7 +339,8 @@ class PollPendingPaymentsTest extends TestCase
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
 
         $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(FulfillOrderJob::class);
+        Queue::assertPushed(NotifyAdminJob::class, 1);
     }
 
     public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void
@@ -365,7 +366,7 @@ class PollPendingPaymentsTest extends TestCase
     private function mockCheck(callable $check): void
     {
         $this->mock(MockBakongDriver::class, function (MockInterface $mock) use ($check): void {
-            $mock->shouldReceive('checkTransactionByMd5')->andReturnUsing($check);
+            $mock->shouldReceive('verifyTransaction')->andReturnUsing($check);
         });
     }
 

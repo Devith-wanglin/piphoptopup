@@ -14,6 +14,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -245,6 +246,18 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertSame([], $this->requestsTo(self::TOP_UP));
     }
 
+    public function test_an_order_with_a_qr_of_anajakpay_is_delivered_after_a_change_to_the_mock(): void
+    {
+        $this->fakeTopix();
+        config(['services.topix.allow_mock_payments' => false]);
+        $order = $this->paidOrder(player: ['payment_method' => 'anajakpay']);
+
+        $this->deliver($order);
+
+        $this->assertSame('TPX-1', $order->fresh()->fulfillment_ref);
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+    }
+
     public function test_a_customer_can_order_what_topix_offers(): void
     {
         $this->fakeTopix();
@@ -260,6 +273,18 @@ class TopixSupplierDriverTest extends TestCase
         $this->travel(11)->minutes();
         $this->order($package)->assertStatus(201);
         $this->assertCount(2, $this->requestsTo('/topix_api_denominations'));
+    }
+
+    /**
+     * Redis gives a cached number back as text, and the cache of the tests does not. So the second order of a minute failed
+     * only on the real site.
+     */
+    public function test_a_balance_from_redis_does_not_stop_the_next_order(): void
+    {
+        $this->fakeTopix();
+        Cache::put('topix.balance', '173.14');
+
+        $this->order($this->topixPackage())->assertStatus(201);
     }
 
     /**

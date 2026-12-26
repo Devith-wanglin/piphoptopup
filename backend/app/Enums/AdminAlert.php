@@ -15,6 +15,8 @@ enum AdminAlert: string
     case InvalidSignature = 'invalid_signature';
     case UnknownOrder = 'unknown_order';
     case PaymentAccessDenied = 'payment_access_denied';
+    case PaymentGatewayDown = 'payment_gateway_down';
+    case UnreadablePayment = 'unreadable_payment';
     case LowPinStock = 'low_pin_stock';
     case SupplierAccessDenied = 'supplier_access_denied';
     case LowSupplierBalance = 'low_supplier_balance';
@@ -30,7 +32,9 @@ enum AdminAlert: string
             self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',
             self::InvalidSignature => 'Payment webhook with an invalid signature',
             self::UnknownOrder => 'Payment received for an unknown order',
-            self::PaymentAccessDenied => 'Bakong rejects our requests, so no payment is found. Check BAKONG_TOKEN and the server address',
+            self::PaymentAccessDenied => 'The payment gateway rejects our requests, so no payment is found. Check its keys in .env and the server address',
+            self::PaymentGatewayDown => 'The payment gateway does not work. Customers cannot pay, or their payments are found late',
+            self::UnreadablePayment => 'We do not understand what the payment gateway says about this order. The customer may have paid, so look for the payment there',
             self::LowPinStock => 'Few Roblox PINs left, please add more',
             self::SupplierAccessDenied => 'A supplier key is missing or rejected, so nothing of this supplier can be sold',
             self::LowSupplierBalance => 'Our balance at a supplier is too low, so customers cannot order. Please add money there',

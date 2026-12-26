@@ -40,6 +40,13 @@
         <env name="ROBLOX_PIN_DRIVER" value="mock"/>
         <env name="SUPPLIER_DRIVER" value="mock"/>
         <env name="ROBLOX_STOCK_GROUP_URL" value=""/>
+        <env name="ANAJAKPAY_BASE_URL" value="https://anajakpay.test"/>
+        <env name="ANAJAKPAY_API_KEY" value="test-profile"/>
+        <env name="ANAJAKPAY_SECRET_KEY" value="test-secret"/>
+        <env name="ANAJAKPAY_TIMEOUT" value="7"/>
+        <env name="TG_DRIVER" value="log"/>
+        <env name="TELEGRAM_BOT_TOKEN" value=""/>
+        <env name="TELEGRAM_ADMIN_CHAT_ID" value=""/>
         <!-- Docker sets DB_* and QUEUE_CONNECTION as real variables. $_SERVER outranks <env>, so pin them here too. -->
         <server name="DB_CONNECTION" value="sqlite"/>
         <server name="DB_DATABASE" value=":memory:"/>

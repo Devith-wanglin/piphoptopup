@@ -85,7 +85,10 @@ return [
     ],
 
     'telegram' => [
-        'driver' => env('TG_DRIVER', env('APP_ENV') === 'production' ? 'real' : 'log'),
+        // Without TG_DRIVER, alerts are sent as soon as there is a bot and a chat. Production never only writes them to a log.
+        'driver' => env('TG_DRIVER') ?: (env('APP_ENV') === 'production' || (env('TELEGRAM_BOT_TOKEN') && env('TELEGRAM_ADMIN_CHAT_ID'))
+            ? 'real'
+            : 'log'),
         'bot_token' => env('TELEGRAM_BOT_TOKEN'),
         'admin_chat_id' => env('TELEGRAM_ADMIN_CHAT_ID'),
     ],
@@ -100,6 +103,15 @@ return [
         'merchant_city' => env('BAKONG_MERCHANT_CITY', 'Phnom Penh'),
         'webhook_secret' => env('BAKONG_WEBHOOK_SECRET'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
+    ],
+
+    // Used with BAKONG_DRIVER=anajakpay. Its QR must pay into BAKONG_ACCOUNT_ID.
+    'anajakpay' => [
+        'base_url' => env('ANAJAKPAY_BASE_URL') ?: 'https://anajakpay.com',
+        // The "Profile ID" in the portal. It is a part of every address, so never write an address to the log.
+        'api_key' => env('ANAJAKPAY_API_KEY'),
+        'secret_key' => env('ANAJAKPAY_SECRET_KEY'),
+        'timeout' => (int) (env('ANAJAKPAY_TIMEOUT') ?: 10),
     ],
 
 ];

@@ -19,7 +19,7 @@ use Illuminate\Support\Facades\Log;
  */
 class PaymentConfirmationService
 {
-    private const array CURRENCIES = ['USD', 'KHR'];
+    public const array CURRENCIES = ['USD', 'KHR'];
 
     public function __construct(
         private readonly PaymentAlertService $alerts,
@@ -221,7 +221,7 @@ class PaymentConfirmationService
         array $raw,
     ): void {
         $order->transactions()->create([
-            'gateway' => 'bakong',
+            'gateway' => $order->payment_method,
             'md5_hash' => $payload['md5_hash'],
             'external_ref' => $reference,
             'amount' => $payload['amount'],
