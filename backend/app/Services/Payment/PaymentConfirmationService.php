@@ -10,6 +10,7 @@ use App\Enums\TransactionStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Models\Order;
 use App\Models\Transaction;
+use App\Services\Orders\OrderService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -30,7 +31,8 @@ class PaymentConfirmationService
      *
      * The caller must have proof that the payment is real, such as a valid signature or an answer from the gateway.
      *
-     * @param  array<string, mixed>  $payload  external_ref, amount, currency, transaction_hash and md5_hash
+     * @param  array<string, mixed>  $payload  external_ref, amount, currency, transaction_hash, md5_hash, and paid_at when the
+     *                                         gateway says it
      * @param  array<string, mixed>  $raw  stored as raw_payload; must contain transaction_hash
      * @return array{status: 'ok'|'not_found'|'invalid', handled_case: string}
      */
@@ -92,6 +94,10 @@ class PaymentConfirmationService
             return $this->recordRepeatedPayment($order, $first, $payload, $raw);
         }
 
+        if ($this->wasPaidBeforeItExpired($order, $payload)) {
+            return $this->recordPayment($order, $payload, $raw);
+        }
+
         return match ($order->status) {
             OrderStatus::PendingPayment => $this->recordPayment($order, $payload, $raw),
             OrderStatus::Failed, OrderStatus::ManualReview => $this->recordLatePayment($order, $payload, $raw),
@@ -102,6 +108,18 @@ class PaymentConfirmationService
                 $raw,
             ),
         };
+    }
+
+    /**
+     * The customer did everything right, and only we heard about it late, for example after an outage of the gateway.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function wasPaidBeforeItExpired(Order $order, array $payload): bool
+    {
+        return $order->status === OrderStatus::Failed
+            && $order->failure_reason === OrderService::REASON_PAYMENT_EXPIRED
+            && ($payload['paid_at'] ?? null)?->lessThanOrEqualTo($order->expires_at) === true;
     }
 
     /**
@@ -124,7 +142,7 @@ class PaymentConfirmationService
         }
 
         $this->createTransaction($order, $order->order_number, TransactionStatus::Verified, $payload, $raw);
-        $order->update(['status' => OrderStatus::Paid, 'paid_at' => now()]);
+        $order->update(['status' => OrderStatus::Paid, 'failure_reason' => null, 'paid_at' => now()]);
         FulfillOrderJob::dispatch($order);
 
         return OrderStatus::Paid->value;

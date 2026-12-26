@@ -9,6 +9,12 @@ export const isRobux = (gameSlug, deliveryType) => gameSlug === 'roblox' && deli
 /** The same for the packages in the admin panel, which have an SKU. The server asks this too, for the storefront. */
 export const isRobuxSku = (sku) => sku.startsWith('robux_viaid:');
 
+/** Topix sends more than 500 Robux, such as robux_viaid:600, only to an account with 2-Step Verification. */
+export const needsTwoStep = (sku) => Number(sku.split(':')[1]) > 500;
+
+/** A gift card in Robux is bought from Topix for each order. A card in USD, such as RBX-PIN-10, comes from our own stock. */
+export const isRobuxCardSku = (sku) => /^RBX-PIN-\d+ Robux$/.test(sku);
+
 /** In full years, or in days for an account of the first year. */
 export const formatAccountAge = ({ ageInDays, ageInYears }) =>
   ageInYears > 0 ? km.robloxAccount.years(ageInYears) : km.robloxAccount.days(ageInDays);

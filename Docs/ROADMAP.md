@@ -36,13 +36,14 @@
 - [x] pin_codes migration + encryption
 - [x] RobloxPinDriver + PinStockService with lockForUpdate
 - [x] Gift Card method (PIN delivery)
-- [x] Age gate (16+)
+- [x] Age gate (18+ for Robux Send, 16+ for gift cards)
 - [x] Concurrency test (40 parallel → 0 duplicate PIN)
 - [x] PIN stock admin page
-- [ ] Real gift card codes and one real purchase
+- [x] Gift cards in Robux from Topix, with the code on the order page
+- [ ] One real purchase of a gift card from Topix
 - [x] Send method (Robux through Topix), with RobloxService::lookupPlayer(): picture, name, age of the account, banned or not. Roblox does not say whether an account is Kids or Select
 - [ ] One real order for Robux
-- [x] Buy PINs automatically (FazerCards). Not tried with a real account yet
+- [x] Buy PINs for cards in USD automatically (FazerCards). Not tried with a real account yet
 
 ## Post-MVP (Phase 4+)
 - [ ] Store the note of a manual order decision in the database (MVP: application log only)

@@ -47,7 +47,7 @@ const km = {
   // How the customer gets what they bought. On the card of each game.
   games: {
     direct: 'តាម ID',
-    code: 'កូដ USD',
+    code: 'លេខកូដ',
   },
 
   player: {
@@ -70,26 +70,31 @@ const km = {
 
   roblox: {
     product: 'ជ្រើសរើសអ្វីដែលអ្នកចង់ទិញ',
-    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯង',
+    giftCardBadge: '1–3 នាទី • គ្មានជាប់ Pending',
+    giftCardText: 'លេខកូដសម្រាប់បំពេញដោយខ្លួនឯងនៅ roblox.com/redeem។ បំពេញរួច ប្រើ Robux បានភ្លាមៗ។',
     howItWorks: 'របៀបទទួល',
     username: 'ឈ្មោះគណនី Roblox (Username)',
     usernameRule: 'សូមបំពេញឈ្មោះគណនី Roblox ពី 3 ដល់ 20 តួ។ ប្រើបានតែអក្សរអង់គ្លេស លេខ និងសញ្ញា _ មួយ។',
     codeHint: 'បង់ប្រាក់រួច លេខកូដកាតនឹងបង្ហាញនៅលើទំព័រនេះ។',
     passwordHint: 'យើងមិនដែលសុំពាក្យសម្ងាត់ Roblox របស់អ្នកទេ។',
-    ageConfirm: 'ខ្ញុំមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាម',
+    ageConfirm: (age) => `ខ្ញុំមានអាយុ ${age} ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាម`,
     terms: 'លក្ខខណ្ឌប្រើប្រាស់របស់ Roblox',
-    ageRule: 'អ្នកទិញត្រូវមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាមលក្ខខណ្ឌ។ បើត្រឹមត្រូវ សូមធីកប្រអប់នេះ។',
+    ageRule: (age) =>
+      `អ្នកទិញត្រូវមានអាយុ ${age} ឆ្នាំឡើងទៅ ហើយយល់ព្រមតាមលក្ខខណ្ឌ។ បើត្រឹមត្រូវ សូមធីកប្រអប់នេះ។`,
     chooseCard: 'ជ្រើសរើសកាត',
   },
 
   // Robux are sent to the account of the customer. A Roblox gift card is a code instead.
   robux: {
-    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក',
+    badge: 'បញ្ជូនផ្ទាល់ 1–2 នាទី • Roblox Pending 5–7 ថ្ងៃ',
+    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក។ អ្នកប្រើវាបាន ក្រោយអស់ Pending។',
     inStock: 'មានស្តុក — ផ្ញើ Robux រហ័ស (Robux Send)',
     outOfStock: 'អស់ស្តុកបណ្តោះអាសន្ន',
     joinGroup: 'ចូល Group ដើម្បីដឹងពេលមានស្តុកវិញ',
     title: 'សូមអានមុនទិញ Robux',
     toAccount: (username) => `Robux នឹងផ្ញើទៅគណនី ${username}។ សូមពិនិត្យឈ្មោះនេះឱ្យច្បាស់ ព្រោះផ្ញើហើយ ដកវិញមិនបានទេ។`,
+    twoStep:
+      'បើទិញលើស 500 Robux គណនីនេះត្រូវបើក 2-Step Verification និងបញ្ជាក់អ៊ីមែលរួច។ សូមបើកវានៅ Settings រួចចុច Security។',
     gamepass:
       'Roblox អាចត្រូវការ Gamepass ដែលកំពុងដាក់លក់ក្នុងគណនីនេះ។ បើអ្នកមិនទាន់មាន សូមទាក់ទងមកយើងមុនបង់ប្រាក់។',
     pending: 'Roblox អាចដាក់ Robux ក្នុង Pending ពី 5 ទៅ 7 ថ្ងៃ មុនពេលអ្នកប្រើវាបាន។',
@@ -100,11 +105,11 @@ const km = {
     checkBeforeBuying: 'ពិនិត្យគណនី Roblox របស់អ្នកជាមុន',
     noRefund: 'មិនអាចសងលុយវិញបានទេ!',
     cannotBuy: 'ធ្វើមិនបាន',
-    canBuy: 'ទិញបាន',
+    canBuy: 'ទិញបាន (18+)',
     readMore: 'អានបន្ថែម',
     rules: [
-      'មានតែគណនី ROBLOX ធម្មតា ដែលបានពិនិត្យអាយុរួចហើយ ទើបទទួល Robux Send បាន។',
-      'ROBLOX KIDS និង ROBLOX SELECT ជាគណនីសម្រាប់ក្មេងអាយុក្រោម 16 ឆ្នាំ។ គណនីទាំងពីរនេះទទួល Robux Send មិនបានទេ។',
+      'មានតែអ្នកអាយុ 18 ឆ្នាំឡើងទៅ ដែលមានគណនី ROBLOX ធម្មតា និងបានពិនិត្យអាយុរួចហើយ ទើបទទួល Robux Send បាន។',
+      'ROBLOX KIDS និង ROBLOX SELECT ជាគណនីសម្រាប់ក្មេង។ គណនីទាំងពីរនេះទទួល Robux Send មិនបានទេ។',
       'Unchecked គឺជាគណនីដែលមិនទាន់បានពិនិត្យអាយុក្នុង Roblox។ សូមពិនិត្យអាយុជាមុនសិន។',
       'បើអ្នកបំពេញឈ្មោះខុស ឬប្រើគណនីដែលទទួលមិនបាន យើងមិនអាចសងលុយវិញបានទេ។',
     ],
@@ -116,7 +121,7 @@ const km = {
     whereIsUsername: 'រកឈ្មោះនៅឯណា?',
     valid: 'គណនីត្រឹមត្រូវ — អាចទិញ Robux Send បាន',
     kindUnknown:
-      'Roblox មិនប្រាប់យើងថាគណនីនេះជា KIDS, SELECT ឬ Unchecked ទេ។ សូមមើលដោយខ្លួនឯងឱ្យច្បាស់ មុនបង់ប្រាក់។',
+      'Roblox មិនប្រាប់យើងថាគណនីនេះជា KIDS, SELECT, Unchecked ឬជារបស់អ្នកអាយុក្រោម 18 ឆ្នាំទេ។ សូមមើលដោយខ្លួនឯងឱ្យច្បាស់ មុនបង់ប្រាក់។',
     age: 'អាយុគណនី',
     years: (count) => `${count} ឆ្នាំ`,
     days: (count) => `${count} ថ្ងៃ`,
@@ -125,11 +130,11 @@ const km = {
     lookYourself: 'មើលដោយខ្លួនឯងក្នុង Roblox',
     settingsSteps: [
       'ចូល Settings (រូបកង់ធ្មេញ)។ ក្នុងទូរស័ព្ទ សូមចុច More (•••) ជាមុនសិន។',
-      'ចុច Account Info ហើយមើលអាយុរបស់អ្នក។ គណនីត្រូវមានអាយុ 16 ឆ្នាំឡើងទៅ ហើយបានពិនិត្យអាយុរួច។',
+      'ចុច Account Info ហើយមើលអាយុរបស់អ្នក។ អ្នកត្រូវមានអាយុ 18 ឆ្នាំឡើងទៅ ហើយគណនីបានពិនិត្យអាយុរួច។',
       'ចុច Security ហើយបើក 2-Step Verification។',
     ],
     limits:
-      'Roblox កំណត់ចំនួន Robux ដែលគណនីមួយអាចទទួលបាន តាមអាយុគណនី។ បើចំនួនច្រើន គណនីត្រូវបើក 2-Step Verification។',
+      'បើមិនបើក 2-Step Verification គណនីមួយទទួលបានត្រឹម 500 Robux ក្នុងមួយថ្ងៃ និង 1000 Robux ក្នុងមួយខែ។ បើបើករួច ទទួលបានត្រឹម 5000 Robux ក្នុងមួយថ្ងៃ និង 10000 Robux ក្នុងមួយខែ។',
 
     exampleTitle: 'Profile Roblox ដែលត្រឹមត្រូវ',
     exampleSigns: [
@@ -213,11 +218,12 @@ const km = {
   },
 
   giftCard: {
-    code: (usd) => `លេខកូដកាត Roblox តម្លៃ $${usd}`,
+    code: (packageName) => `លេខកូដ៖ ${packageName}`,
     copy: 'ចម្លងលេខកូដ',
     redeem: 'ចូលគណនី Roblox រួចបំពេញលេខកូដនេះនៅ',
     secret: 'សូមកុំបង្ហាញលេខកូដនេះដល់អ្នកណា ព្រោះអ្នកណាមានលេខកូដ អាចយកវាទៅប្រើបាន។',
     saved: 'ខ្ញុំបានរក្សាទុកលេខកូដរួចហើយ។ ទំព័រនេះនឹងមិនបង្ហាញវាម្ដងទៀតទេ។',
+    notHere: 'លេខកូដមិនមាននៅលើទំព័រនេះទេ។ បើអ្នកមិនទាន់បានទទួលវា សូមទាក់ទងមកយើង។',
   },
 
   support: {
@@ -263,6 +269,7 @@ const km = {
   serverTexts: [
     [/^(\d+) Diamonds$/, 'ពេជ្រ $1 គ្រាប់'],
     [/^\$(\d+) Gift Card$/, 'កាត Roblox $$$1'],
+    [/^(\d+) Robux Gift Card$/, 'កាត Roblox $1 Robux'],
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
     [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
     [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],
@@ -272,8 +279,9 @@ const km = {
     [/^Global \/ Cambodia$/, 'គណនី Global និងកម្ពុជា'],
     [/^Supports KH \/ SG \/ MY \/ PH accounts$/, 'គណនីកម្ពុជា សិង្ហបុរី ម៉ាឡេស៊ី និងហ្វីលីពីន'],
     [
-      /^Gift card code in USD\. You redeem it yourself at roblox\.com\/redeem$/,
-      'កាតជាប្រាក់ដុល្លារ (USD)។ អ្នកបំពេញលេខកូដដោយខ្លួនឯងនៅ roblox.com/redeem',
+      // A database from before we sold cards in Robux still says "in USD".
+      /^Gift card code(?: in USD)?\. You redeem it yourself at roblox\.com\/redeem$/,
+      'អ្នកទទួលបានលេខកូដកាត Roblox។ អ្នកបំពេញវាដោយខ្លួនឯងនៅ roblox.com/redeem',
     ],
   ],
 };

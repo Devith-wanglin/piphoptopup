@@ -7,6 +7,7 @@ namespace Tests\Support;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Game;
 use App\Models\Package;
+use App\Services\Suppliers\TopixCatalog;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\ResponseSequence;
@@ -54,10 +55,10 @@ trait FakesTopix
         $answers = [
             '/topix_api_balance' => Http::response(['code' => '200', 'balance' => 173.14, 'currency' => 'USD', 'username' => 'shop']),
             '/topix_game_fields' => fn (Request $request): PromiseInterface => Http::response(['code' => '200', 'info' => [
-                'fields' => $request['game'] === 'mlbb' ? ['userid', 'serverid'] : ['userid'],
+                'fields' => ['mlbb' => ['userid', 'serverid'], 'roblox' => []][$request['game']] ?? ['userid'],
                 'notes' => 'Global accounts only',
             ]]),
-            '/topix_api_denominations' => Http::response(['55' => 0.80, '100' => 0.90, 'Weekly Elite Pack' => 0.71]),
+            '/topix_api_denominations' => Http::response(['55' => 0.80, '100' => 0.90, 'Weekly Elite Pack' => 0.71, '50 Robux' => 0.567]),
             '/checkid' => Http::response(['code' => '200', 'username' => 'ProGamerKH', 'message' => 'User ID is valid']),
             '/topix_reseller_topup_api' => $this->accepted(),
             ...$answers,
@@ -81,19 +82,25 @@ trait FakesTopix
         return Http::response(['status' => 'error', 'code' => '409', 'message' => 'Duplicate reference', 'order_id' => 'TPX-1'], 409);
     }
 
-    private function tracked(string $status, string $message = 'Sorry'): PromiseInterface
+    /**
+     * @param  array<string, string>  $extra  a gift card that was delivered has its code in `voucher`
+     */
+    private function tracked(string $status, string $message = 'Sorry', array $extra = []): PromiseInterface
     {
-        return Http::response(['order_status' => $status, 'order_id' => 'TPX-1', 'reference' => 'ignored', 'message' => $message]);
+        return Http::response([
+            'order_status' => $status, 'order_id' => 'TPX-1', 'reference' => 'ignored', 'message' => $message, ...$extra,
+        ]);
     }
 
     private function topixPackage(string $sku = 'mlbb:55', string $price = '0.99'): Package
     {
-        $game = Game::where('slug', ['mlbb' => 'mlbb', 'freefire_sg' => 'freefire', 'robux_viaid' => 'roblox'][strtok($sku, ':')])->firstOrFail();
+        $isGiftCard = TopixCatalog::isGiftCard($sku);
+        $slug = $isGiftCard ? Game::ROBLOX : array_search(strtok($sku, ':'), TopixCatalog::GAMES, true);
 
-        return $game->packages()->create([
+        return Game::where('slug', $slug)->firstOrFail()->packages()->create([
             'name' => "Package {$sku}",
             'primary_sku' => $sku,
-            'delivery_type' => Package::TOP_UP,
+            'delivery_type' => $isGiftCard ? Package::GIFT_CARD : Package::TOP_UP,
             'cost_price' => '0.80',
             'sell_price' => $price,
             'is_active' => true,

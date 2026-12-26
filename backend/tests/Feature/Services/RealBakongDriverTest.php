@@ -125,7 +125,8 @@ class RealBakongDriverTest extends TestCase
             'amount' => '4000',
             'currency' => 'KHR',
             'transaction_hash' => 'e40a0001',
-        ], array_diff_key($result, ['raw' => null]));
+        ], array_diff_key($result, ['paid_at' => null, 'raw' => null]));
+        $this->assertSame('2020-11-19T08:26:10Z', $result['paid_at']->toIso8601ZuluString());
         $this->assertSame('customer@cmcb', $result['raw']['fromAccountId']);
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => $request->method() === 'POST'
@@ -279,6 +280,135 @@ class RealBakongDriverTest extends TestCase
         $this->pendingOrder('qr-3');
         $this->artisan('payments:poll-pending')->assertSuccessful();
         Queue::assertPushed(NotifyAdminJob::class, 2);
+    }
+
+    /**
+     * On 25 December 2026, Bakong answered every question with 503 while customers could still pay.
+     */
+    #[DataProvider('paymentsDuringAnOutage')]
+    public function test_a_payment_is_still_found_after_an_outage_of_the_gateway(int $paidAfterMinutes, OrderStatus $status, ?string $reason): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $this->travelTo('2026-12-25 15:00:00');
+        Queue::fake();
+        $order = $this->pendingOrder('qr-1');
+        $payment = [...self::PAID, 'data' => [...self::PAID['data'], 'createdDateMs' => now()->addMinutes($paidAfterMinutes)->getTimestampMs()]];
+        $isDown = true;
+        Http::fake(function () use (&$isDown, $payment) {
+            return $isDown ? Http::response(['responseCode' => 1, 'errorCode' => 20, 'data' => null], 503) : Http::response($payment);
+        });
+
+        $this->travel(5)->hours();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+        $this->assertSame('payment_expired', $order->fresh()->failure_reason);
+
+        $isDown = false;
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+
+        $this->assertSame($status, $order->fresh()->status);
+        $this->assertSame($reason, $order->fresh()->failure_reason);
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertPushed(FulfillOrderJob::class, $status === OrderStatus::Paid ? 1 : 0);
+    }
+
+    /**
+     * @return array<string, array{int, OrderStatus, string|null}>
+     */
+    public static function paymentsDuringAnOutage(): array
+    {
+        return [
+            'paid in time' => [30, OrderStatus::Paid, null],
+            'paid after the expiry' => [31, OrderStatus::ManualReview, 'late_payment'],
+        ];
+    }
+
+    public function test_one_order_that_always_fails_does_not_block_the_others(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Queue::fake();
+        $this->pendingOrder('qr-broken');
+        $paid = $this->pendingOrder('qr-paid');
+        Http::fake(fn (Request $request) => $request['md5'] === md5('qr-broken') ? Http::response('', 500) : Http::response(self::PAID));
+
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+
+        $this->assertSame(OrderStatus::Paid, $paid->fresh()->status);
+    }
+
+    public function test_an_unpaid_order_is_checked_for_fifteen_more_minutes_after_an_outage(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $order = $this->pendingOrder('qr-1');
+        Http::fake([self::CHECK_URL => Http::response(self::NOT_FOUND)]);
+        $this->travel(5)->hours();
+
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
+        $firstAnswer = $order->fresh()->unpaid_confirmed_at;
+        $this->travel(14)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
+        $this->assertTrue($firstAnswer->equalTo($order->fresh()->unpaid_confirmed_at));
+        $this->travel(1)->minutes();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+    }
+
+    public function test_the_status_of_an_order_finds_its_payment_without_a_scheduler(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Queue::fake();
+        $order = $this->pendingOrder('qr-1');
+        Http::fake([self::CHECK_URL => Http::sequence()->push(self::NOT_FOUND)->push(self::PAID)]);
+
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        // Bakong is asked at most every 5 seconds, no matter how often the page asks us.
+        $this->travel(4)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        Http::assertSentCount(1);
+
+        $this->travel(2)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'paid');
+        $this->travel(6)->seconds();
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'paid');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+
+        Http::assertSentCount(2);
+        Http::assertSent(fn (Request $request): bool => $request->data() === ['md5' => md5('qr-1')]);
+        $this->assertDatabaseCount('transactions', 1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+    }
+
+    public function test_a_gateway_that_is_down_never_breaks_or_delays_the_status_of_an_order(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        [$first, $second] = [$this->pendingOrder('qr-1'), $this->pendingOrder('qr-2')];
+        $tries = 0;
+        Http::fake(function () use (&$tries): never {
+            $tries++;
+
+            throw new ConnectionException('cURL error 28: Operation timed out');
+        });
+
+        $this->getJson("/api/orders/t/{$first->public_token}")->assertOk()->assertJsonPath('data.status', 'pending_payment');
+        $this->getJson("/api/orders/t/{$second->public_token}")->assertOk()->assertJsonPath('data.status', 'pending_payment');
+        $this->assertSame(1, $tries);
+
+        $this->travel(31)->seconds();
+        $this->getJson("/api/orders/t/{$second->public_token}")->assertOk();
+        $this->assertSame(2, $tries);
+    }
+
+    /**
+     * Order numbers can be guessed, so nobody may use them to send requests to the bank.
+     */
+    public function test_the_status_by_order_number_does_not_ask_the_gateway(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Http::fake();
+
+        $this->getJson("/api/orders/{$this->pendingOrder('qr-1')->order_number}")->assertJsonPath('data.status', 'pending_payment');
+
+        Http::assertNothingSent();
     }
 
     public function test_the_gateway_check_command_reports_a_working_token(): void

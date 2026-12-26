@@ -192,7 +192,7 @@ erDiagram
         bigint id PK
         text code "encrypted"
         string code_hash UK
-        decimal value_usd
+        decimal value_usd "nullable"
         enum status "available|reserved|used|void"
         bigint order_id FK "nullable"
         timestamp used_at "nullable"
@@ -329,7 +329,7 @@ services:
       context: ./php
       dockerfile: Dockerfile
     container_name: topup_queue
-    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60
+    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
     volumes:
       - ../backend:/var/www/backend
       - php_vendor:/var/www/backend/vendor

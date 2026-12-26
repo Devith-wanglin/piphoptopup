@@ -21,6 +21,8 @@ use Illuminate\Support\Facades\Log;
  * Top-ups for Mobile Legends, Free Fire and Roblox (Robux) from Topix. See TopixCatalog for the SKUs.
  *
  * Topix accepts an order at once and reports the result later. TopixOrderService reads that report.
+ *
+ * TopixPinSupplier orders gift cards with the same checks and the same protection against a second order.
  */
 class TopixSupplierDriver implements SupplierInterface
 {
@@ -73,7 +75,7 @@ class TopixSupplierDriver implements SupplierInterface
      *
      * @throws SupplierException
      */
-    private function submit(Order $order): string
+    public function submit(Order $order): string
     {
         $this->assertReady();
         $product = $this->catalog->productOf($order->package);

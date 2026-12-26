@@ -57,7 +57,12 @@ export default function GiftCardForm({ game, initialPlayer, onConfirm }) {
           <FieldDescription>
             {km.roblox.codeHint} {km.roblox.passwordHint}
           </FieldDescription>
-          <AgeField isConfirmed={isAgeConfirmed} hasError={hasTried && !isAgeConfirmed} onChange={setIsAgeConfirmed} />
+          <AgeField
+            minAge={16}
+            isConfirmed={isAgeConfirmed}
+            hasError={hasTried && !isAgeConfirmed}
+            onChange={setIsAgeConfirmed}
+          />
           <CtaButton type="submit">{km.roblox.chooseCard}</CtaButton>
         </FieldGroup>
       </form>

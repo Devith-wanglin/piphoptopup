@@ -1,6 +1,7 @@
-import { ArrowLeftIcon } from 'lucide-react';
+import { ArrowLeftIcon, TriangleAlertIcon } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { AnimatedBackgroundGroup } from '@/components/ui/animated-background';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { createOrder } from '../../api/orders';
@@ -10,7 +11,7 @@ import useFetch from '../../hooks/useFetch';
 import km from '../../locales/km';
 import { formatPrice } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
-import { isRobux } from '../../utils/robux';
+import { isRobux, needsTwoStep } from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
@@ -30,6 +31,8 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const wantsRobux = isRobux(game.slug, player.deliveryType);
   const packages = data?.packages.filter((pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux);
   const selected = packages?.find(({ id }) => id === selectedId);
+  // The notice above the packages is out of sight when a customer has scrolled down to the big ones.
+  const isTwoStepNeeded = wantsRobux && Boolean(selected) && needsTwoStep(selected.sku);
 
   // The order is created by this click and not when the payment step appears, because React may run effects twice.
   const handleCreateOrder = async () => {
@@ -113,8 +116,18 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
       {(selected || orderError) && (
         <div className="sticky bottom-0 z-20 -mx-4 -mb-4 space-y-3 border-t border-white/10 bg-card p-4 sm:-mx-6 sm:-mb-6 sm:px-6">
           {orderError && <ErrorAlert error={orderError} />}
+          {isTwoStepNeeded && (
+            <Alert id="two-step" role="note" variant="warning">
+              <TriangleAlertIcon aria-hidden="true" />
+              <AlertDescription>{km.robux.twoStep}</AlertDescription>
+            </Alert>
+          )}
           {selected && (
-            <CtaButton isLoading={isCreating} onClick={handleCreateOrder}>
+            <CtaButton
+              isLoading={isCreating}
+              aria-describedby={isTwoStepNeeded ? 'two-step' : undefined}
+              onClick={handleCreateOrder}
+            >
               {isCreating
                 ? km.packages.creatingOrder
                 : km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}

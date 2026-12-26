@@ -46,6 +46,19 @@ describe('Roblox PINs', () => {
     expect(within(pin).getByRole('link', { name: 'TKH-20250101-0007' }).getAttribute('href')).toBe('/admin/orders/7');
   });
 
+  it('needs no stock for a card in Robux, which has no value in USD', async () => {
+    const list = ok({
+      data: [{ ...USED, value_usd: null }],
+      stock: [],
+      meta: { current_page: 1, per_page: 20, total: 1, last_page: 1 },
+    });
+    await openPins({ 'GET /roblox/pins': [list] });
+
+    screen.getByText(kmAdmin.pins.noPackage);
+    const [, pin] = screen.getAllByRole('row');
+    within(pin).getByText('Robux');
+  });
+
   it('adds one code per line and tells how many were new', async () => {
     const { user, requestsTo } = await openPins({
       'POST /roblox/pins': [ok({ data: { added: 2, skipped: 1 } }, 201)],

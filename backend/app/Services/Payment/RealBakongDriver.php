@@ -8,8 +8,10 @@ use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
+use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use RuntimeException;
@@ -21,6 +23,8 @@ use Throwable;
 class RealBakongDriver implements PaymentInterface
 {
     private const int TIMEOUT_SECONDS = 10;
+
+    private const int TIMEOUT_SECONDS_FOR_CUSTOMERS = 3;
 
     /**
      * Waiting time before the second and the third try.
@@ -62,9 +66,9 @@ class RealBakongDriver implements PaymentInterface
     /**
      * @throws PaymentGatewayException when no other order can be checked right now either
      */
-    public function checkTransactionByMd5(string $md5Hash): array
+    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
     {
-        $response = $this->post('/v1/check_transaction_by_md5', ['md5' => $md5Hash]);
+        $response = $this->post('/v1/check_transaction_by_md5', ['md5' => $md5Hash], $isCustomerWaiting);
         $errorCode = $response->json('errorCode');
 
         if ($response->json('responseCode') === 0) {
@@ -81,6 +85,7 @@ class RealBakongDriver implements PaymentInterface
                 'amount' => null,
                 'currency' => null,
                 'transaction_hash' => null,
+                'paid_at' => null,
                 'raw' => (array) $response->json(),
             ];
         }
@@ -93,7 +98,7 @@ class RealBakongDriver implements PaymentInterface
     }
 
     /**
-     * @return array{found: true, external_ref: string|null, amount: string, currency: string, transaction_hash: string, raw: array<string, mixed>}
+     * @return array{found: true, external_ref: string|null, amount: string, currency: string, transaction_hash: string, paid_at: CarbonInterface|null, raw: array<string, mixed>}
      */
     private function found(string $md5Hash, Response $response): array
     {
@@ -116,6 +121,7 @@ class RealBakongDriver implements PaymentInterface
             'amount' => (string) $data['amount'],
             'currency' => (string) $data['currency'],
             'transaction_hash' => (string) $data['hash'],
+            'paid_at' => is_numeric($data['createdDateMs'] ?? null) ? Date::createFromTimestampMs($data['createdDateMs']) : null,
             'raw' => $data,
         ];
     }
@@ -125,14 +131,14 @@ class RealBakongDriver implements PaymentInterface
      *
      * @throws PaymentGatewayException
      */
-    private function post(string $path, array $body): Response
+    private function post(string $path, array $body, bool $isCustomerWaiting): Response
     {
         try {
             $response = Http::baseUrl((string) config('services.bakong.api_url'))
                 ->withToken($this->token())
                 ->acceptJson()
-                ->timeout(self::TIMEOUT_SECONDS)
-                ->retry(self::RETRY_MILLISECONDS, when: $this->isTemporary(...), throw: false)
+                ->timeout($isCustomerWaiting ? self::TIMEOUT_SECONDS_FOR_CUSTOMERS : self::TIMEOUT_SECONDS)
+                ->retry($isCustomerWaiting ? [] : self::RETRY_MILLISECONDS, when: $this->isTemporary(...), throw: false)
                 ->post($path, $body);
         } catch (ConnectionException $e) {
             throw new PaymentGatewayException('Bakong could not be reached.', previous: $e);
@@ -146,7 +152,7 @@ class RealBakongDriver implements PaymentInterface
         }
 
         if ($response->serverError() || $response->status() === 429) {
-            throw new PaymentGatewayException("Bakong answered with status {$response->status()}.");
+            throw new PaymentGatewayException("Bakong answered with status {$response->status()}. {$response->json('responseMessage')}");
         }
 
         return $response;

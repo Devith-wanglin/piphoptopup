@@ -21,7 +21,7 @@ export default function PinTable({ pins }) {
         <tr key={pin.id}>
           <td className="px-4 py-3">{pin.id}</td>
           <td className="px-4 py-3 font-mono">{pin.masked_code}</td>
-          <td className="px-4 py-3">{formatUsd(pin.value_usd)}</td>
+          <td className="px-4 py-3">{pin.value_usd ? formatUsd(pin.value_usd) : 'Robux'}</td>
           <td className="px-4 py-3">{formatCode(pin.status)}</td>
           <td className="whitespace-nowrap px-4 py-3">
             {pin.order_id && (

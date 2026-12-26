@@ -7,17 +7,20 @@ namespace Tests\Feature\Console;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\TransactionStatus;
+use App\Exceptions\PaymentAccessDeniedException;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Transaction;
 use App\Services\Payment\MockBakongDriver;
+use App\Services\Payment\PaymentAlertService;
 use App\Services\Payment\PaymentConfirmationService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -70,6 +73,15 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame('polling', $transaction->raw_payload['source']);
         Queue::assertPushedOn('high', FulfillOrderJob::class, fn (FulfillOrderJob $job): bool => $job->order->is($order));
         Queue::assertCount(1);
+    }
+
+    public function test_looking_at_an_order_never_asks_the_mock(): void
+    {
+        $order = $this->createOrder(1);
+
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'pending_payment');
+
+        Queue::assertNothingPushed();
     }
 
     public function test_an_unpaid_order_stays_pending(): void
@@ -127,14 +139,16 @@ class PollPendingPaymentsTest extends TestCase
      * @param  array<string, mixed>  $state
      */
     #[DataProvider('expiredStates')]
-    public function test_an_order_is_not_checked_later_than_fifteen_minutes_after_expiry(array $state): void
+    public function test_an_expired_order_is_not_checked_forever(array $state): void
     {
-        $limit = $this->createOrder(1, [...$state, 'expires_at' => now()->subMinutes(15)]);
-        $older = $this->createOrder(2, [...$state, 'expires_at' => now()->subMinutes(16)]);
+        $unpaid = $this->createOrder(1, [
+            ...$state, 'expires_at' => now()->subMinutes(16), 'unpaid_confirmed_at' => now()->subMinutes(15),
+        ]);
+        $neverAnswered = $this->createOrder(2, [...$state, 'expires_at' => now()->subDay()]);
 
         $this->artisan(self::COMMAND)->expectsOutput('Checked: 0, confirmed: 0, errors: 0')->assertSuccessful();
 
-        foreach ([$limit, $older] as $order) {
+        foreach ([$unpaid, $neverAnswered] as $order) {
             $this->assertSame(OrderStatus::Failed, $order->fresh()->status);
             $this->assertSame('payment_expired', $order->fresh()->failure_reason);
         }
@@ -226,6 +240,32 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame($second->order_number, Transaction::sole()->external_ref);
     }
 
+    public function test_a_problem_with_the_alert_does_not_stop_the_polling(): void
+    {
+        $order = $this->createOrder(1);
+        $this->mockCheck(fn (): array => throw new PaymentAccessDeniedException('HTTP 401'));
+        $this->mock(PaymentAlertService::class, function (MockInterface $mock): void {
+            $mock->shouldReceive('sendAccessDenied')->once()->andThrow(new RuntimeException('The queue is down'));
+        });
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
+
+        $this->assertSame(OrderStatus::PendingPayment, $order->fresh()->status);
+    }
+
+    public function test_the_log_says_why_a_check_failed(): void
+    {
+        $this->createOrder(1);
+        config(['services.bakong.driver' => 'bakong']);
+        Log::spy();
+
+        $this->artisan(self::COMMAND)->expectsOutput('Checked: 1, confirmed: 0, errors: 1')->assertSuccessful();
+
+        Log::shouldHaveReceived('warning')->once()->with('payments.poll.failed', [
+            'order_number' => 'TKH-20250101-0001', 'error' => 'Bakong driver [bakong] does not exist.',
+        ]);
+    }
+
     public function test_a_wrong_amount_goes_to_manual_review(): void
     {
         $order = $this->createOrder(1);
@@ -306,7 +346,7 @@ class PollPendingPaymentsTest extends TestCase
     {
         $events = array_filter(
             $this->app->make(Schedule::class)->events(),
-            fn (Event $event): bool => str_contains((string) $event->command, self::COMMAND),
+            fn (Event $event): bool => $event->description === self::COMMAND,
         );
 
         $this->assertCount(1, $events);
@@ -314,6 +354,12 @@ class PollPendingPaymentsTest extends TestCase
         $this->assertSame(10, $event->repeatSeconds);
         $this->assertTrue($event->withoutOverlapping);
         $this->assertSame(10, $event->expiresAt);
+
+        $order = $this->createOrder(1);
+        $event->run($this->app);
+
+        $this->assertSame(0, $event->exitCode);
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
     }
 
     private function mockCheck(callable $check): void

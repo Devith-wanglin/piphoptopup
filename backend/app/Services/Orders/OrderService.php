@@ -41,6 +41,7 @@ class OrderService
         private readonly OrderNumberService $orderNumbers,
         private readonly RobloxPinDriver $robloxPins,
         private readonly SmileOneService $supplier,
+        private readonly OrderPinService $orderPins,
     ) {}
 
     /**
@@ -120,6 +121,8 @@ class OrderService
     }
 
     /**
+     * Nobody can guess the token, so this answer has the code of a gift card.
+     *
      * @return array<string, mixed>
      *
      * @throws OrderNotFoundException
@@ -166,6 +169,9 @@ class OrderService
                 'order_number' => $order->order_number,
                 'status' => $order->status->value,
                 'supplier_ref' => $order->supplier_ref,
+                ...($column === 'public_token' && $order->package->isGiftCard()
+                    ? ['delivered_pin' => $this->orderPins->codeOf($order)]
+                    : []),
                 'paid_at' => $order->paid_at?->toIso8601ZuluString(),
                 'completed_at' => $order->completed_at?->toIso8601ZuluString(),
             ],

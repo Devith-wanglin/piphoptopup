@@ -161,6 +161,36 @@ class PinStockServiceTest extends TestCase
         $this->assertSame(PinCodeStatus::Used, $used->fresh()->status);
     }
 
+    /**
+     * A card in Robux has no value in USD. It is bought for one order, so no other order may get it.
+     */
+    public function test_a_card_in_robux_never_leaves_its_order(): void
+    {
+        PinCode::factory()->create(['value_usd' => null]);
+        $order = $this->createRobloxOrder();
+        $this->assertNull($this->pins->reserve(null, $order));
+
+        $own = PinCode::factory()->reservedFor($order)->create(['value_usd' => null]);
+        $this->assertTrue($this->pins->reserve(null, $order)->is($own));
+
+        $this->pins->release($order);
+        $this->assertSame([PinCodeStatus::Reserved, $order->id], [$own->fresh()->status, $own->fresh()->order_id]);
+    }
+
+    /**
+     * The webhook and the polling can both bring the code of an order.
+     */
+    public function test_a_code_that_arrives_twice_is_saved_once(): void
+    {
+        $order = $this->createRobloxOrder();
+
+        $first = $this->pins->addBought(null, 'ABCD-1234-5678', $order);
+        $second = $this->pins->addBought(null, 'ABCD-1234-5678', $order);
+
+        $this->assertTrue($first->is($second));
+        $this->assertDatabaseCount('pin_codes', 1);
+    }
+
     public function test_the_low_stock_alert_lists_values_below_the_threshold(): void
     {
         PinCode::factory()->count(5)->create(['value_usd' => 5]);

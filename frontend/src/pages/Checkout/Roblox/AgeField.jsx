@@ -5,7 +5,7 @@ import CheckboxCard from '../CheckboxCard';
 const TERMS_URL = 'https://www.roblox.com/info/terms';
 
 /** Every buyer of a Roblox product confirms the age and the terms. The server checks this again. */
-export default function AgeField({ isConfirmed, hasError, onChange }) {
+export default function AgeField({ minAge, isConfirmed, hasError, onChange }) {
   return (
     <Field data-invalid={hasError} className="gap-2">
       <CheckboxCard
@@ -15,7 +15,7 @@ export default function AgeField({ isConfirmed, hasError, onChange }) {
         aria-describedby={hasError ? 'age-error' : undefined}
         onCheckedChange={onChange}
       >
-        {km.roblox.ageConfirm}{' '}
+        {km.roblox.ageConfirm(minAge)}{' '}
         <a
           href={TERMS_URL}
           target="_blank"
@@ -26,7 +26,7 @@ export default function AgeField({ isConfirmed, hasError, onChange }) {
         </a>
         ។
       </CheckboxCard>
-      {hasError && <FieldError id="age-error">{km.roblox.ageRule}</FieldError>}
+      {hasError && <FieldError id="age-error">{km.roblox.ageRule(minAge)}</FieldError>}
     </Field>
   );
 }

@@ -27,7 +27,7 @@ class CreateOrderRequest extends FormRequest
             ],
             // Only MLBB has zones. A zone sent for another game is ignored.
             'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],
-            // The customer is 16 or older and accepts the terms of Roblox.
+            // The customer accepts the terms of Roblox and is old enough: 18 for Robux Send, 16 for a gift card.
             'age_verified' => ['exclude_unless:game,roblox', 'required', 'accepted'],
         ];
     }

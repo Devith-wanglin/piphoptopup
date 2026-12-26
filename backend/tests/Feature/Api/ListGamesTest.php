@@ -42,7 +42,7 @@ class ListGamesTest extends TestCase
                         'slug' => 'roblox',
                         'name' => 'Roblox',
                         'input_type' => 'username',
-                        'region_notice' => 'Gift card code in USD. You redeem it yourself at roblox.com/redeem',
+                        'region_notice' => 'Gift card code. You redeem it yourself at roblox.com/redeem',
                         'is_active' => true,
                         'delivery_types' => [],
                         'robux_send' => ['in_stock' => false, 'group_url' => null],
