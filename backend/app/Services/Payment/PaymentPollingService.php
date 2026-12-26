@@ -23,7 +23,7 @@ class PaymentPollingService
 
     private const int LIMIT_HOURS = 24;
 
-    private const string CURSOR_KEY = 'payments.poll.cursor';
+    private const string CURSOR_KEY = 'payments.poll.cursor.';
 
     private const int CURSOR_SECONDS = 3600;
 
@@ -52,32 +52,28 @@ class PaymentPollingService
         $this->orders->expireOverdue();
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
-        $orders = $this->nextBatch();
-        $broken = [];
+        // Each gateway has its own batch. Otherwise 50 orders of one that is down would hold up the orders of the other.
+        foreach ([BakongService::ANAJAKPAY, 'bakong'] as $paymentMethod) {
+            $orders = $this->nextBatch($paymentMethod);
 
-        foreach ($orders as $order) {
-            $gateway = $this->bakong->driverOf($order);
+            foreach ($orders as $order) {
+                $summary['checked']++;
 
-            // Every further order of this gateway would fail too, each after up to 3 tries of 10 seconds.
-            if (in_array($gateway, $broken, true)) {
-                continue;
-            }
+                try {
+                    $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
+                } catch (Throwable $e) {
+                    $summary['errors']++;
+                    $this->logFailure($order, $e);
 
-            $summary['checked']++;
+                    if ($e instanceof PaymentGatewayException) {
+                        // The next run starts with the next order, in case it is only this one that fails.
+                        if (! $order->is($orders->last())) {
+                            Cache::put(self::CURSOR_KEY.$paymentMethod, $order->id, self::CURSOR_SECONDS);
+                        }
 
-            try {
-                $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
-            } catch (Throwable $e) {
-                $summary['errors']++;
-                $this->logFailure($order, $e);
-
-                if ($e instanceof PaymentGatewayException) {
-                    // The next run starts with the next order, in case it is only this one that fails.
-                    if ($broken === [] && ! $order->is($orders->last())) {
-                        Cache::put(self::CURSOR_KEY, $order->id, self::CURSOR_SECONDS);
+                        // Every further order would fail too, each after up to 3 tries of 10 seconds.
+                        break;
                     }
-
-                    $broken[] = $gateway;
                 }
             }
         }
@@ -139,32 +135,57 @@ class PaymentPollingService
      *
      * @return Collection<int, Order>
      */
-    private function nextBatch(): Collection
+    private function nextBatch(string $paymentMethod): Collection
     {
         $orders = $this->unpaid()
-            ->where('id', '>', (int) Cache::get(self::CURSOR_KEY, 0))
+            ->where('payment_method', $paymentMethod)
+            ->where('id', '>', (int) Cache::get(self::CURSOR_KEY.$paymentMethod, 0))
             ->orderBy('id')
             ->limit(self::BATCH_SIZE)
             ->get();
 
         $reachedTheEnd = $orders->count() < self::BATCH_SIZE;
-        Cache::put(self::CURSOR_KEY, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
+        Cache::put(self::CURSOR_KEY.$paymentMethod, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
 
-        return $orders;
+        return $paymentMethod === BakongService::ANAJAKPAY ? $orders->concat($this->oneToAskAgain()) : $orders;
     }
 
     /**
-     * The orders whose payment can still be found. The 15 minutes after the expiry only start when the gateway has said that
-     * the order is not paid. Otherwise a customer who paid while the gateway was down would lose the money.
+     * AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: every
+     * run asks again about one of these orders, until 24 hours after the expiry.
+     *
+     * @return Collection<int, Order>
+     */
+    private function oneToAskAgain(): Collection
+    {
+        return $this->withoutPayment()
+            ->where('payment_method', BakongService::ANAJAKPAY)
+            ->where('unpaid_confirmed_at', '<=', now()->subMinutes(self::GRACE_MINUTES))
+            ->inRandomOrder()
+            ->limit(1)
+            ->get();
+    }
+
+    /**
+     * The orders to ask about in every run. The 15 minutes after the expiry only start when the gateway has said that the
+     * order is not paid. Otherwise a customer who paid while the gateway was down would lose the money.
      *
      * @return Builder<Order>
      */
     private function unpaid(): Builder
     {
-        return Order::where('expires_at', '>', now()->subHours(self::LIMIT_HOURS))
+        return $this->withoutPayment()
             ->where(fn (Builder $unanswered): Builder => $unanswered
                 ->whereNull('unpaid_confirmed_at')
-                ->orWhere('unpaid_confirmed_at', '>', now()->subMinutes(self::GRACE_MINUTES)))
+                ->orWhere('unpaid_confirmed_at', '>', now()->subMinutes(self::GRACE_MINUTES)));
+    }
+
+    /**
+     * @return Builder<Order>
+     */
+    private function withoutPayment(): Builder
+    {
+        return Order::where('expires_at', '>', now()->subHours(self::LIMIT_HOURS))
             ->where(fn (Builder $unpaid): Builder => $unpaid
                 ->where('status', OrderStatus::PendingPayment)
                 ->orWhere(fn (Builder $expired): Builder => $expired
