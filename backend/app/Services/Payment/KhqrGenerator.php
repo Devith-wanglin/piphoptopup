@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use Carbon\CarbonInterface;
+use Illuminate\Support\Facades\Date;
 use InvalidArgumentException;
 
 /**
@@ -14,6 +15,8 @@ use InvalidArgumentException;
 class KhqrGenerator
 {
     private const string CURRENCY_KHR = '116';
+
+    private const string CURRENCY_USD = '840';
 
     // "Miscellaneous", the default of the SDK.
     private const string MERCHANT_CATEGORY = '5999';
@@ -56,6 +59,46 @@ class KhqrGenerator
         ]);
 
         return $khqr.$this->crc16($khqr);
+    }
+
+    /**
+     * What a KHQR asks for, to check one that somebody else has built.
+     *
+     * @return array{account_id: string|null, currency: string|null, amount: string|null, expires_at: CarbonInterface|null}
+     *
+     * @throws InvalidArgumentException when the text is not a whole KHQR
+     */
+    public function read(string $khqr): array
+    {
+        if (strcasecmp(substr($khqr, -4), $this->crc16(substr($khqr, 0, -4))) !== 0) {
+            throw new InvalidArgumentException('The text is not a KHQR, or a part of it is missing.');
+        }
+
+        $fields = $this->fields($khqr);
+        $expiresAt = $this->fields($fields['99'] ?? '')['01'] ?? null;
+
+        return [
+            // 29 is the account of a person, 30 the account of a merchant.
+            'account_id' => $this->fields($fields['29'] ?? $fields['30'] ?? '')['00'] ?? null,
+            'currency' => [self::CURRENCY_KHR => 'KHR', self::CURRENCY_USD => 'USD'][$fields['53'] ?? ''] ?? null,
+            'amount' => $fields['54'] ?? null,
+            'expires_at' => is_numeric($expiresAt) ? Date::createFromTimestampMs($expiresAt) : null,
+        ];
+    }
+
+    /**
+     * @return array<string, string> by tag
+     */
+    private function fields(string $text): array
+    {
+        $fields = [];
+
+        while (preg_match('/^(\d{2})(\d{2})/', $text, $matches) === 1) {
+            $fields[$matches[1]] = mb_substr($text, 4, (int) $matches[2]);
+            $text = mb_substr($text, 4 + (int) $matches[2]);
+        }
+
+        return $fields;
     }
 
     private function text(string $tag, string $name, string $value, int $maxLength): string
