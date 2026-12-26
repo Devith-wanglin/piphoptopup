@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\RobloxPinController as AdminRobloxPinController;
+use App\Http\Controllers\Api\AnajakPayWebhookController;
 use App\Http\Controllers\Api\FreeFireController;
 use App\Http\Controllers\Api\GameController;
 use App\Http\Controllers\Api\MlbbController;
@@ -35,8 +36,9 @@ Route::get('/orders/t/{publicToken}', [OrderController::class, 'showByToken'])->
 // POST, because the token that opens a PIN must not be part of the address. Addresses end up in logs.
 Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->middleware('throttle:20,1,order-pin');
 
-// Protected by its signature. All requests come from the servers of Topix, so the limit is higher than for a customer.
+// Protected by their signatures. All requests come from the servers of one company, so the limit is higher than for a customer.
 Route::post('/webhooks/topix', TopixWebhookController::class)->middleware('throttle:300,1,topix-webhook');
+Route::post('/webhooks/anajakpay', AnajakPayWebhookController::class)->middleware('throttle:300,1,anajakpay-webhook');
 
 Route::prefix('admin')->group(function (): void {
     Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');

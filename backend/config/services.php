@@ -102,4 +102,13 @@ return [
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
 
+    // Used with BAKONG_DRIVER=anajakpay. Its QR must pay into BAKONG_ACCOUNT_ID.
+    'anajakpay' => [
+        'base_url' => env('ANAJAKPAY_BASE_URL') ?: 'https://anajakpay.com',
+        // The "Profile ID" in the portal. It is a part of every address, so never write an address to the log.
+        'api_key' => env('ANAJAKPAY_API_KEY'),
+        'secret_key' => env('ANAJAKPAY_SECRET_KEY'),
+        'timeout' => (int) (env('ANAJAKPAY_TIMEOUT') ?: 10),
+    ],
+
 ];

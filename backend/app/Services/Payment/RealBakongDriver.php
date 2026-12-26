@@ -66,8 +66,9 @@ class RealBakongDriver implements PaymentInterface
     /**
      * @throws PaymentGatewayException when no other order can be checked right now either
      */
-    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
+    public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
+        $md5Hash = md5((string) $order->qr_string);
         $response = $this->post('/v1/check_transaction_by_md5', ['md5' => $md5Hash], $isCustomerWaiting);
         $errorCode = $response->json('errorCode');
 

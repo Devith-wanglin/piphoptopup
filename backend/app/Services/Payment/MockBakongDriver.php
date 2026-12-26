@@ -25,11 +25,9 @@ class MockBakongDriver implements PaymentInterface
         ];
     }
 
-    public function checkTransactionByMd5(string $md5Hash, bool $isCustomerWaiting = false): array
+    public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
-        $qrString = config('services.bakong.mock_paid') ? $this->findUnpaidQr($md5Hash) : null;
-
-        if ($qrString === null) {
+        if (! config('services.bakong.mock_paid') || ! $this->isUnpaidMock($order)) {
             return [
                 'found' => false,
                 'external_ref' => null,
@@ -41,24 +39,22 @@ class MockBakongDriver implements PaymentInterface
             ];
         }
 
-        [, $orderNumber, $amount, $currency] = explode('|', $qrString);
+        [, $orderNumber, $amount, $currency] = explode('|', $order->qr_string);
 
         return [
             'found' => true,
             'external_ref' => $orderNumber,
             'amount' => $amount,
             'currency' => $currency,
-            'transaction_hash' => hash('sha256', $md5Hash),
+            'transaction_hash' => hash('sha256', md5($order->qr_string)),
             'paid_at' => null,
             'raw' => ['mock' => true],
         ];
     }
 
-    private function findUnpaidQr(string $md5Hash): ?string
+    private function isUnpaidMock(Order $order): bool
     {
-        return Order::whereIn('status', [OrderStatus::PendingPayment, OrderStatus::Failed])
-            ->where('qr_string', 'like', 'MOCK-KHQR|%')
-            ->pluck('qr_string')
-            ->first(fn (string $qrString): bool => md5($qrString) === $md5Hash);
+        return in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::Failed], true)
+            && str_starts_with((string) $order->qr_string, 'MOCK-KHQR|');
     }
 }

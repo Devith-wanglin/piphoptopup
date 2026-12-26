@@ -29,6 +29,7 @@ class Order extends Model
         'amount_khr',
         'cost_price_snapshot',
         'payment_method',
+        'payment_ref',
         'qr_string',
         'qr_image_url',
         'expires_at',

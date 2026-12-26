@@ -75,7 +75,7 @@ class OrderService
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
             'cost_price_snapshot' => $package->cost_price,
-            'payment_method' => 'bakong',
+            'payment_method' => $this->bakong->paymentMethod(),
             'expires_at' => now()->addMinutes(self::EXPIRY_MINUTES),
             'status' => OrderStatus::PendingPayment,
             'age_verified' => $gameSlug === Game::ROBLOX && $ageVerified,
@@ -88,6 +88,7 @@ class OrderService
         $order->fill([
             'qr_string' => $payment['qr_string'],
             'qr_image_url' => $payment['qr_image_url'],
+            'payment_ref' => $payment['reference'],
             'expires_at' => $payment['expires_at'],
         ]);
 
@@ -186,7 +187,7 @@ class OrderService
                 'status' => $order->status->value,
                 'failure_reason' => $order->failure_reason,
                 'note' => $order->failure_reason === self::REASON_PAYMENT_EXPIRED
-                    ? 'Payment was not received within 30 minutes. Please create a new order.'
+                    ? 'Payment was not received in time. Please create a new order.'
                     : 'This order could not be completed. Please contact support.',
             ],
         };

@@ -23,7 +23,7 @@ class PollOrderTest extends TestCase
             'order_number' => 'TKH-20250101-0001',
             'status' => 'failed',
             'failure_reason' => 'payment_expired',
-            'note' => 'Payment was not received within 30 minutes. Please create a new order.',
+            'note' => 'Payment was not received in time. Please create a new order.',
         ],
     ];
 

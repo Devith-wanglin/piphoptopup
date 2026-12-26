@@ -208,7 +208,7 @@ class PaymentMismatchTest extends TestCase
     private function gatewayAnswers(string $amount): void
     {
         $this->mock(MockBakongDriver::class, fn (MockInterface $mock) => $mock
-            ->shouldReceive('checkTransactionByMd5')->once()->andReturn([
+            ->shouldReceive('verifyTransaction')->once()->andReturn([
                 'found' => true,
                 'external_ref' => null,
                 'amount' => $amount,

@@ -22,13 +22,18 @@ class CheckPaymentGatewayCommand extends Command
     {
         $order = new Order([
             'order_number' => 'TKH-GATEWAY-CHECK',
+            'payment_method' => $bakong->paymentMethod(),
+            'amount_usd' => '0.03',
             'amount_khr' => 100,
             'expires_at' => now()->addMinute(),
         ]);
 
         try {
-            $order->qr_string = $bakong->generateQr($order)['qr_string'];
-            $result = $bakong->checkTransactionByMd5($bakong->transactionMd5($order));
+            $payment = $bakong->generateQr($order);
+            $result = $bakong->verifyTransaction($order->fill([
+                'qr_string' => $payment['qr_string'],
+                'payment_ref' => $payment['reference'],
+            ]));
         } catch (Throwable $e) {
             $this->error('Failed: '.($e->getPrevious() ?? $e)->getMessage());
 

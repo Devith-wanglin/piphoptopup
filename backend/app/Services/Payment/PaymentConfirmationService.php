@@ -221,7 +221,7 @@ class PaymentConfirmationService
         array $raw,
     ): void {
         $order->transactions()->create([
-            'gateway' => 'bakong',
+            'gateway' => $order->payment_method,
             'md5_hash' => $payload['md5_hash'],
             'external_ref' => $reference,
             'amount' => $payload['amount'],
