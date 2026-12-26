@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Support;
 
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Suppliers\TopixCatalog;
@@ -44,7 +45,7 @@ trait FakesTopix
                 'allow_mock_payments' => true,
             ],
         ]);
-        Bus::fake([NotifyAdminJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Exceptions\PaymentGatewayException;
 use App\Exceptions\UnreadablePaymentException;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Transaction;
@@ -379,7 +380,9 @@ class AnajakPayDriverTest extends TestCase
             $transaction->gateway, $transaction->external_ref, $transaction->amount, $transaction->currency, $transaction->md5_hash,
         ]);
         Queue::assertPushedOn('high', FulfillOrderJob::class);
-        Queue::assertCount(1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertCount(2);
     }
 
     public function test_the_polling_finds_the_payment_after_the_customer_has_closed_the_page(): void
@@ -549,7 +552,8 @@ class AnajakPayDriverTest extends TestCase
         $this->assertDatabaseCount('transactions', 1);
         $this->assertFalse($order->fresh()->payment_mismatch_flag);
         Queue::assertPushed(FulfillOrderJob::class, 1);
-        Queue::assertCount(1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertCount(2);
     }
 
     public function test_the_gateway_check_command_says_what_is_wrong(): void

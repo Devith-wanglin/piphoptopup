@@ -30,12 +30,13 @@ class FulfillmentService
     /**
      * The supplier has the order or may have it. An admin must ask the supplier before delivering it by hand.
      */
-    private const string REASON_DELIVERY_UNCLEAR = 'delivery_unclear';
+    public const string REASON_DELIVERY_UNCLEAR = 'delivery_unclear';
 
     public function __construct(
         private readonly SmileOneService $supplier,
         private readonly RobloxPinDriver $robloxPins,
         private readonly PinStockService $pins,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     /**
@@ -116,7 +117,7 @@ class FulfillmentService
 
         // Sent after the commit, so that a queue problem cannot undo the status change.
         if ($flagged !== null) {
-            $this->alertAdmin($flagged);
+            $this->notifications->deliveryFailed($flagged);
         }
     }
 
@@ -150,11 +151,15 @@ class FulfillmentService
                 ]),
                 'status' => OrderStatus::Completed,
                 'completed_at' => now(),
+                // The admin may already have a message that the delivery is unclear.
+                'telegram_fulfillment_notified_at' => null,
             ]);
 
             if ($fresh->pinCode !== null) {
                 $this->pins->markUsed($fresh->pinCode, $fresh);
             }
+
+            $this->notifications->delivered($fresh);
 
             return [$fresh, true];
         });
@@ -195,42 +200,18 @@ class FulfillmentService
             $fresh->update([
                 'status' => $isWithAdmin ? OrderStatus::ManualReview : OrderStatus::Failed,
                 'failure_reason' => self::REASON_SUPPLIER_FAILED,
+                // The admin may already have a message that the delivery is unclear.
+                'telegram_fulfillment_notified_at' => null,
             ]);
 
             return $fresh;
         });
 
         if ($failed !== null) {
-            NotifyAdminJob::dispatch(AdminAlert::DeliveryFailed, [
-                'order_number' => $failed->order_number,
-                'status' => $failed->status->value,
-                'supplier' => $failed->fulfillment_supplier,
-                'supplier_ref' => $failed->fulfillment_ref ?? $failed->fulfillment_request_ref,
-                'error' => $report,
-            ]);
+            $this->notifications->deliveryFailed($failed);
         }
 
         return $failed !== null;
-    }
-
-    /**
-     * The admin must not deliver an order that the supplier may have, so that alert says where to look first.
-     */
-    private function alertAdmin(Order $order): void
-    {
-        $details = ['order_number' => $order->order_number, 'reason' => $order->failure_reason];
-
-        if ($order->failure_reason === self::REASON_DELIVERY_UNCLEAR) {
-            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, [
-                ...$details,
-                'supplier' => $order->fulfillment_supplier,
-                'supplier_ref' => $order->fulfillment_ref ?? $order->fulfillment_request_ref,
-            ]);
-
-            return;
-        }
-
-        NotifyAdminJob::dispatch(AdminAlert::ManualReview, $details);
     }
 
     private function failureReason(Order $order, ?Throwable $exception): string
@@ -336,12 +317,16 @@ class FulfillmentService
                 ...$delivery,
                 'status' => OrderStatus::Completed,
                 'completed_at' => now(),
+                // An order that has failed in the meantime is completed too, and the admin may have a message about that.
+                'telegram_fulfillment_notified_at' => null,
             ]);
 
             // In the same transaction, so a customer who sees the order as completed always gets the PIN.
             if ($fresh->pinCode !== null) {
                 $this->pins->markUsed($fresh->pinCode, $fresh);
             }
+
+            $this->notifications->delivered($fresh);
         });
     }
 

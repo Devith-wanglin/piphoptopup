@@ -10,6 +10,7 @@ use App\Enums\TransactionStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Models\Order;
 use App\Models\Transaction;
+use App\Services\Orders\OrderNotificationService;
 use App\Services\Orders\OrderService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -24,6 +25,7 @@ class PaymentConfirmationService
     public function __construct(
         private readonly PaymentAlertService $alerts,
         private readonly PaymentMismatchService $mismatches,
+        private readonly OrderNotificationService $notifications,
     ) {}
 
     /**
@@ -60,6 +62,7 @@ class PaymentConfirmationService
 
         // Jobs are queued before the commit on purpose. When queueing fails, everything rolls back and the payment
         // is confirmed again later. FulfillOrderJob starts by locking the order row, so it waits for this commit.
+        // Only the message about a paid order is queued after the commit, because it must never undo a payment.
         $case = DB::transaction(fn (): string => $this->record((int) $orderId, $payload, $raw));
 
         return ['status' => 'ok', 'handled_case' => $case];
@@ -144,6 +147,7 @@ class PaymentConfirmationService
         $this->createTransaction($order, $order->order_number, TransactionStatus::Verified, $payload, $raw);
         $order->update(['status' => OrderStatus::Paid, 'failure_reason' => null, 'paid_at' => now()]);
         FulfillOrderJob::dispatch($order);
+        $this->notifications->paid($order);
 
         return OrderStatus::Paid->value;
     }

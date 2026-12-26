@@ -70,6 +70,7 @@ class UpdateOrderStatusTest extends TestCase
         $this->assertNull($order->completed_at);
         // payment_expired would make the payment polling pick up the order again.
         $this->assertSame('late_payment', $order->failure_reason);
+        Queue::assertNothingPushed();
     }
 
     #[DataProvider('forbiddenTransitions')]

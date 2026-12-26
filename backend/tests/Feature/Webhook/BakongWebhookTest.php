@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Webhook;
 
 use App\Enums\AdminAlert;
+use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Enums\TransactionStatus;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\Transaction;
@@ -68,7 +70,9 @@ class BakongWebhookTest extends TestCase
         $this->assertSame($payload['md5_hash'], $transaction->md5_hash);
         $this->assertEquals($payload, $transaction->raw_payload);
         Queue::assertPushedOn('high', FulfillOrderJob::class, fn (FulfillOrderJob $job): bool => $job->order->is($order));
-        Queue::assertCount(1);
+        Queue::assertPushedOn('default', SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->order->is($order)
+            && $job->notification === OrderNotification::Payment);
+        Queue::assertCount(2);
     }
 
     /**
@@ -114,7 +118,9 @@ class BakongWebhookTest extends TestCase
 
         $this->assertDatabaseCount('transactions', 1);
         $this->assertSame('2025-01-01T12:01:30Z', $order->fresh()->paid_at->toIso8601ZuluString());
-        Queue::assertCount(1);
+        Queue::assertPushed(FulfillOrderJob::class, 1);
+        Queue::assertPushed(SendOrderTelegramNotificationJob::class, 1);
+        Queue::assertCount(2);
     }
 
     public function test_a_bad_signature_is_rejected_and_alerts_the_admin_once_per_minute(): void

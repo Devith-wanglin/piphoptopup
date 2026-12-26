@@ -7,6 +7,7 @@ namespace Tests\Feature\Services;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use Database\Seeders\DatabaseSeeder;
@@ -64,7 +65,7 @@ class TheNexusSupplierDriverTest extends TestCase
             'services.bakong.driver' => 'mock',
         ]);
         Http::preventStrayRequests();
-        Bus::fake([NotifyAdminJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $this->seed(DatabaseSeeder::class);
         Package::where('primary_sku', 'MLBB-DIA-56')->update(['primary_sku' => self::PRODUCT_ID]);
     }

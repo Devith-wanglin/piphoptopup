@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use Database\Seeders\DatabaseSeeder;
@@ -47,7 +48,7 @@ class SmileOneSupplierDriverTest extends TestCase
             'services.bakong.driver' => 'mock',
         ]);
         Http::preventStrayRequests();
-        Bus::fake([NotifyAdminJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $this->seed(DatabaseSeeder::class);
         $this->travelTo('2025-01-01 12:00:00');
         Package::where('primary_sku', 'MLBB-DIA-56')->update(['primary_sku' => '13']);

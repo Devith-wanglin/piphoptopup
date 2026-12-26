@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
@@ -16,11 +17,12 @@ use Illuminate\Support\Facades\Bus;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesTopix;
+use Tests\Support\ReadsTelegramMessages;
 use Tests\TestCase;
 
 class TopixWebhookTest extends TestCase
 {
-    use CreatesOrders, FakesTopix, RefreshDatabase;
+    use CreatesOrders, FakesTopix, ReadsTelegramMessages, RefreshDatabase;
 
     private const string REFERENCE = 'TOPUKH-TKH-20250101-0001-0123456789ab';
 
@@ -58,7 +60,8 @@ class TopixWebhookTest extends TestCase
         $attempt = $this->order->fulfillmentAttempts()->sole();
         $this->assertSame([FulfillmentAttemptStatus::Success, 'TPX-1', '0.80'], [$attempt->status, $attempt->supplier_ref, $attempt->cost_usd]);
         $this->getJson("/api/orders/t/{$this->order->public_token}")->assertJsonPath('data.status', 'completed');
-        Bus::assertNothingDispatched();
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        $this->assertSame('✅ [TopUpKH] DELIVERED', $this->onlyMessage()[0]);
     }
 
     #[DataProvider('failures')]
@@ -73,10 +76,12 @@ class TopixWebhookTest extends TestCase
         $this->assertSame(FulfillmentAttemptStatus::Failed, $attempt->status);
         $this->assertSame("UNKNOWN: Topix could not deliver the order ({$status}: Invalid player).", $attempt->error_message);
         // The customer has paid, so somebody has to pay the money back.
-        Bus::assertDispatchedTimes(NotifyAdminJob::class, 1);
-        Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryFailed
-            && $job->details['order_number'] === $this->order->order_number
-            && $job->details['supplier_ref'] === 'TPX-1');
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        $message = $this->onlyMessage();
+        $this->assertSame(
+            [AdminAlert::DeliveryFailed->title(), $this->order->order_number, 'TPX-1'],
+            [$message[1], $message['Order'], $message['Supplier ref']],
+        );
     }
 
     /**
@@ -148,7 +153,8 @@ class TopixWebhookTest extends TestCase
             [OrderStatus::ManualReview, 'supplier_failed'],
             [$this->order->fresh()->status, $this->order->fresh()->failure_reason],
         );
-        Bus::assertDispatchedTimes(NotifyAdminJob::class, 1);
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+        $this->assertSame(AdminAlert::DeliveryFailed->title(), $this->onlyMessage()[1]);
     }
 
     public function test_the_admin_hears_about_a_failed_order_that_was_delivered_after_all(): void
@@ -159,6 +165,7 @@ class TopixWebhookTest extends TestCase
 
         $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
         Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear);
+        Bus::assertNotDispatched(SendOrderTelegramNotificationJob::class);
     }
 
     /**
@@ -265,6 +272,14 @@ class TopixWebhookTest extends TestCase
             'timestamp' => now()->timestamp,
             'signature' => 'bm90IGNoZWNrZWQ=',
         ];
+    }
+
+    /**
+     * @return array<int|string, string> see readMessage()
+     */
+    private function onlyMessage(): array
+    {
+        return $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
     }
 
     private function assertNothingChanged(): void

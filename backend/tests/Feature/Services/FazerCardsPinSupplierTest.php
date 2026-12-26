@@ -7,6 +7,7 @@ namespace Tests\Feature\Services;
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
 use App\Jobs\NotifyAdminJob;
+use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PinCode;
@@ -57,7 +58,7 @@ class FazerCardsPinSupplierTest extends TestCase
             'services.bakong.driver' => 'mock',
         ]);
         Http::preventStrayRequests();
-        Bus::fake([NotifyAdminJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
         $this->seed(DatabaseSeeder::class);
         Package::where('primary_sku', 'RBX-PIN-10')->update(['backup_sku' => 'gc_roblox_1:card_10usd']);
     }
