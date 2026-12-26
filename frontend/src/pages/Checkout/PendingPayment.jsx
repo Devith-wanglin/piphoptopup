@@ -3,6 +3,7 @@ import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '../../components/CopyButton';
 import StatusPanel from '../../components/StatusPanel';
 import useCountdown from '../../hooks/useCountdown';
+import en from '../../locales/en';
 import km from '../../locales/km';
 import NewOrderPrompt from './NewOrderPrompt';
 import PaymentQr from './PaymentQr';
@@ -13,7 +14,11 @@ const WARN_AT_MINUTES = [1, 5];
 
 export default function PendingPayment({ order, onNewOrder }) {
   const millisecondsLeft = useCountdown(order.localExpiresAt);
-  const warningMinutes = WARN_AT_MINUTES.find((minutes) => millisecondsLeft <= minutes * 60 * 1000);
+  const totalMilliseconds = Date.parse(order.payment.expires_at) - Date.parse(order.created_at);
+  // The QR of some gateways only lives 3 minutes. "Less than 5 minutes" would then be there from the start.
+  const warningMinutes = WARN_AT_MINUTES.find(
+    (minutes) => millisecondsLeft <= minutes * 60 * 1000 && minutes * 60 * 1000 < totalMilliseconds,
+  );
 
   if (millisecondsLeft === 0) {
     return <StatusPanel tone="progress" title={km.payment.timeOver} />;
@@ -21,13 +26,18 @@ export default function PendingPayment({ order, onNewOrder }) {
 
   return (
     <div className="space-y-5">
-      <h2 className="text-center text-lg font-bold">{km.payment.scan}</h2>
+      <div className="space-y-1 text-center">
+        <h2 className="text-lg font-bold">{km.payment.scan}</h2>
+        <p lang="en" className="text-sm text-muted-foreground">
+          {en.waiting}
+        </p>
+      </div>
       <div className="grid gap-5 md:grid-cols-2 md:gap-6">
         <div className="mx-auto w-full max-w-[19rem] space-y-4">
           <PaymentQr order={order} />
           <PaymentTimer
             millisecondsLeft={millisecondsLeft}
-            totalMilliseconds={Date.parse(order.payment.expires_at) - Date.parse(order.created_at)}
+            totalMilliseconds={totalMilliseconds}
             isAlmostOver={Boolean(warningMinutes)}
           />
           <p role="status" className="sr-only">

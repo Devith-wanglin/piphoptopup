@@ -22,7 +22,7 @@ const CONFETTI = [
   'bg-rose-400 [--burst-x:7.5rem] [--burst-y:1rem] [--burst-turn:-120deg]',
 ];
 
-export default function StatusPanel({ tone, title, children }) {
+export default function StatusPanel({ tone, title, english, children }) {
   const { Icon, className } = TONES[tone];
 
   return (
@@ -37,7 +37,14 @@ export default function StatusPanel({ tone, title, children }) {
             <Icon className="size-7" />
           </span>
         </span>
-        <h2 className="text-lg font-bold">{title}</h2>
+        <div className="space-y-1">
+          <h2 className="text-lg font-bold">{title}</h2>
+          {english && (
+            <p lang="en" className="text-sm text-muted-foreground">
+              {english}
+            </p>
+          )}
+        </div>
       </div>
       {children}
     </div>
