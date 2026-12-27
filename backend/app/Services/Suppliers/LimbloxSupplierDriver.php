@@ -74,8 +74,10 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         if ($kind === 'not_eligible') {
-            // age_check_required, or receive_limit_exceeded. The customer cannot buy now, and nothing was charged.
-            throw AccountNotEligibleException::refusedBySupplier();
+            // The customer cannot buy now, and nothing was charged.
+            throw ($quote['reason'] ?? null) === 'receive_limit_exceeded'
+                ? AccountNotEligibleException::receiveLimitReached()
+                : AccountNotEligibleException::refusedBySupplier();
         }
 
         if ($kind === 'unavailable') {

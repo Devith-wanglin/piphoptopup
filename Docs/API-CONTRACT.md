@@ -62,9 +62,10 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `PIN_OUT_OF_STOCK` | 422 | Roblox: our stock has no code of this value, and we cannot buy one either |
 | `DELIVERY_UNAVAILABLE` | 503 | This package cannot be delivered right now, so no order is saved: a mock driver in production, a missing or rejected key, a wrong SKU, a supplier that does not have the product (see 7.1), or Robux while an admin has paused their sale (see 5.9) |
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
-| `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
+| `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
 | `RATE_LIMITED` | 429 | too many requests |
-| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, a wrong AnajakPay hash, or a Topix signature that is missing, wrong or older than 5 minutes |
+| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, a wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
 | `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
@@ -181,7 +182,7 @@ Returns active games with their `input_type`, `region_notice` and `delivery_type
 `robux_send` is only about Robux. The stock of gift cards is separate.
 | Field | Meaning |
 |---|---|
-| `in_stock` | `true` when an active package has a SKU that starts with `robux_viaid:`, and no admin has paused the sale (5.9). It does not look at our balance at Topix. `POST /api/orders` does |
+| `in_stock` | `true` when an active package has a SKU that starts with `robux_viaid:`, and no admin has paused the sale (5.9). It does not look at our balance at the supplier. `POST /api/orders` does |
 | `group_url` | The group where customers read when Robux are back in stock (`ROBLOX_STOCK_GROUP_URL`). `null` when it is not set, and the page then shows no link |
 
 **Checkout form per `input_type`**
@@ -263,8 +264,8 @@ GET /api/packages?game=mlbb
 - Never return `cost_price`.
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - `delivery_type` is `pin_stock` for a Roblox gift card and `api_direct` for everything else, Robux included.
-- `delivery_time` is an English text that the frontend translates: `Up to 7 days` for Robux Send, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU decides.
-- **Robux:** before the customer can pay, the frontend must show the username again. It must also say that more than 500 Robux need 2-Step Verification in this account, and that Roblox may need a Gamepass and may hold Robux back for 5 to 7 days.
+- `delivery_time` is an English text that the frontend translates: `5-60 seconds` for Robux Send when Limblox delivers it, `Up to 7 days` for Robux Send on Topix, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU and `ROBLOX_SUPPLIER_DRIVER` decide.
+- **Robux:** before the customer can pay, the frontend must show the username again. It must also say that the account needs Roblox's one-time age check, and that Roblox limits how many Robux an account can receive: with 2-Step Verification up to 5,000 Robux a day and 10,000 a month, without it 500 a day and 1,000 a month. Before payment the server checks with Limblox that the account can receive this amount; otherwise the customer reads 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`.
 
 ---
 
@@ -345,7 +346,7 @@ POST /api/orders
   }
 }
 ```
-For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox username not found`. Robux can also answer 422 `ACCOUNT_BANNED` and `ACCOUNT_NOT_ELIGIBLE` (3.3).
+For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox username not found`. Robux can also answer 422 `ACCOUNT_BANNED` and `ACCOUNT_NOT_ELIGIBLE` (3.3), and an order can answer 422 `ACCOUNT_RECEIVE_LIMIT` when Roblox's receive limit stops the account from getting that amount now.
 
 **Failure 404 — package not found**
 ```json
@@ -1578,7 +1579,7 @@ Environment variables per collection:
 **Limblox (Robux Send only, Instant Transfer)**
 - Limblox delivers only Robux Send (`robux_viaid:<amount>`), and only when `ROBLOX_SUPPLIER_DRIVER=limblox`. It needs `ROBLOX_LOOKUP_DRIVER=roblox`: the mock lookup invents user IDs, and Topix would still decide which accounts may buy.
 - **There is no way to test with the real balance for free.** A sandbox key (`lmbx_test_…`) answers with invented successful orders and saves nothing. The app refuses it in production and everywhere while `BAKONG_DRIVER` is not `mock`. A live key is refused for an order that the mock payment driver marked as paid, and while `ROBLOX_LOOKUP_DRIVER=mock`.
-- Before the customer sees the QR: the balance and the remaining daily budget of the key (`GET /balance`, kept for 1 minute) must cover the sell price of the package, and `GET /instant/quote` for this user ID and amount must answer `buyable` with a price not above our sell price. `not_eligible` gives 422 `ACCOUNT_NOT_ELIGIBLE` (age check not done, or receive limit reached). `unavailable` (`no_stock`, `above_maximum`, `below_minimum`, `checkout_unavailable`) and every other problem give 503 `DELIVERY_UNAVAILABLE`. A low balance alerts the admin at most once per hour. A quote is free and not held.
+- Before the customer sees the QR: the balance and the remaining daily budget of the key (`GET /balance`, kept for 1 minute) must cover the sell price of the package, and `GET /instant/quote` for this user ID and amount must answer `buyable` with a price not above our sell price. `not_eligible` gives 422 `ACCOUNT_NOT_ELIGIBLE` when the age check is not done, and 422 `ACCOUNT_RECEIVE_LIMIT` when Roblox's receive limit has been reached. `unavailable` (`no_stock`, `above_maximum`, `below_minimum`, `checkout_unavailable`) and every other problem give 503 `DELIVERY_UNAVAILABLE`. A low balance alerts the admin at most once per hour. A quote is free and not held.
 - The order is `POST /orders/smart` with `allowedRoutes: ["instant"]`, `externalId` = our `order_number`, and `maxRatePer1k` = `amount_usd` of the order divided by the Robux and multiplied by 1,000. So the app never pays more than the customer paid. `robloxUserId` is `orders.roblox_user_id`, the numeric ID saved when the order was created. An order without this ID goes to `manual_review` and is never sent.
 - The status always comes from `GET /orders/{id}`, never from the answer to the purchase. `awaiting_payment` is the transfer in progress: the job asks again after 60 seconds (then 60, 60, 120, 300, 300, 300 seconds). `completed` completes the order with the short `reference` as `supplier_ref` and the real `priceUsd` as the cost of the try.
 - `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Instant Transfer failures are refunded to our Limblox balance automatically, never to the customer. An admin delivers in another way or pays the customer back.
@@ -1767,6 +1768,7 @@ sequenceDiagram
 | v1.5 | 2026-12-25 | 3 | Gift cards in Robux from Topix (`RBX-PIN-1000 Robux`, 7.1). The order status by `public_token` has the code in `delivered_pin` (2.4). `POST /api/orders/{order_number}/pin` is deprecated, but still works. `value_usd` of a PIN can be `null`. New field `primary_sku` in the admin order (5.3). Topix is asked about open orders every 10 seconds instead of after 3 minutes (4.3). `TopixPackageSeeder` puts all products of Topix on sale and switches off what Topix cannot deliver. `age_verified` stands for an age of 18 for Robux Send, and still for 16 for a gift card (2.3). Reading an open order by its `public_token` also asks Bakong about it (2.4). A payment that was made in time is delivered even when it is found after `expires_at`, for example after an outage of Bakong (4.2) |
 | v1.6 | 2026-12-26 | 3 | Payments with AnajakPay (`BAKONG_DRIVER=anajakpay`, 4.4), and `POST /api/webhooks/anajakpay`. No new field: `payment.method`, `payment_method` and `gateway` can now be `anajakpay`, and `expires_at` can be only 3 minutes away. An order stays with the gateway that made its QR (4.2). The `note` of an expired order no longer names 30 minutes. The frontend asks every 2.5 seconds (2.4) |
 | v1.6.1 | 2026-12-26 | 3 | No new field. Telegram messages about paid, delivered and failed orders (7.2), with the setting `TELEGRAM_ORDER_ALERTS_ENABLED` |
+| v1.7 | 2026-12-27 | 3 | Limblox as the supplier of Robux Send (`ROBLOX_SUPPLIER_DRIVER`, 7.1), with `POST /api/webhooks/limblox` (4.5). New error code `ACCOUNT_RECEIVE_LIMIT` (422). `delivery_time` of Robux Send is `5-60 seconds` when Limblox delivers it. New settings `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` |
 
 ---
 

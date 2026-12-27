@@ -66,7 +66,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
 | Payment | Bakong Open API (KHQR), or AnajakPay | v1 | Dynamic QR, and one question per order. See `API-CONTRACT.md` Sections 4.2 and 4.4 |
-| Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 |
+| Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), Limblox (Robux Send only, Instant Transfer), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 and `Docs/integrations/limblox/` |
 | Alerts | Telegram Bot API | - | Admin notifications |
 | Testing | Postman | - | API collections per phase |
 
@@ -165,14 +165,18 @@ project/
 │   │   │   │   ├── TelegramService.php      # Admin alerts through the driver set in TG_DRIVER
 │   │   │   │   ├── LogTelegramDriver.php    # Writes alerts to the application log
 │   │   │   │   └── RealTelegramDriver.php   # Sends alerts with the Telegram Bot API
-│   │   │   ├── Suppliers/                   # Everything about Topix
+│   │   │   ├── Suppliers/                   # Topix and Limblox
 │   │   │   │   ├── TopixService.php         # The Topix API, one method per endpoint
 │   │   │   │   ├── TopixCatalog.php         # Our games and SKUs at Topix, with prices, fields and balance from a short cache
 │   │   │   │   ├── TopixSupplierDriver.php  # Checks a package before the payment, and orders it after the payment
 │   │   │   │   ├── TopixOrderService.php    # Settles orders from the webhook, or asks Topix when no webhook comes
-│   │   │   │   └── TopixWebhookSignature.php # Checks X-Topix-Signature
+│   │   │   │   ├── TopixWebhookSignature.php # Checks X-Topix-Signature
+│   │   │   │   ├── LimbloxService.php       # The Limblox API for Robux Send: balance, quote, smart order, order status
+│   │   │   │   ├── LimbloxSupplierDriver.php # Checks Robux Send before the payment, and buys by Instant Transfer
+│   │   │   │   ├── LimbloxOrderService.php  # Handles POST /api/webhooks/limblox as a hint, then reads GET /orders/{id}
+│   │   │   │   └── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
 │   │   │   └── Supplier/
-│   │   │       ├── SmileOneService.php      # Delivery through the driver set in SUPPLIER_DRIVER
+│   │   │       ├── SmileOneService.php      # Delivery through SUPPLIER_DRIVER, and ROBLOX_SUPPLIER_DRIVER for Robux Send
 │   │   │       ├── MockSmileOneDriver.php   # Fake delivery for development and tests
 │   │   │       ├── SmileOneSupplierDriver.php # MLBB top-ups from Smile.one (unverified protocol)
 │   │   │       ├── SmileOneProtocol.php     # Signs requests to Smile.one and recognizes a success
@@ -303,6 +307,9 @@ project/
       │  Gift card: RobloxPinDriver → bought from Topix, or one code from pin_codes
       │  Topix: accepts the order and reports the result later → order stays in processing
       │         POST /api/webhooks/topix, or topix:poll-pending every 10 seconds → [9a], [9b] or [9c]
+      │  Limblox (Robux Send, ROBLOX_SUPPLIER_DRIVER=limblox): POST /orders/smart with a UUID v4 Idempotency-Key
+      │         → order stays in processing; FulfillOrderJob reads GET /orders/{id} after 60 seconds and more
+      │         → completed, or manual_review (supplier_failed or delivery_unclear). POST /api/webhooks/limblox only makes it ask sooner
       ▼
 [9a] Supplier success → order.status = completed
       │  supplier_ref saved
@@ -337,7 +344,8 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `pin_codes` is the stock of Roblox gift card codes. `code` is encrypted with `APP_KEY`. The encrypted text is different every time, so `code_hash` (HMAC-SHA256 of the code, unique) finds a code that was added twice. A code has a value (`value_usd`) and no package: the SKU of the package (`RBX-PIN-10`) names the value. `value_usd` is `null` for a card in Robux: the app buys it from Topix for one order, so it is never in the stock.
 - `fulfillment_attempts` has one row for every try to deliver an order, for all games. `orders.fulfillment_method`, `fulfillment_supplier` and `fulfillment_ref` describe the try that worked.
 - `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
-- `orders.fulfillment_request_ref` is the reference that we give to an order at Topix. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the webhook finds the order by it.
+- `orders.fulfillment_request_ref` is the reference that we give to an order at Topix, and for Limblox the UUID v4 `Idempotency-Key`. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the Topix webhook finds the order by it. The Limblox webhook finds the order by `fulfillment_ref` (the Limblox order ID).
+- `orders.roblox_user_id` is the numeric Roblox user ID of a Robux Send order, saved from our own Roblox lookup when the order is created. Limblox delivers by this number, and never by the username.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age: 18 for Robux Send, 16 for a gift card. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
@@ -440,17 +448,17 @@ The worker reads the settings and the code only when it starts. After a change i
 | API abuse | Own limits per IP for new orders (10 per minute) and lookups (20), per order for the order status (60), 60 for the rest, 120 per admin on admin routes. See `API-CONTRACT.md` Section 1 |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
-| Webhook spoofing | Verify the Bakong md5 hash, the HMAC-SHA256 of Topix, or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid |
+| Webhook spoofing | Verify the Bakong md5 hash, the HMAC-SHA256 of Topix, the HMAC-SHA256 of Limblox (`{webhook-id}.{webhook-timestamp}.{raw body}`, whole `whsec_` secret, base64), or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid, and every Limblox event makes the app read `GET /orders/{id}` instead of trusting the event |
 | QR of a gateway that pays somebody else | `AnajakPayDriver` reads the QR before the customer sees it: our account, our currency, the price of the order |
-| Old webhook sent again | Topix signs the time too. A request older than 5 minutes is refused, and a report changes an order only once |
-| Real money for unpaid test orders | Topix has no test mode. With `BAKONG_DRIVER=mock`, nothing is ordered there, unless `TOPIX_ALLOW_MOCK_PAYMENTS=true` |
+| Old webhook sent again | Topix and Limblox sign the time too. A request more than 5 minutes from now is refused, and a report changes an order only once |
+| Real money for unpaid test orders | Topix has no test mode. With `BAKONG_DRIVER=mock`, nothing is ordered there, unless `TOPIX_ALLOW_MOCK_PAYMENTS=true`. Limblox: a live key is refused with `BAKONG_DRIVER=mock`, and a sandbox key (`lmbx_test_`) is refused in production and whenever payments are real |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
 | HTTPS downgrade | `production.conf` redirects 80 → 443 and sends HSTS |
 | Script from another site, page in a frame | `security-headers.conf`: Content-Security-Policy, X-Frame-Options and others |
 | Debug mode in production | `AppServiceProvider` switches `app.debug` off when `APP_ENV=production`, whatever `APP_DEBUG` says |
 | Mock drivers in production | Lookup, payment and supplier answer 503 before the customer pays, alerts fail loudly |
 | Supplier key missing or rejected | Lookups and orders answer 503 before the customer pays, and the admin gets one alert per hour and supplier |
-| Supplier delivers an order twice | `SupplierClient::order()`: the same idempotency key with every try. A supplier without such keys gets the order only once. Topix refuses a reference that it knows, and we then ask for the status of that order |
+| Supplier delivers an order twice | `SupplierClient::order()`: the same idempotency key with every try. A supplier without such keys gets the order only once. Topix refuses a reference that it knows, and we then ask for the status of that order. Limblox gets a UUID v4 key saved in `fulfillment_request_ref` before the first request; every try sends the same key and the same body, and after acceptance the app only reads `GET /orders/{id}` |
 | Invalid game IDs | Server-side validation on every lookup and order creation |
 | Supplier downtime | Auto-fallback to `manual_review` + Telegram alert |
 
@@ -502,15 +510,16 @@ interface SupplierInterface {
     public function fulfill(Order $order): array;        // returns { success, supplier_ref, cost_usd? }
 }
 ```
-- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB. Gift cards do not go through `SmileOneService`, see `RobloxPinDriver` below.
+- `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB. Gift cards do not go through `SmileOneService`, see `RobloxPinDriver` below. `supplierNameFor()` returns `ROBLOX_SUPPLIER_DRIVER` (`limblox`, `topix` or `mock`) for Robux Send (`robux_viaid:`) when it is set, and `SUPPLIER_DRIVER` for everything else; `fulfill()` and `driverFor()` both use it. Limblox can deliver only `roblox`, so a wrong global `SUPPLIER_DRIVER=limblox` refuses MLBB and Free Fire before the payment.
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - `TopixSupplierDriver` follows the public documentation of Topix. Two of its answers are special: 409 means that Topix already has this order, and a success only means that Topix has accepted it. The result comes later (Section 7, step 6).
+- `LimbloxSupplierDriver` implements `SupplierInterface` and `RecipientCheckInterface`. Before the payment it checks the guards, the balance, and `GET /instant/quote` for the numeric user ID of the order (age check and receive limit; `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`). After the payment it claims the order, buys with `POST /orders/smart` (`allowedRoutes: ["instant"]`, price ceiling from the order), and reads the status only from `GET /orders/{id}`. A refused order goes to `manual_review` as `supplier_failed`; an unclear result as `delivery_unclear`. It never falls back to Topix. See `Docs/integrations/limblox/04-roblox-fulfillment-architecture.md`.
 - `TheNexusSupplierDriver` and `FazerCardsPinSupplier` follow the public OpenAPI descriptions of these suppliers. `SmileOneSupplierDriver` is **unverified**: Smile.one publishes no documentation for resellers. None of them was tried with a real account yet. Settings and SKUs are in `API-CONTRACT.md` Section 7.1.
 - Player lookup is separate: see `GameLookupInterface`. A driver answers `valid: false` when the player does not exist, and throws `AccountNotEligibleException` when the player exists but must not buy. Any other exception means that the lookup does not work now (503).
-- For Robux, `TopixRobloxLookupDriver` reads the account at Roblox and then asks Topix about the same username. The first answer shows customers their own picture and finds banned accounts, the second one says whether our supplier can deliver.
+- For Robux, `TopixRobloxLookupDriver` reads the account at Roblox and then asks Topix about the same username. The first answer shows customers their own picture and finds banned accounts, the second one says whether our supplier can deliver. With Limblox, `ROBLOX_LOOKUP_DRIVER=roblox` asks only Roblox: Limblox checks the recipient at the quote before the payment.
 - **A real driver sends an order only with `SupplierClient::order()`, or after `SupplierClient::claim()` (Topix).** `FulfillOrderJob` retries after a timeout, and the supplier may already have the order. So `order()` saves `orders.fulfillment_supplier` before the request, and sends the same idempotency key (`Order::idempotencyKey()`) with every try. A supplier that knows no such key gets the order only once. When the supplier has accepted the order, `orders.fulfillment_ref` has its number, and every later try only asks about that order.
 - **When a supplier clearly refuses the first try,** `fulfillment_supplier` is removed again, and an admin can deliver the order in another way. In every other case it stays, also when the settings change, and the order goes to `manual_review` as `delivery_unclear`.
-- To add a supplier: write a driver, add it to `SmileOneService::DRIVERS`, and add its settings to `config/services.php` and to `SupplierClient::REQUIRED_SETTINGS`. If it takes a key in a header and an `Idempotency-Key`, add it to `SupplierClient::KEY_HEADERS` too. Games other than MLBB go into `SmileOneService::GAMES`.
+- To add a supplier: write a driver, add it to `SmileOneService::DRIVERS`, and add its settings to `config/services.php` and to `SupplierClient::REQUIRED_SETTINGS`. If it takes a key in a header and an `Idempotency-Key`, add it to `SupplierClient::KEY_HEADERS` too; for `Authorization: Bearer`, use `BEARER_KEY_HEADERS`. Games other than MLBB go into `SmileOneService::GAMES`; `LimbloxSupplierDriver` is listed for `roblox` only.
 - `RobloxPinDriver` delivers Roblox gift cards. The SKU decides where the code comes from:
   - **A card in Robux** (`RBX-PIN-1000 Robux`) is always bought from Topix (`TopixPinSupplier`), with the same checks and the same protection against a second order as a top-up.
   - **A card in USD** (`RBX-PIN-10`) comes from our own stock. `ROBLOX_PIN_DRIVER` is `stock` or `mock` (default). Both take codes from `pin_codes`. `mock` says that the codes are the invented ones of the local seeder. So it is refused in production, and everywhere else while payments are real (`BAKONG_DRIVER` is not `mock`): new orders answer 503, and paid orders go to `manual_review`.

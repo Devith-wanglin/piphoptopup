@@ -98,7 +98,7 @@ class LimbloxOrderTest extends TestCase
     {
         return [
             'age check not done' => [['/instant/quote' => Factory::response(['kind' => 'not_eligible', 'reason' => 'age_check_required'])], 422, 'ACCOUNT_NOT_ELIGIBLE'],
-            'receive limit reached' => [['/instant/quote' => Factory::response(['kind' => 'not_eligible', 'reason' => 'receive_limit_exceeded', 'retryAfter' => '2026-12-28T00:00:00.000Z'])], 422, 'ACCOUNT_NOT_ELIGIBLE'],
+            'receive limit reached' => [['/instant/quote' => Factory::response(['kind' => 'not_eligible', 'reason' => 'receive_limit_exceeded', 'retryAfter' => '2026-12-28T00:00:00.000Z'])], 422, 'ACCOUNT_RECEIVE_LIMIT'],
             'no instant stock' => [['/instant/quote' => Factory::response(['kind' => 'unavailable', 'reason' => 'no_stock'])], 503, 'DELIVERY_UNAVAILABLE'],
             'amount above the maximum' => [['/instant/quote' => Factory::response(['kind' => 'unavailable', 'reason' => 'above_maximum', 'maxRobux' => 50])], 503, 'DELIVERY_UNAVAILABLE'],
             'amount below the minimum' => [['/instant/quote' => Factory::response(['kind' => 'unavailable', 'reason' => 'below_minimum'])], 503, 'DELIVERY_UNAVAILABLE'],
@@ -209,6 +209,20 @@ class LimbloxOrderTest extends TestCase
 
         $this->assertCount(1, $this->requestsTo('/balance'));
         $this->assertCount(1, $this->requestsTo('/instant/quote'));
+    }
+
+    public function test_the_price_list_says_that_instant_transfer_arrives_in_seconds(): void
+    {
+        $this->topixPackage('mlbb:55', '0.99');
+
+        $times = fn (string $game): array => array_column(
+            $this->getJson("/api/packages?game={$game}")->json('packages'),
+            'delivery_time',
+            'sku',
+        );
+
+        $this->assertSame(['1-5 seconds', '5-60 seconds'], [$times('roblox')['RBX-PIN-10'], $times('roblox')['robux_viaid:100']]);
+        $this->assertSame('1-3 minutes', $times('mlbb')['mlbb:55']);
     }
 
     private function assertRefused(string $message): void
