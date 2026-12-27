@@ -99,14 +99,69 @@ class AdminUserSeederTest extends TestCase
         $this->assertSame('customer', User::sole()->role);
     }
 
-    public function test_local_seeding_resets_the_development_password(): void
+    #[DataProvider('developmentEnvironments')]
+    public function test_development_with_mock_drivers_gets_the_development_password(string $environment): void
     {
-        $this->seedAdminIn('local', null);
-        User::sole()->update(['password' => 'something-else']);
-
-        $this->seedAdminIn('local', null);
+        $this->seedAdminIn($environment, null);
 
         $this->assertTrue(Hash::check('password', User::sole()->password));
+    }
+
+    #[DataProvider('developmentEnvironments')]
+    public function test_development_seeding_never_resets_a_changed_password(string $environment): void
+    {
+        $this->seedAdminIn($environment, null);
+        User::sole()->update(['password' => 'changed-by-the-owner']);
+
+        $this->seedAdminIn($environment, null);
+        $this->seedAdminIn($environment, self::INITIAL_PASSWORD);
+
+        $this->assertTrue(Hash::check('changed-by-the-owner', User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function developmentEnvironments(): array
+    {
+        return ['local' => ['local'], 'testing' => ['testing']];
+    }
+
+    public function test_local_seeding_uses_the_configured_password_when_there_is_one(): void
+    {
+        $this->seedAdminIn('local', self::INITIAL_PASSWORD);
+
+        $this->assertTrue(Hash::check(self::INITIAL_PASSWORD, User::sole()->password));
+    }
+
+    #[DataProvider('liveDrivers')]
+    public function test_a_live_driver_rules_out_the_development_password(string $setting, string $driver): void
+    {
+        config([$setting => $driver]);
+
+        try {
+            $this->seedAdminIn('local', null);
+            $this->fail('The seeder used the development password.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('ADMIN_INITIAL_PASSWORD', $e->getMessage());
+        }
+
+        $this->assertDatabaseCount('users', 0);
+
+        $this->seedAdminIn('local', self::INITIAL_PASSWORD);
+        $this->assertTrue(Hash::check(self::INITIAL_PASSWORD, User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function liveDrivers(): array
+    {
+        return [
+            'payments' => ['services.bakong.driver', 'anajakpay'],
+            'supplier' => ['services.supplier.driver', 'topix'],
+            'Robux' => ['services.roblox.supplier_driver', 'limblox'],
+        ];
     }
 
     private function seedAdminIn(string $environment, ?string $initialPassword): void

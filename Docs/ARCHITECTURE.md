@@ -653,7 +653,10 @@ docker compose logs -f scheduler
 
 # Admin panel (same dev server)
 # Access: http://localhost:5173/admin
-# Login after db:seed: admin@topupkh.com / password (only with APP_ENV=local; every db:seed sets it again)
+# Login after the first db:seed: admin@topupkh.com / password (only with APP_ENV=local and mock drivers).
+# With a real payment gateway or supplier, or outside local, db:seed needs ADMIN_INITIAL_PASSWORD (12 characters or more).
+# db:seed never changes an admin that exists. Change a password, which also ends the open logins of that admin:
+docker compose exec php php artisan admin:password admin@topupkh.com
 
 # Frontend checks
 docker compose exec node npm run lint
