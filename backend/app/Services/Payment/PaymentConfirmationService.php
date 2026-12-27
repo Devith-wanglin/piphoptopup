@@ -16,7 +16,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The only place that turns a payment into an order change. The webhook and the polling command both use it.
+ * The only place that turns a payment into an order change. The polling and the webhook of AnajakPay both use it.
  */
 class PaymentConfirmationService
 {
@@ -31,7 +31,7 @@ class PaymentConfirmationService
     /**
      * Record a payment that the gateway confirmed. Every payment for a known order is stored.
      *
-     * The caller must have proof that the payment is real, such as a valid signature or an answer from the gateway.
+     * The caller must have proof that the payment is real, which is an answer from the gateway.
      *
      * @param  array<string, mixed>  $payload  external_ref, amount, currency, transaction_hash, md5_hash, and paid_at when the
      *                                         gateway says it

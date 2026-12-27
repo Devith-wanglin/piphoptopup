@@ -11,13 +11,11 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * Free Fire uses the order flow of MLBB. These tests cover what differs, and one payment on each way to delivery.
+ * Free Fire uses the order flow of MLBB. These tests cover what differs, and one payment up to the delivery.
  */
 class FreeFireOrderTest extends TestCase
 {
     use RefreshDatabase;
-
-    private const string ORDER_URL = '/api/orders/TKH-20250101-0001';
 
     private const array SUMMARY = [
         'order_number' => 'TKH-20250101-0001',
@@ -47,7 +45,6 @@ class FreeFireOrderTest extends TestCase
             'services.freefire.lookup_driver' => 'mock',
             'services.bakong.driver' => 'mock',
             'services.bakong.mock_paid' => true,
-            'services.bakong.webhook_secret' => 'test-webhook-secret',
             'services.bakong.exchange_rate' => 4000,
             'services.supplier.driver' => 'mock',
         ]);
@@ -120,7 +117,7 @@ class FreeFireOrderTest extends TestCase
     {
         $this->postJson('/api/orders', $this->payload())->assertStatus(201);
 
-        $this->getJson(self::ORDER_URL)
+        $this->getJson('/api/orders/t/'.Order::sole()->public_token)
             ->assertStatus(200)
             ->assertExactJson([
                 'data' => [
@@ -133,23 +130,6 @@ class FreeFireOrderTest extends TestCase
                     'completed_at' => null,
                 ],
             ]);
-    }
-
-    public function test_an_order_paid_through_the_webhook_is_delivered(): void
-    {
-        $this->postJson('/api/orders', $this->payload())->assertStatus(201);
-        $this->travel(90)->seconds();
-
-        $this->postJson('/webhook/bakong', [
-            'external_ref' => 'TKH-20250101-0001',
-            'amount' => 4400,
-            'currency' => 'KHR',
-            'transaction_hash' => 'first-payment',
-            'timestamp' => '2025-01-01T12:01:30Z',
-            'md5_hash' => md5('TKH-20250101-0001|4400.00|KHR|test-webhook-secret'),
-        ])->assertStatus(200);
-
-        $this->assertDelivered();
     }
 
     public function test_an_order_paid_and_found_by_polling_is_delivered(): void
@@ -166,7 +146,7 @@ class FreeFireOrderTest extends TestCase
 
     private function assertDelivered(): void
     {
-        $this->getJson(self::ORDER_URL)
+        $this->getJson('/api/orders/t/'.Order::sole()->public_token)
             ->assertStatus(200)
             ->assertExactJson([
                 'data' => [

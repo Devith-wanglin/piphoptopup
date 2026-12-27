@@ -27,7 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->render(function (ThrottleRequestsException $e, Request $request): ?JsonResponse {
-            if (! $request->is('api/*', 'webhook/*')) {
+            if (! $request->is('api/*')) {
                 return null;
             }
 
@@ -53,7 +53,7 @@ return Application::configure(basePath: dirname(__DIR__))
         });
 
         $exceptions->render(function (ValidationException $e, Request $request): ?JsonResponse {
-            if (! $request->is('api/*', 'webhook/*')) {
+            if (! $request->is('api/*')) {
                 return null;
             }
 

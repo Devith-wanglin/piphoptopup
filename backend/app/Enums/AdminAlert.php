@@ -12,7 +12,6 @@ enum AdminAlert: string
     case LatePayment = 'late_payment';
     case DuplicatePayment = 'duplicate_payment';
     case AmountMismatch = 'amount_mismatch';
-    case InvalidSignature = 'invalid_signature';
     case UnknownOrder = 'unknown_order';
     case PaymentAccessDenied = 'payment_access_denied';
     case PaymentGatewayDown = 'payment_gateway_down';
@@ -30,7 +29,6 @@ enum AdminAlert: string
             self::LatePayment => 'Late payment received, order needs manual review',
             self::DuplicatePayment => 'Order was paid more than once, check if the customer needs a refund',
             self::AmountMismatch => 'Paid amount does not match the order, order needs manual review',
-            self::InvalidSignature => 'Payment webhook with an invalid signature',
             self::UnknownOrder => 'Payment received for an unknown order',
             self::PaymentAccessDenied => 'The payment gateway rejects our requests, so no payment is found. Check its keys in .env and the server address',
             self::PaymentGatewayDown => 'The payment gateway does not work. Customers cannot pay, or their payments are found late',
