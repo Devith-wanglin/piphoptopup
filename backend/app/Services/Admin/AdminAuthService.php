@@ -7,10 +7,14 @@ namespace App\Services\Admin;
 use App\Exceptions\InvalidCredentialsException;
 use App\Models\User;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use SensitiveParameter;
 
 class AdminAuthService
 {
+    public const int MIN_PASSWORD_LENGTH = 12;
+
     // The browser keeps the token in localStorage, so a stolen token must stop working by itself.
     private const int TOKEN_LIFETIME_HOURS = 12;
 
@@ -44,5 +48,18 @@ class AdminAuthService
     public function logout(User $admin): void
     {
         $admin->currentAccessToken()->delete();
+    }
+
+    /**
+     * Ends every open login of this admin, because somebody else may know the old password.
+     */
+    public function changePassword(User $admin, #[SensitiveParameter] string $password): void
+    {
+        DB::transaction(function () use ($admin, $password): void {
+            $admin->update(['password' => $password]);
+            $admin->tokens()->delete();
+        });
+
+        Log::info('admin.password.changed', ['admin_id' => $admin->id]);
     }
 }
