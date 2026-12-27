@@ -15,6 +15,7 @@ use App\Models\Package;
 use App\Services\Supplier\MockSmileOneDriver;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
@@ -33,6 +34,24 @@ class FulfillOrderJobTest extends TestCase
         config(['services.supplier.driver' => 'mock']);
         $this->seed(DatabaseSeeder::class);
         $this->travelTo('2025-01-01 12:01:33');
+    }
+
+    /**
+     * A second job for an order that is being delivered is dropped, and the running one goes on. After a crash the queue
+     * gives the job to another worker. The lock must be gone by then, or that job would be dropped too and the order
+     * would stay open for ever.
+     */
+    public function test_the_lock_of_an_order_outlives_a_running_job_but_not_a_crashed_one(): void
+    {
+        $order = $this->createOrder();
+        $job = new FulfillOrderJob($order);
+        [$lock] = $job->middleware();
+
+        $this->assertInstanceOf(WithoutOverlapping::class, $lock);
+        $this->assertNull($lock->releaseAfter);
+        $this->assertGreaterThan($job->timeout, $lock->expiresAfter);
+        $this->assertLessThan(config('queue.connections.redis.retry_after'), $lock->expiresAfter);
+        $this->assertSame((string) $order->id, $lock->key);
     }
 
     public function test_it_completes_a_paid_order(): void

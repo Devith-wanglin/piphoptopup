@@ -238,7 +238,9 @@ Header `Idempotency-Key`: a UUID v4 that the driver makes for the order. `Verifi
 ### 10.2 The idempotency key
 
 - The driver saves the key in the existing unique column `orders.fulfillment_request_ref`, together with the claim (`fulfillment_supplier = limblox`), before the first request. It uses `SupplierClient::claim()`, which saves extra columns in the same statement (`backend/app/Services/Supplier/SupplierClient.php:144-149`).
+- The driver does this under the row lock (`LimbloxSupplierDriver::reserve()`). It checks the status of the order again, and then uses only the key that is saved. So two workers with the same order send the same key, and an order that an admin has settled is not sent.
 - Every repeat sends the same key and the same body.
+- A lock cannot tell whether a request without an answer has arrived. That is why the key of Limblox, and not the lock, protects against a second delivery.
 - `public_token` is also a UUID v4 (`backend/app/Models/Order.php:64-67`), but it is a secret and opens the order page. It is never sent.
 - `Order::idempotencyKey()` is not a UUID (`backend/app/Models/Order.php:76-79`). Limblox would refuse it.
 

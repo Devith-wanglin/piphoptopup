@@ -11,6 +11,7 @@ use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Throwable;
 
 class FulfillOrderJob implements ShouldQueue
@@ -21,6 +22,12 @@ class FulfillOrderJob implements ShouldQueue
      * Seconds until we ask again about an order that the supplier is still delivering, 20 minutes in total.
      */
     private const array WAITING_TIMES = [60, 60, 60, 120, 300, 300, 300];
+
+    /**
+     * Longer than $timeout, so that the lock never ends before the job does. Shorter than `retry_after` of the queue:
+     * after a crash, the lock must be gone when another worker gets the job.
+     */
+    private const int LOCK_SECONDS = 75;
 
     public int $maxExceptions = 3;
 
@@ -39,6 +46,17 @@ class FulfillOrderJob implements ShouldQueue
     public function __construct(public Order $order)
     {
         $this->onQueue('high');
+    }
+
+    /**
+     * One job at a time for each order. A second one is dropped, because the running one goes on until the order is
+     * settled. This only saves work: when the lock is lost, the claim and the key of the supplier driver still count.
+     *
+     * @return list<WithoutOverlapping>
+     */
+    public function middleware(): array
+    {
+        return [(new WithoutOverlapping((string) $this->order->id))->dontRelease()->expireAfter(self::LOCK_SECONDS)];
     }
 
     public function handle(FulfillmentService $fulfillment): void

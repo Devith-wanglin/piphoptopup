@@ -8,10 +8,14 @@ use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
+use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierException;
+use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Suppliers\LimbloxSupplierDriver;
 use Database\Seeders\DatabaseSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -397,6 +401,158 @@ class LimbloxSupplierDriverTest extends TestCase
 
         $this->assertManualReview($order, 'delivery_unclear', 'topix', 'TPX-1');
         $this->assertSame([], $this->requestsTo(self::SMART_ORDER));
+    }
+
+    /**
+     * Two workers have read the order before either of them saved a key. The second one must send the saved key, because
+     * Limblox takes another key for another purchase.
+     */
+    public function test_two_deliveries_at_the_same_moment_send_the_same_key_and_body(): void
+    {
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $second = Order::with(['game', 'package'])->findOrFail($order->id);
+        $isNested = false;
+        $this->fakeLimblox([self::SMART_ORDER => function () use ($second, &$isNested): PromiseInterface {
+            if (! $isNested) {
+                $isNested = true;
+                $this->tryToFulfill($second);
+            }
+
+            return $this->limbloxAccepted();
+        }]);
+
+        $this->tryToFulfill($order);
+
+        $keys = array_map(fn (Request $request): string => $request->header('Idempotency-Key')[0], $this->requestsTo(self::SMART_ORDER));
+        $bodies = array_map(fn (Request $request): array => $request->data(), $this->requestsTo(self::SMART_ORDER));
+        $this->assertCount(2, $keys);
+        $this->assertSame([$order->fresh()->fulfillment_request_ref], array_values(array_unique($keys)));
+        $this->assertSame($bodies[0], $bodies[1]);
+    }
+
+    public function test_a_second_job_does_not_send_while_the_first_one_is_running(): void
+    {
+        $order = $this->paidOrder();
+        $isNested = false;
+        $this->fakeLimblox([self::SMART_ORDER => function () use ($order, &$isNested): PromiseInterface {
+            if (! $isNested) {
+                $isNested = true;
+                FulfillOrderJob::dispatchSync($order->fresh());
+            }
+
+            return $this->limbloxAccepted();
+        }]);
+
+        $this->deliver($order);
+
+        $this->assertTrue($isNested);
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame(OrderStatus::Completed, $order->status);
+    }
+
+    /**
+     * An admin may be delivering the order by hand, or may have paid the money back.
+     */
+    #[DataProvider('settledStatuses')]
+    public function test_a_late_worker_never_sends_an_order_that_is_settled(OrderStatus $status): void
+    {
+        $this->fakeLimblox();
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $late = Order::with(['game', 'package'])->findOrFail($order->id);
+        $order->update(['status' => $status]);
+
+        $this->assertInstanceOf(PermanentSupplierException::class, $this->tryToFulfill($late));
+
+        $this->assertSame([], $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame([$status, null], [$order->fresh()->status, $order->fresh()->fulfillment_supplier]);
+    }
+
+    /**
+     * @return array<string, array{OrderStatus}>
+     */
+    public static function settledStatuses(): array
+    {
+        return [
+            'manual review' => [OrderStatus::ManualReview],
+            'completed' => [OrderStatus::Completed],
+            'failed' => [OrderStatus::Failed],
+        ];
+    }
+
+    public function test_a_late_worker_asks_for_the_status_when_the_order_was_accepted(): void
+    {
+        $this->fakeLimblox();
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $late = Order::with(['game', 'package'])->findOrFail($order->id);
+        $this->tryToFulfill($order);
+
+        $this->assertNull($this->tryToFulfill($late));
+
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $this->assertCount(1, $this->requestsTo(self::ORDER));
+    }
+
+    /**
+     * The first request is refused after a repeat was accepted. Without the claim, an admin would read that nothing was
+     * delivered, and would deliver the order again.
+     */
+    public function test_a_refusal_keeps_the_claim_of_an_order_that_limblox_has_accepted(): void
+    {
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $this->fakeLimblox([self::SMART_ORDER => function () use ($order): PromiseInterface {
+            Order::whereKey($order->id)->update(['fulfillment_ref' => self::LIMBLOX_ORDER_ID]);
+
+            return $this->limbloxError('OrderRefused', 422);
+        }]);
+
+        $this->tryToFulfill($order);
+
+        $this->assertSame(['limblox', self::LIMBLOX_ORDER_ID], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
+    }
+
+    /**
+     * The worker died after the claim. Nobody knows whether the request was sent, so the saved key is used again.
+     */
+    public function test_after_a_crash_the_saved_key_is_sent_again(): void
+    {
+        $key = '3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11';
+        $this->fakeLimblox([self::SMART_ORDER => $this->limbloxAccepted(code: 200)]);
+        $order = $this->paidOrder([
+            'status' => OrderStatus::Processing,
+            'fulfillment_supplier' => 'limblox',
+            'fulfillment_request_ref' => $key,
+        ]);
+
+        $this->deliver($order);
+
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame([$key], $this->requestsTo(self::SMART_ORDER)[0]->header('Idempotency-Key'));
+        $this->assertSame(OrderStatus::Completed, $order->status);
+    }
+
+    public function test_a_claim_without_a_saved_key_is_never_sent_with_a_new_one(): void
+    {
+        $this->fakeLimblox();
+        $order = $this->paidOrder(['status' => OrderStatus::Processing, 'fulfillment_supplier' => 'limblox']);
+
+        $this->deliver($order);
+
+        $this->assertSame([], $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$order->status, $order->failure_reason]);
+    }
+
+    /**
+     * Calls the driver like a worker that has already read the order.
+     */
+    private function tryToFulfill(Order $order): ?SupplierException
+    {
+        try {
+            $this->app->make(LimbloxSupplierDriver::class)->fulfill($order);
+
+            return null;
+        } catch (SupplierException $e) {
+            return $e;
+        }
     }
 
     /**
