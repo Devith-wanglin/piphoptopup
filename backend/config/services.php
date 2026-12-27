@@ -48,6 +48,8 @@ return [
         'pin_driver' => env('ROBLOX_PIN_DRIVER', 'mock'),
         'pin_supplier' => env('ROBLOX_PIN_SUPPLIER', 'stock'),
         'stock_group_url' => env('ROBLOX_STOCK_GROUP_URL'),
+        // Who sends Robux Send. Empty means the same as SUPPLIER_DRIVER. Gift cards always come from Topix.
+        'supplier_driver' => env('ROBLOX_SUPPLIER_DRIVER', ''),
     ],
 
     'supplier' => [
@@ -82,6 +84,11 @@ return [
         'origin' => env('TOPIX_ORIGIN') ?: 'https://preabdevith.site',
         'prefix' => env('TOPIX_PREFIX') ?: 'TOPUKH',
         'allow_mock_payments' => env('TOPIX_ALLOW_MOCK_PAYMENTS', false),
+    ],
+
+    'limblox' => [
+        'base_url' => env('LIMBLOX_BASE_URL') ?: 'https://limblox.com/api/v1',
+        'api_key' => env('LIMBLOX_API_KEY'),
     ],
 
     'telegram' => [

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 namespace App\Services\Supplier;
 
+use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
+use App\Interfaces\RecipientCheckInterface;
 use App\Interfaces\SupplierInterface;
+use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Suppliers\LimbloxSupplierDriver;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixSupplierDriver;
 use Illuminate\Contracts\Container\Container;
@@ -29,6 +33,7 @@ class SmileOneService implements SupplierInterface
         'smileone' => SmileOneSupplierDriver::class,
         'nexus' => TheNexusSupplierDriver::class,
         'topix' => TopixSupplierDriver::class,
+        'limblox' => LimbloxSupplierDriver::class,
     ];
 
     /**
@@ -38,6 +43,7 @@ class SmileOneService implements SupplierInterface
         'smileone' => ['mlbb' => true],
         'nexus' => ['mlbb' => true],
         'topix' => TopixCatalog::GAMES,
+        'limblox' => [Game::ROBLOX => true],
     ];
 
     public function __construct(private readonly Container $container) {}
@@ -45,10 +51,19 @@ class SmileOneService implements SupplierInterface
     /**
      * @throws DeliveryUnavailableException
      */
-    public function assertCanDeliver(Package $package): void
+    public function assertCanDeliver(Package $package, ?string $robloxUserId = null): void
     {
         try {
-            $this->driverFor($package)->assertCanDeliver($package);
+            $driver = $this->driverFor($package);
+            $driver->assertCanDeliver($package);
+
+            // A driver that can check one recipient, such as Limblox, does it with the user ID of the order.
+            if ($robloxUserId !== null && $driver instanceof RecipientCheckInterface) {
+                $driver->assertRecipientEligible($package, $robloxUserId);
+            }
+        } catch (AccountNotEligibleException $e) {
+            // The customer must read that this account cannot receive the package, not only that delivery failed.
+            throw $e;
         } catch (Throwable $e) {
             report($e);
 
@@ -62,9 +77,9 @@ class SmileOneService implements SupplierInterface
     public function fulfill(Order $order): array
     {
         $driver = $this->driverFor($order->package);
-        $name = config('services.supplier.driver');
+        $name = $this->supplierNameFor($order->package);
 
-        // SUPPLIER_DRIVER was changed after this order was sent. The old supplier may still deliver it.
+        // The supplier of an order was changed after this order was sent. The old supplier may still deliver it.
         if ($order->fulfillment_supplier !== null && $order->fulfillment_supplier !== $name) {
             throw new PermanentSupplierException("UNKNOWN: this order was already sent to {$order->fulfillment_supplier}.");
         }
@@ -81,11 +96,29 @@ class SmileOneService implements SupplierInterface
     }
 
     /**
+     * Who delivers a package: ROBLOX_SUPPLIER_DRIVER for Robux Send when it is set, SUPPLIER_DRIVER for everything else.
+     * Both fulfill() and driverFor() use it, so the name saved with an order and its driver always agree. The fallback
+     * is read here and not in the config file, because tests change the global supplier at run time.
+     */
+    public function supplierNameFor(Package $package): string
+    {
+        if ($package->game?->slug === Game::ROBLOX && TopixCatalog::isRobux($package->primary_sku)) {
+            $roblox = (string) config('services.roblox.supplier_driver');
+
+            if ($roblox !== '') {
+                return $roblox;
+            }
+        }
+
+        return (string) config('services.supplier.driver');
+    }
+
+    /**
      * @throws PermanentSupplierException
      */
     private function driverFor(Package $package): SupplierInterface
     {
-        $driver = (string) config('services.supplier.driver');
+        $driver = $this->supplierNameFor($package);
 
         // The mock delivers nothing, so in production paid orders would be completed without any top-up.
         if ($driver === 'mock' && app()->environment('production')) {
@@ -97,8 +130,10 @@ class SmileOneService implements SupplierInterface
         $class = self::DRIVERS[$driver]
             ?? throw new PermanentSupplierException("Supplier driver [{$driver}] is not implemented.");
 
-        if ($driver !== 'mock' && ! isset(self::GAMES[$driver][$package->game->slug])) {
-            throw new PermanentSupplierException("Supplier driver [{$driver}] cannot deliver {$package->game->slug}.");
+        $game = $package->game?->slug;
+
+        if ($driver !== 'mock' && ! isset(self::GAMES[$driver][$game])) {
+            throw new PermanentSupplierException("Supplier driver [{$driver}] cannot deliver {$game}.");
         }
 
         return $this->container->make($class);

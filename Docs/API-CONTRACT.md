@@ -702,7 +702,7 @@ Robux cannot be taken back, so customers must see their own account before they 
 | `VALIDATION_FAILED` | 400 | The username breaks the rules above |
 | `INVALID_PLAYER` | 422 | No account has this name. The message is `Roblox username not found` |
 | `ACCOUNT_BANNED` | 422 | Roblox has closed the account. The message is in Khmer: `គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ` |
-| `ACCOUNT_NOT_ELIGIBLE` | 422 | Topix cannot deliver to this account. The message is `This Roblox account cannot receive Robux` |
+| `ACCOUNT_NOT_ELIGIBLE` | 422 | Topix cannot deliver to this account, or Limblox's Instant Transfer quote says the account cannot receive the Robux now (`age_check_required` or `receive_limit_exceeded`). The message is `This Roblox account cannot receive Robux` |
 | `LOOKUP_UNAVAILABLE` | 503 | Roblox or Topix does not answer, or the driver is `mock` in production |
 
 **What this lookup cannot know:** Roblox does not publish whether an account is Roblox Kids, Roblox Select or not age-checked ("Unchecked"), and not how many Robux it may receive. So `valid` is no promise that the delivery works. The page must tell customers to look at this themselves before they pay.
@@ -713,7 +713,8 @@ Robux cannot be taken back, so customers must see their own account before they 
 - On 24 December 2026, Roblox allowed 30 profiles per minute for the IP address of our server. Above that, the lookup and new orders for Robux answer 503 until the next minute. An account that is still in the cache needs no request.
 - `ROBLOX_LOOKUP_DRIVER=mock` (default) accepts every username, without a picture. It does not find names that start with `000`, and names that start with `banned` are banned. It is for dev and test only. In production it is refused with 503 `LOOKUP_UNAVAILABLE`.
 - `ROBLOX_LOOKUP_DRIVER=topix` asks Roblox, and then Topix (`/checkid` with the game `robux_viaid`) about the `username` of the answer. See 7.1.
-- `ROBLOX_LOOKUP_DRIVER=roblox` only asks Roblox. It shows real accounts before Topix is set up. Do not use it for real orders: an account that Topix refuses is then only noticed after the payment.
+- `ROBLOX_LOOKUP_DRIVER=roblox` only asks Roblox. Use it with `ROBLOX_SUPPLIER_DRIVER=limblox`: Limblox then checks the recipient with a quote before the payment. With Topix, an account that Topix refuses is then only noticed after the payment.
+- The numeric Roblox user ID of every Robux Send order is saved in `orders.roblox_user_id`. Limblox delivers by this number, and Limblox refuses the order while `ROBLOX_LOOKUP_DRIVER=mock`, because the mock lookup invents the ID.
 
 ---
 
@@ -1290,7 +1291,7 @@ POST /admin/packages
 ```
 - `backup_sku` and `badge_note` can be left out. `is_active` is `true` by default.
 - The game and the `primary_sku` decide the `delivery_type`: a Roblox package is a gift card (`pin_stock`), except when its SKU starts with `robux_viaid:`. Everything else is `api_direct`. A new SKU (5.5) decides again. The field can be left out, and only `api_direct` is accepted.
-- **Roblox SKU:** the number in `RBX-PIN-10` is the value of a gift card in USD from our own stock. `RBX-PIN-1000 Robux` is a gift card with 1000 Robux, which the app buys from Topix. `robux_viaid:100` sends 100 Robux through Topix. A package with any other SKU cannot be sold (503 `DELIVERY_UNAVAILABLE`).
+- **Roblox SKU:** the number in `RBX-PIN-10` is the value of a gift card in USD from our own stock. `RBX-PIN-1000 Robux` is a gift card with 1000 Robux, which the app buys from Topix. `robux_viaid:100` sends 100 Robux through the supplier of Robux Send: `ROBLOX_SUPPLIER_DRIVER`, or `SUPPLIER_DRIVER` when it is empty. A package with any other SKU cannot be sold (503 `DELIVERY_UNAVAILABLE`).
 - **SKUs for a real supplier:** see 7.1. They are not checked here. A package with a wrong one cannot be sold (503 `DELIVERY_UNAVAILABLE`).
 - All other rules are the same as in 5.5.
 
@@ -1517,9 +1518,10 @@ Environment variables per collection:
 |---|---|---|
 | `MLBB_LOOKUP_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who finds the name of an MLBB player. `nexus` always answers 503, because The Nexus has no player lookup |
 | `FREE_FIRE_LOOKUP_DRIVER` | `mock`, `topix` | Who finds the name of a Free Fire player |
-| `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix`, `roblox` | Who checks the account of a customer who buys Robux (3.3). `topix` asks Roblox and then Topix. `roblox` only asks Roblox, and is for development. Gift cards never use it |
+| `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix`, `roblox` | Who checks the account of a customer who buys Robux (3.3). `topix` asks Roblox and then Topix. `roblox` only asks Roblox; use it with `ROBLOX_SUPPLIER_DRIVER=limblox`, where Limblox checks the recipient at the quote. Gift cards never use it |
 | `ROBLOX_STOCK_GROUP_URL` | a link with `https://`, or empty | The Telegram or Facebook group where customers read when Robux are back in stock (2.1) |
-| `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
+| `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
+| `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
 | `ROBLOX_PIN_DRIVER` | `mock`, `stock` | Only for gift cards in USD: whether the codes in our stock are invented or real. `mock` answers 503 in production, and everywhere else while `BAKONG_DRIVER` is not `mock`, so nobody pays real money for an invented code |
 | `ROBLOX_PIN_SUPPLIER` | `stock`, `fazercards` | Only for gift cards in USD. When our stock has no code: `stock` = the gift card is sold out, `fazercards` = the app buys one for the order. Our own stock is always used first |
@@ -1527,6 +1529,7 @@ Environment variables per collection:
 | Supplier | Required settings | Where the protocol comes from |
 |---|---|---|
 | Topix | `TOPIX_API_KEY`. Defaults: `TOPIX_BASE_URL` (`https://api.topix.one`), `TOPIX_ORIGIN` (`https://preabdevith.site`) and `TOPIX_PREFIX` (`TOPUKH`). `TOPIX_WEBHOOK_SECRET` for the webhook (4.3) | Their [public documentation](https://topix.one/topix-api-docs.pdf) of 29 October 2026. Prices and the balance were read with our real account on 25 December 2026. No gift card was bought yet |
+| Limblox | `LIMBLOX_API_KEY`. Default: `LIMBLOX_BASE_URL` (`https://limblox.com/api/v1`). `LIMBLOX_WEBHOOK_SECRET` for the webhook. The key needs the scopes `orders.read` and `orders.write` | Their public API guide and OpenAPI document (read 27 December 2026). Not tried with a real account yet. See `Docs/integrations/limblox/03-limblox-api-specification.md` |
 | FazerCards | `FAZERCARDS_API_KEY`. `FAZERCARDS_BASE_URL` has a default | Their public OpenAPI description. Not tried with a real account yet |
 | The Nexus | `NEXUS_API_KEY`. `NEXUS_BASE_URL` has a default. The key needs the scopes `products.read`, `batches.read` and `batches.create`. The last one is off in a new key | Their public OpenAPI description. Not tried with a real account yet |
 | Smile.one | `SMILE_ONE_BASE_URL`, `SMILE_ONE_UID`, `SMILE_ONE_EMAIL` and `SMILE_ONE_API_KEY` | **Unverified.** Smile.one publishes no documentation for resellers. The drivers follow public clients of other shops. Before real customers use them, compare them with the documents that come with the key, and try one small order |
@@ -1536,13 +1539,27 @@ Environment variables per collection:
 - A missing setting or a rejected key also alerts the admin on Telegram, at most once per hour and supplier.
 - The Nexus and FazerCards: the order is also refused when they do not offer the product, have none left, ask more than our price or do not answer. For FazerCards, our balance there must be high enough too. A sold out gift card answers 422 `PIN_OUT_OF_STOCK`, everything else 503 `DELIVERY_UNAVAILABLE`. Their lists are kept for 10 and 5 minutes.
 - Smile.one: only the form of the SKU is checked.
+- Limblox: see "Limblox" below.
 - Topix: see "Topix" below.
 
 **After the payment**
 - An order is sent to one supplier only, also when the settings change later.
 - FazerCards and The Nexus get the same idempotency key with every try, so a retry after a timeout never buys twice. The key is the `order_number` and a part of the hash of the `public_token`, because order numbers start again in another database.
 - Smile.one knows no idempotency key. The order is sent once. Every answer except a clear success goes to `manual_review` as `delivery_unclear`.
-- While The Nexus or FazerCards is still delivering, the app asks again for up to 20 minutes. Topix reports the result by itself (4.3).
+- Limblox gets its own idempotency key, a UUID v4, saved in `orders.fulfillment_request_ref` before the first request. Every try sends the same key and the same body. The order is sent to Limblox only; it never falls back to Topix, so it can never be bought twice.
+- While The Nexus, FazerCards or Limblox is still delivering, the app asks again for up to 20 minutes. Topix reports the result by itself (4.3).
+
+**Limblox (Robux Send only, Instant Transfer)**
+- Limblox delivers only Robux Send (`robux_viaid:<amount>`), and only when `ROBLOX_SUPPLIER_DRIVER=limblox`. It needs `ROBLOX_LOOKUP_DRIVER=roblox`: the mock lookup invents user IDs, and Topix would still decide which accounts may buy.
+- **There is no way to test with the real balance for free.** A sandbox key (`lmbx_test_…`) answers with invented successful orders and saves nothing. The app refuses it in production and everywhere while `BAKONG_DRIVER` is not `mock`. A live key is refused for an order that the mock payment driver marked as paid, and while `ROBLOX_LOOKUP_DRIVER=mock`.
+- Before the customer sees the QR: the balance and the remaining daily budget of the key (`GET /balance`, kept for 1 minute) must cover the sell price of the package, and `GET /instant/quote` for this user ID and amount must answer `buyable` with a price not above our sell price. `not_eligible` gives 422 `ACCOUNT_NOT_ELIGIBLE` (age check not done, or receive limit reached). `unavailable` (`no_stock`, `above_maximum`, `below_minimum`, `checkout_unavailable`) and every other problem give 503 `DELIVERY_UNAVAILABLE`. A low balance alerts the admin at most once per hour. A quote is free and not held.
+- The order is `POST /orders/smart` with `allowedRoutes: ["instant"]`, `externalId` = our `order_number`, and `maxRatePer1k` = `amount_usd` of the order divided by the Robux and multiplied by 1,000. So the app never pays more than the customer paid. `robloxUserId` is `orders.roblox_user_id`, the numeric ID saved when the order was created. An order without this ID goes to `manual_review` and is never sent.
+- The status always comes from `GET /orders/{id}`, never from the answer to the purchase. `awaiting_payment` is the transfer in progress: the job asks again after 60 seconds (then 60, 60, 120, 300, 300, 300 seconds). `completed` completes the order with the short `reference` as `supplier_ref` and the real `priceUsd` as the cost of the try.
+- `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Instant Transfer failures are refunded to our Limblox balance automatically, never to the customer. An admin delivers in another way or pays the customer back.
+- `payout_uncertain`, `awaiting_eligibility`, `expired`, `under_paid` and unknown statuses: the job keeps asking, then the order goes to `manual_review` as `delivery_unclear`. Never place a replacement order. An admin checks the order at Limblox first.
+- `409 OrderInProgress` and `429 RateLimited` make the job wait and send the same request with the same key. No answer, `5xx`: the same request again with the same key, three tries in all, then `manual_review` as `delivery_unclear`. `409 IdempotencyConflict` is always `delivery_unclear`. A clear refusal (`400 InvalidInput`, `402 InsufficientBalance`, `404 RecipientNotFound`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, other 4xx) goes to `manual_review` as `supplier_failed` on the first try; after an earlier try without an answer it stays `delivery_unclear`. `401` and `403` also alert the admin.
+- Limblox refuses every request with an `Origin` header (`403`). The shared client adds that header only for Topix.
+- To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`.
 
 **Topix**
 - **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). To try the whole checkout without money, set `SUPPLIER_DRIVER=mock`. For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
@@ -1559,6 +1576,7 @@ Environment variables per collection:
 | Topix | MLBB | `mlbb:` and the denomination exactly as Topix writes it: `mlbb:86`, `mlbb:Weekly Elite Pack` | Not used |
 | Topix | Free Fire | `freefire_sg:` and the denomination: `freefire_sg:100` | Not used |
 | Topix | Robux | `robux_viaid:` and the denomination: `robux_viaid:100` | Not used |
+| Limblox | Robux Send | The same `robux_viaid:<amount>` from 10 to 5000 Robux, for example `robux_viaid:100`. The driver reads the amount from it | Not used |
 | Topix | Roblox gift card in Robux | `RBX-PIN-` and the denomination: `RBX-PIN-1000 Robux` | Not used |
 | The Nexus | MLBB | The `id` of the product. When the product has `servers`: the `id`, a colon and the name of the server | Not used |
 | Smile.one | MLBB | The product id, only digits. Every region has its own ids | Not used |
@@ -1578,6 +1596,7 @@ Environment variables per collection:
 - The cost is the price of Topix, rounded up to a cent. The sell price is the cost and `SUPPLIER_MARKUP_PERCENT`.
 - `mlbb:55`, `mlbb:165`, `mlbb:275` and `mlbb:565` get the note "First top-up bonus" (`badge_note`), which customers see on the package.
 - Running it again only adds new products. It does not change the prices of packages on sale, so their cost can become too low when Topix raises a price. When Topix asks more than our sell price, the package answers 503 until an admin raises the price.
+- When `ROBLOX_SUPPLIER_DRIVER` is another supplier (for example `limblox`), the seeder skips `robux_viaid` and leaves existing Robux Send packages as they are. It still adds gift cards, MLBB and Free Fire packages.
 
 These requests only read, so they cost nothing. They show the ids:
 ```bash

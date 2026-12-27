@@ -287,7 +287,9 @@ class FulfillmentService
             'supplier_ref' => $result['supplier_ref'],
             'fulfillment_method' => $order->package->delivery_type,
             'fulfillment_supplier' => $order->fulfillment_supplier
-                ?? (string) config($order->package->isGiftCard() ? 'services.roblox.pin_driver' : 'services.supplier.driver'),
+                ?? (string) ($order->package->isGiftCard()
+                    ? config('services.roblox.pin_driver')
+                    : $this->supplier->supplierNameFor($order->package)),
             'fulfillment_ref' => $order->fulfillment_ref ?? $result['supplier_ref'],
         ];
     }

@@ -24,6 +24,7 @@ class Order extends Model
         'package_id',
         'player_id',
         'zone_id',
+        'roblox_user_id',
         'player_name',
         'amount_usd',
         'amount_khr',
@@ -86,6 +87,7 @@ class Order extends Model
         return [
             'amount_usd' => 'decimal:2',
             'amount_khr' => 'integer',
+            'roblox_user_id' => 'integer',
             'cost_price_snapshot' => 'decimal:2',
             'expires_at' => 'datetime',
             'unpaid_confirmed_at' => 'datetime',

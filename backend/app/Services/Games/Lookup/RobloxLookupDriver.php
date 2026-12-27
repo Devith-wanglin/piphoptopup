@@ -10,7 +10,8 @@ use App\Services\Games\RobloxProfileService;
 use Illuminate\Support\Arr;
 
 /**
- * Finds a Roblox account at Roblox itself. Nobody asks the supplier, so use TopixRobloxLookupDriver for real orders.
+ * Finds a Roblox account at Roblox itself. Use it with ROBLOX_SUPPLIER_DRIVER=limblox: Limblox checks the recipient with
+ * a quote before the payment. With Topix, TopixRobloxLookupDriver also asks Topix about the account.
  */
 class RobloxLookupDriver implements GameLookupInterface
 {
