@@ -24,7 +24,7 @@ Add Free Fire using the SAME pipeline as Phase 1 (minimal new code).
 
 ## New API Endpoints
 POST /api/freefire/lookup   → { valid, nickname, uid, server, region }
-(reuse /api/orders without zone_id, /webhook/bakong)
+(reuse /api/orders without zone_id)
 
 ## Optional Upgrade (if time allows)
 - Add Backup Supplier (MooGold) + auto-failover

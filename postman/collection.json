@@ -29,10 +29,6 @@
       "value": "http://localhost"
     },
     {
-      "key": "webhook_secret",
-      "value": ""
-    },
-    {
       "key": "topix_webhook_secret",
       "value": ""
     },
@@ -428,42 +424,6 @@
               }
             },
             {
-              "name": "Poll Order (by order number, deprecated)",
-              "event": [
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('status 200', () => pm.response.to.have.status(200));",
-                      "pm.test('has payment block', () => pm.expect(pm.response.json().data.payment.qr_string).to.be.a('string'));",
-                      "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));",
-                      "pm.test('does not give away the token', () => pm.expect(pm.response.text()).to.not.include('public_token'));"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "GET",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  }
-                ],
-                "url": {
-                  "raw": "{{base_url}}/orders/{{order_number}}",
-                  "host": [
-                    "{{base_url}}"
-                  ],
-                  "path": [
-                    "orders",
-                    "{{order_number}}"
-                  ]
-                }
-              }
-            },
-            {
               "name": "Poll Order (not found)",
               "event": [
                 {
@@ -486,13 +446,14 @@
                   }
                 ],
                 "url": {
-                  "raw": "{{base_url}}/orders/TKH-20250101-9999",
+                  "raw": "{{base_url}}/orders/t/00000000-0000-4000-8000-000000000000",
                   "host": [
                     "{{base_url}}"
                   ],
                   "path": [
                     "orders",
-                    "TKH-20250101-9999"
+                    "t",
+                    "00000000-0000-4000-8000-000000000000"
                   ]
                 }
               }
@@ -502,122 +463,6 @@
         {
           "name": "Webhook",
           "item": [
-            {
-              "name": "Bakong Confirm (valid signature)",
-              "event": [
-                {
-                  "listen": "prerequest",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "const ref = pm.collectionVariables.get('order_number');",
-                      "const secret = pm.collectionVariables.get('webhook_secret');",
-                      "pm.variables.set('md5_hash', CryptoJS.MD5(`${ref}|0.99|USD|${secret}`).toString());"
-                    ]
-                  }
-                },
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('status 200', () => pm.response.to.have.status(200));",
-                      "pm.test('ok', () => pm.expect(pm.response.json()).to.eql({ ok: true }));"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "POST",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"external_ref\": \"{{order_number}}\",\n  \"amount\": 0.99,\n  \"currency\": \"USD\",\n  \"transaction_hash\": \"postman-{{order_number}}\",\n  \"md5_hash\": \"{{md5_hash}}\",\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"raw\": {}\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                },
-                "url": {
-                  "raw": "{{root_url}}/webhook/bakong",
-                  "host": [
-                    "{{root_url}}"
-                  ],
-                  "path": [
-                    "webhook",
-                    "bakong"
-                  ]
-                }
-              }
-            },
-            {
-              "name": "Bakong Confirm (bad signature)",
-              "event": [
-                {
-                  "listen": "prerequest",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "const ref = pm.collectionVariables.get('order_number');",
-                      "const secret = pm.collectionVariables.get('webhook_secret');",
-                      "pm.variables.set('md5_hash', '0'.repeat(32));"
-                    ]
-                  }
-                },
-                {
-                  "listen": "test",
-                  "script": {
-                    "type": "text/javascript",
-                    "exec": [
-                      "pm.test('status 401', () => pm.response.to.have.status(401));",
-                      "pm.test('error code', () => pm.expect(pm.response.json().error.code).to.eql('WEBHOOK_INVALID_SIGNATURE'));"
-                    ]
-                  }
-                }
-              ],
-              "request": {
-                "method": "POST",
-                "header": [
-                  {
-                    "key": "Accept",
-                    "value": "application/json"
-                  },
-                  {
-                    "key": "Content-Type",
-                    "value": "application/json"
-                  }
-                ],
-                "body": {
-                  "mode": "raw",
-                  "raw": "{\n  \"external_ref\": \"{{order_number}}\",\n  \"amount\": 0.99,\n  \"currency\": \"USD\",\n  \"transaction_hash\": \"postman-{{order_number}}\",\n  \"md5_hash\": \"{{md5_hash}}\",\n  \"timestamp\": \"{{$isoTimestamp}}\",\n  \"raw\": {}\n}",
-                  "options": {
-                    "raw": {
-                      "language": "json"
-                    }
-                  }
-                },
-                "url": {
-                  "raw": "{{root_url}}/webhook/bakong",
-                  "host": [
-                    "{{root_url}}"
-                  ],
-                  "path": [
-                    "webhook",
-                    "bakong"
-                  ]
-                }
-              }
-            },
             {
               "name": "Topix Report (valid signature, unknown order)",
               "event": [

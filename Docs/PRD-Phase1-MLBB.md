@@ -34,8 +34,7 @@ Launch a live, paid, automated MLBB top-up in 2–3 weeks.
 ## New API Endpoints
 POST /api/mlbb/lookup       → { ign, valid }
 POST /api/orders            → create order + KHQR
-GET  /api/orders/{no}       → status poll
-POST /webhook/bakong        → payment confirm
+GET  /api/orders/t/{token}  → status poll
 GET  /api/packages?game=mlbb
 POST  /api/admin/login                → Bearer token
 POST  /api/admin/logout
@@ -70,7 +69,6 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 - [ ] Delivery: set `SUPPLIER_DRIVER=topix` (MLBB, Free Fire, Robux and Roblox gift cards), or `nexus` or `smileone` (only MLBB) + real credentials. The drivers are written, but were never tried with a real account, so buy every package once before customers see it. Mock is dev/test only. With the mock driver, production orders return 503.
 - [ ] Topix: enter the domain, the IP address of the server and the webhook address `https://<domain>/api/webhooks/topix` in the Config tab of the account, and pay in a balance. An empty balance stops all sales.
 - [ ] Telegram: set `TG_DRIVER=real`, `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ADMIN_CHAT_ID` on the server. The driver is ready and sent a real test message on 2026-12-23. Without these settings, nobody is told about orders in manual review, late payments or duplicate payments.
-- [ ] If webhooks are used, set `BAKONG_WEBHOOK_SECRET`, and check our signature formula against the real gateway. Without the secret, every payment webhook is rejected.
 
 **Security**
 - [ ] Set `APP_ENV=production` and `APP_DEBUG=false`, as in `.env.production.example`. With `APP_ENV=local`, the mock drivers work, so unpaid orders are reported as paid, and `db:seed` sets the public default password.

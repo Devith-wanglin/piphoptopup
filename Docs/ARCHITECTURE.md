@@ -45,7 +45,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 2. Nginx routes API calls to Laravel (PHP-FPM).
 3. Laravel writes to MySQL, pushes jobs to Redis.
 4. Queue workers call Supplier API + Telegram Bot.
-5. `payments:poll-pending` asks the payment gateway (Bakong or AnajakPay) every 10 seconds whether unpaid orders were paid → triggers fulfillment. The webhooks are optional and do the same.
+5. `payments:poll-pending` asks the payment gateway (Bakong or AnajakPay) every 10 seconds whether unpaid orders were paid → triggers fulfillment. The webhook of AnajakPay is optional and makes the app ask sooner.
 
 ---
 
@@ -146,7 +146,6 @@ project/
 │   │   │   │   ├── PaymentConfirmationService.php # Records a confirmed payment and queues the next job
 │   │   │   │   ├── PaymentMismatchService.php # Flags orders with a wrong payment, and settles them
 │   │   │   │   ├── PaymentPollingService.php # Asks the gateway about pending orders
-│   │   │   │   ├── BakongWebhookService.php # Checks the webhook signature, then confirms the payment
 │   │   │   │   ├── PaymentAlertService.php  # Admin alerts about payments
 │   │   │   │   └── ExchangeRateService.php  # Converts USD prices to KHR
 │   │   │   ├── Orders/
@@ -200,7 +199,7 @@ project/
 │   │   └── seeders/                  # TopixPackageSeeder runs only by hand, because it asks Topix
 │   ├── routes/
 │   │   ├── api.php                   # Public API and admin API routes, and the webhook of Topix
-│   │   └── web.php                   # Webhook of Bakong
+│   │   └── web.php                   # Health check
 │   ├── config/
 │   ├── .env.example
 │   └── composer.json
@@ -291,9 +290,8 @@ project/
       │  GET /api/orders/t/{public_token} asks the same about its own order, at most every 5 seconds
       │  Orders with a QR of AnajakPay: POST .../check-trans instead, at most every 2 seconds
       │
-[6b] OPTIONAL: Bakong → POST /webhook/bakong
-      │  Laravel verifies the md5 signature
-      │  or AnajakPay → POST /api/webhooks/anajakpay: Laravel verifies the hash, then asks as in 6a
+[6b] OPTIONAL: AnajakPay → POST /api/webhooks/anajakpay
+      │  Laravel verifies the hash, then asks as in 6a
       ▼
 [7] PaymentConfirmationService (same code for 6a and 6b)
       │  locks the order row
@@ -315,7 +313,7 @@ project/
       │  supplier_ref saved
       │  SendOrderTelegramNotificationJob → admin chat: DELIVERED
       ▼
-[10] Frontend polls GET /api/orders/{order_number}
+[10] Frontend polls GET /api/orders/t/{public_token}
       │  sees completed → shows success screen
 
 [9b] Supplier failure / timeout → order.status = manual_review
@@ -403,7 +401,9 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - The overlap lock is stored in the cache and expires after 10 minutes. A stop of the container can kill a run that holds it, so the scheduler releases it when it starts (`schedule:clear-cache`). Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
 - **Grace period:** the QR still expires after 30 minutes, or about 3 with AnajakPay (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of the gateway (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. AnajakPay asks Bakong itself and can hear late about a payment, so after its "not paid" every run still asks again about one of its expired orders, for 24 hours. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
-- **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Only a webhook would show the second payment. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+- **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
+
+**One job at a time for each order:** `FulfillOrderJob` has a lock (`WithoutOverlapping`) for 75 seconds. A second job for the same order is dropped, and the running one goes on. The lock must stay longer than the timeout of the job (60 seconds) and shorter than `REDIS_QUEUE_RETRY_AFTER` (90 seconds), or a job is lost after a crash. The lock is not what prevents a second delivery: before a request to Limblox, the driver checks the status, the claim and the saved `Idempotency-Key` under the row lock, and every repeat sends the same key and body.
 
 **`pcntl` is required:** `docker/php/Dockerfile` must install the `pcntl` PHP extension for the queue worker. Without it, Laravel cannot stop a job that runs longer than its timeout.
 
@@ -447,8 +447,8 @@ The worker reads the settings and the code only when it starts. After a change i
 | PIN data leak | `Crypt::encrypt()` in DB; never logged in plain text |
 | API abuse | Own limits per IP for new orders (10 per minute) and lookups (20), per order for the order status (60), 60 for the rest, 120 per admin on admin routes. See `API-CONTRACT.md` Section 1 |
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
-| Reading the orders of other customers | Guests use the random `public_token`. The old address with the order number stays for older clients and never returns anything secret |
-| Webhook spoofing | Verify the Bakong md5 hash, the HMAC-SHA256 of Topix, the HMAC-SHA256 of Limblox (`{webhook-id}.{webhook-timestamp}.{raw body}`, whole `whsec_` secret, base64), or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid, and every Limblox event makes the app read `GET /orders/{id}` instead of trusting the event |
+| Reading the orders of other customers | Guests use the random `public_token`. There is no address that opens an order by its number |
+| Webhook spoofing | Verify the HMAC-SHA256 of Topix, the HMAC-SHA256 of Limblox (`{webhook-id}.{webhook-timestamp}.{raw body}`, whole `whsec_` secret, base64), or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid, and every Limblox event makes the app read `GET /orders/{id}` instead of trusting the event |
 | QR of a gateway that pays somebody else | `AnajakPayDriver` reads the QR before the customer sees it: our account, our currency, the price of the order |
 | Old webhook sent again | Topix and Limblox sign the time too. A request more than 5 minutes from now is refused, and a report changes an order only once |
 | Real money for unpaid test orders | Topix has no test mode. With `BAKONG_DRIVER=mock`, nothing is ordered there, unless `TOPIX_ALLOW_MOCK_PAYMENTS=true`. Limblox: a live key is refused with `BAKONG_DRIVER=mock`, and a sandbox key (`lmbx_test_`) is refused in production and whenever payments are real |
@@ -483,8 +483,6 @@ interface PaymentInterface {
     public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array; // returns { found, external_ref, amount, currency, transaction_hash, paid_at, raw }
 }
 ```
-`BakongService::verifyWebhook()` checks the webhook signature. It is not part of the interface, because the formula is the same for every driver (see `API-CONTRACT.md` Section 4.1).
-
 **Implementations:**
 ```
 PaymentInterface
@@ -577,7 +575,6 @@ BAKONG_MOCK_PAID=true            # mock only: true = polling reports every unpai
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
-BAKONG_WEBHOOK_SECRET=           # optional webhook; empty = every webhook is rejected
 ANAJAKPAY_BASE_URL=https://anajakpay.com
 ANAJAKPAY_API_KEY=               # the Profile ID
 ANAJAKPAY_SECRET_KEY=            # signs requests and webhooks
@@ -691,7 +688,6 @@ npx shadcn@latest add dialog
 | Address without a file, for example `/admin/orders/5` | Vite sends `index.html` | `try_files $uri /index.html` |
 | `/healthz`, `/up` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 | `/api/*` | Vite forwards it to `nginx` | The same Nginx sends it to PHP-FPM |
-| `/webhook/*` | `nginx` on port 80 | The same Nginx sends it to PHP-FPM |
 
 - React Router reads the address in the browser, so opening or reloading any page needs `index.html` as the answer.
 - In development, `http://localhost/admin` (port 80) is a 404 from Laravel. The admin panel is at `http://localhost:5173/admin`.
@@ -777,14 +773,12 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `GET` | `/api/packages?game={slug}` | 1 | List active packages |
 | `POST` | `/api/orders` | 1 | Create order + generate KHQR |
 | `GET` | `/api/orders/t/{public_token}` | 2 | Poll order status. For a gift card, it has the code |
-| `GET` | `/api/orders/{order_number}` | 1 | Same answer without the code of a gift card, deprecated: order numbers can be guessed |
 | `POST` | `/api/orders/{order_number}/pin` | 3 | Read the PIN of a completed Roblox order with its `public_token`. Deprecated: the order status has it |
 
 ### Webhooks and monitoring
 | Method | Endpoint | Phase | Purpose |
 |---|---|---|---|
 | `GET` | `/healthz` | 2 | 200 when the database and Redis work, otherwise 503 |
-| `POST` | `/webhook/bakong` | 1 | Payment confirmation (md5 verified) |
 | `POST` | `/api/webhooks/topix` | 3 | Result of an order at Topix (HMAC-SHA256 verified) |
 | `POST` | `/api/webhooks/anajakpay` | 3 | AnajakPay reports a payment (SHA-256 verified). The app then asks it |
 
@@ -860,9 +854,9 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 - [ ] `php artisan migrate --seed` creates base tables + MLBB and Free Fire seed
 - [ ] `POST /api/mlbb/lookup` returns IGN and `POST /api/freefire/lookup` returns the nickname in Postman
 - [ ] `POST /api/orders` returns KHQR string
-- [ ] Bakong webhook → order status transitions to `paid`
+- [ ] Payment found by polling → order status transitions to `paid`
 - [ ] Queue worker processes `FulfillOrderJob` within 5s
-- [ ] Double webhook does NOT create duplicate fulfillment
+- [ ] The same payment confirmed twice does NOT create duplicate fulfillment
 - [ ] Supplier failure → `manual_review` + Telegram alert received
 - [ ] Admin can log in and view daily profit
 - [ ] `.env.example` documents all required keys

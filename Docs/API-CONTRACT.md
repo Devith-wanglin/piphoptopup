@@ -31,7 +31,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 
 ### Success response shapes
 - **Flat object** for most endpoints (see per-endpoint spec).
-- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}`, `GET /api/orders/{order_number}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
+- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
 - **`{ "ok": true }`** for webhooks and `POST /admin/logout`.
 
 ### Error response shape (always this exact structure)
@@ -65,7 +65,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
 | `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
 | `RATE_LIMITED` | 429 | too many requests |
-| `WEBHOOK_INVALID_SIGNATURE` | 401 | Bakong md5 mismatch, a wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
+| `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
 | `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
@@ -83,10 +83,10 @@ Every line has its own counter, so a customer who waits for a payment does not u
 | `POST /api/freefire/lookup` | 20 / minute / IP |
 | `POST /api/roblox/lookup` | 20 / minute / IP |
 | `GET /api/orders/t/{public_token}` | 60 / minute / order and IP, and 600 / minute / IP for all orders together |
-| `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
+| `GET /api/games`, `GET /api/packages` | 60 / minute / IP, together |
 
 - Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks up to 24 times per minute.
-- `POST /webhook/bakong`, `POST /api/webhooks/topix`, `POST /api/webhooks/limblox` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies.
+- `POST /api/webhooks/topix`, `POST /api/webhooks/limblox` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
@@ -126,7 +126,7 @@ Order numbers are sequential, so anyone can guess them. Every order therefore al
 
 - Only the answer to `POST /api/orders` contains it. No other endpoint returns it, not even to an admin.
 - The guest reads the order with `GET /api/orders/t/{public_token}` (Section 2.4). Whoever has the token can read the order and the PIN of a Roblox order (Section 2.6), so treat it like a password: do not log it, and do not put it in alerts.
-- Anything secret, such as a PIN, may only be returned to someone who proves that they own the order. Never add it to `GET /api/orders/{order_number}`.
+- Anything secret, such as a PIN, may only be returned to someone who proves that they own the order. No address opens an order by its number alone.
 
 ### Never expose to guest frontend
 `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, internal admin notes, supplier name.
@@ -402,14 +402,12 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 ### 2.4 Poll Order Status (public)
 ```
 GET /api/orders/t/{public_token}
-GET /api/orders/{order_number}      # deprecated
 ```
 
 **Path params**
 - `public_token`: the UUID from the answer to `POST /api/orders`
-- `order_number`: `TKH-YYYYMMDD-NNNN`
 
-Both addresses return the same answers, except for the code of a gift card, which only the first one returns. The frontend uses the first one. The second one is only kept for older clients: it can be read by anyone who guesses a number, so it must never return anything secret.
+An order cannot be read by its order number: anyone could guess the number. `GET /api/orders/{order_number}` was removed in v1.8 and answers 404.
 
 **Success 200 — pending_payment**
 ```json
@@ -471,7 +469,6 @@ Same fields as `pending_payment`, without the `payment` block.
 }
 ```
 - `delivered_pin` is the code that the customer redeems at `https://www.roblox.com/redeem`. It is `null` when an admin has sent the code to the customer in another way.
-- `/orders/{order_number}` answers the same order without `delivered_pin`, because anyone could guess the number.
 - The answers at `/orders/t/{public_token}` have `Cache-Control: no-store`. The frontend shows the code, but never saves it on the device.
 - An order for Robux Send (`delivery_type` = `api_direct`) has no code.
 
@@ -721,42 +718,13 @@ Robux cannot be taken back, so customers must see their own account before they 
 
 ## 4. Payment Confirmation
 
-A payment is found in two ways: polling (Section 4.2, primary) and a webhook (Section 4.1 for Bakong, 4.4 for AnajakPay, both optional). All of them call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply everywhere.
+A payment is found by polling (Section 4.2). The webhook of AnajakPay (Section 4.4, optional) only makes the app ask sooner. Both call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply everywhere.
 
-### 4.1 Bakong Webhook (optional)
-```
-POST /webhook/bakong
-```
+There is no webhook for Bakong. `POST /webhook/bakong` was removed in v1.8: we found no such webhook in the material of Bakong, and the endpoint trusted a signature formula of our own without asking the bank.
 
-**Request body (from Bakong — shape per Bakong API version)**
-```json
-{
-  "external_ref": "TKH-20250101-0001",
-  "amount": 0.99,
-  "currency": "USD",
-  "transaction_hash": "abc123...",
-  "md5_hash": "def456...",
-  "timestamp": "2025-01-01T12:01:30Z",
-  "raw": { }
-}
-```
+### 4.1 What a Payment Does to an Order
 
-**Signature**
-```
-md5_hash = md5(external_ref + "|" + amount + "|" + currency + "|" + BAKONG_WEBHOOK_SECRET)
-```
-- The result is lowercase hex.
-- `amount` is always written with 2 decimals, for KHR too: `0.99`, `1.50`, `4000.00`.
-- Example with the secret `test-webhook-secret`: `md5("TKH-20250101-0001|0.99|USD|test-webhook-secret")`.
-- While `BAKONG_WEBHOOK_SECRET` is empty, every webhook is rejected with 401.
-- This formula is our own definition for the mock setup. Check it against the real gateway before launch.
-
-**Backend must (strict order):**
-1. Validate the payload shape → wrong → **400** `VALIDATION_FAILED`. All fields are required except `raw`. `currency` is `USD` or `KHR`.
-2. Verify `md5_hash` → mismatch → **401** + log + admin alert (at most one per minute).
-3. Find order by `external_ref` (= `order_number`). Not found → **404** `ORDER_NOT_FOUND` + admin alert.
-4. In `DB::transaction()` with `lockForUpdate()` on the order, handle the first matching case below.
-5. Return **200** `{ "ok": true }` for every case below.
+The first matching case counts. All of it happens in one `DB::transaction()` with `lockForUpdate()` on the order. A payment for an unknown order changes nothing and alerts the admin.
 
 | Case | Transaction `status` | Order | Job |
 |---|---|---|---|
@@ -785,26 +753,10 @@ The first payment is stored with `external_ref = order_number`. A second payment
 
 An order already in `manual_review` keeps its first `failure_reason`. Guests do not see `failure_reason` for `manual_review` orders.
 
-**Response 200**
-```json
-{ "ok": true }
-```
-
-**Response 401 — bad signature**
-```json
-{
-  "error": {
-    "code": "WEBHOOK_INVALID_SIGNATURE",
-    "message": "Invalid webhook signature"
-  }
-}
-```
-
 **Backend notes**
-- Route in `routes/web.php`, without the `web` middleware group: no session and no CSRF check.
-- Respond < 3 seconds. Fulfillment happens in queue job.
-- Every stored payment keeps its payload in `transactions.raw_payload`.
-- Bakong retries — idempotency guard mandatory. When a job cannot be queued, nothing is saved and the response is 500, so that the gateway sends the webhook again.
+- Every stored payment keeps the answer of the gateway in `transactions.raw_payload`.
+- The same payment can be confirmed many times, so the idempotency guard is mandatory. When a job cannot be queued, nothing is saved, and the next check confirms the payment again.
+- Fulfillment happens in the queue job.
 
 ### 4.2 Payment Polling (primary)
 
@@ -823,14 +775,14 @@ php artisan payments:poll-pending      # scheduled every 10 seconds
 - An answer that we cannot read, such as "paid" without an amount, is never "paid" and never "not paid". The admin gets one alert for each such order (`unreadable_payment`), because its customer may have paid.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
 - A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
-- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is only noticed through a webhook. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
+- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is not noticed. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
 
 **Bakong request**
 ```
 POST {BAKONG_API_URL}/v1/check_transaction_by_md5
 { "md5": "<md5 of the full KHQR string>" }
 ```
-- The hash is `md5(orders.qr_string)`. It is **not** the webhook signature from Section 4.1: that one contains our secret, which Bakong does not know.
+- The hash is `md5(orders.qr_string)`.
 - `transactions.md5_hash` holds the QR hash for polled payments and the signature for webhook payments. `raw_payload.source` is `polling` for polled payments.
 
 - **Unconfirmed:** the official NBC document could not be read, and third-party packages only suggest that the hash is made from the QR string.
@@ -1453,7 +1405,6 @@ TopUpKH/
 │   │   ├── MLBB Lookup (invalid)
 │   │   ├── Create Order
 │   │   ├── Poll Order (pending → completed)
-│   │   ├── Poll Order (by order number, deprecated)
 │   │   └── Poll Order (not found)
 │   ├── Webhook/
 │   │   ├── Bakong Confirm (valid signature)
@@ -1517,7 +1468,7 @@ Environment variables per collection:
 - `package_id`
 - `freefire_package_id` (auto-set from List Packages (freefire))
 - `roblox_package_id` (auto-set from List Packages (roblox))
-- `webhook_secret` (`BAKONG_WEBHOOK_SECRET`), `topix_webhook_secret` (`TOPIX_WEBHOOK_SECRET`), `anajakpay_secret_key` (`ANAJAKPAY_SECRET_KEY`). Never save them in the file
+- `topix_webhook_secret` (`TOPIX_WEBHOOK_SECRET`), `anajakpay_secret_key` (`ANAJAKPAY_SECRET_KEY`). Never save them in the file
 
 ---
 
@@ -1535,7 +1486,7 @@ Environment variables per collection:
 | **Never leak** | `cost_price`, `cost_price_snapshot`, `supplier_sku`, `backup_sku`, `raw_payload`, `md5_hash`, admin notes |
 | **Idempotency** | Webhook handlers MUST be idempotent |
 | **Re-validation** | Server ALWAYS re-validates player lookup before order creation |
-| **PIN reveal** | Only somebody with the `public_token` gets a full PIN: `delivered_pin` in `GET /api/orders/t/{public_token}`, and the deprecated `POST /api/orders/{order_number}/pin`. The status by order number never has it, and the admin API only shows the last 4 characters |
+| **PIN reveal** | Only somebody with the `public_token` gets a full PIN: `delivered_pin` in `GET /api/orders/t/{public_token}`, and the deprecated `POST /api/orders/{order_number}/pin`. The admin API only shows the last 4 characters |
 
 ### 7.1 Suppliers
 
@@ -1688,7 +1639,6 @@ sequenceDiagram
         B->>Bak: POST /v1/check_transaction_by_md5 (md5 of QR string)
         Bak-->>B: payment, or not found
     end
-    Note over B,Bak: optional: Bakong sends POST /webhook/bakong instead
     B->>B: PaymentConfirmationService: lock + idempotency
     B->>B: order → paid
     B->>Q: dispatch FulfillOrderJob
@@ -1769,6 +1719,7 @@ sequenceDiagram
 | v1.6 | 2026-12-26 | 3 | Payments with AnajakPay (`BAKONG_DRIVER=anajakpay`, 4.4), and `POST /api/webhooks/anajakpay`. No new field: `payment.method`, `payment_method` and `gateway` can now be `anajakpay`, and `expires_at` can be only 3 minutes away. An order stays with the gateway that made its QR (4.2). The `note` of an expired order no longer names 30 minutes. The frontend asks every 2.5 seconds (2.4) |
 | v1.6.1 | 2026-12-26 | 3 | No new field. Telegram messages about paid, delivered and failed orders (7.2), with the setting `TELEGRAM_ORDER_ALERTS_ENABLED` |
 | v1.7 | 2026-12-27 | 3 | Limblox as the supplier of Robux Send (`ROBLOX_SUPPLIER_DRIVER`, 7.1), with `POST /api/webhooks/limblox` (4.5). New error code `ACCOUNT_RECEIVE_LIMIT` (422). `delivery_time` of Robux Send is `5-60 seconds` when Limblox delivers it. New settings `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` |
+| v1.8 | 2026-12-28 | 3 | Remove `POST /webhook/bakong` with `BAKONG_WEBHOOK_SECRET` (4.1), and the deprecated `GET /api/orders/{order_number}` (2.4). Payments of Bakong are found by polling, and guests read an order by its `public_token` |
 
 ---
 

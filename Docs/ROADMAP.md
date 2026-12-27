@@ -14,10 +14,10 @@
 - [ ] POST /api/mlbb/lookup (with cache + auto-strip)
 - [ ] GET /api/packages?game=mlbb + seed real packages
 - [ ] POST /api/orders + Bakong KHQR (sandbox)
-- [ ] GET /api/orders/{order_number} (poll)
+- [ ] GET /api/orders/t/{public_token} (poll)
 
 ### Week 3 — Fulfillment + Launch
-- [ ] POST /webhook/bakong + md5 verify + idempotency
+- [ ] payments:poll-pending (asks Bakong) + idempotency
 - [ ] FulfillOrderJob + SmileOneService
 - [ ] Telegram alert on manual_review
 - [ ] Admin panel (orders, packages, daily report)
