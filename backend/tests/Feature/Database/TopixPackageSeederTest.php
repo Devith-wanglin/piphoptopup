@@ -159,6 +159,23 @@ class TopixPackageSeederTest extends TestCase
         $this->assertDatabaseHas('packages', ['primary_sku' => 'MLBB-DIA-56', 'is_active' => true]);
     }
 
+    public function test_it_leaves_robux_send_alone_while_limblox_delivers_it(): void
+    {
+        $this->fakePrices();
+        config(['services.roblox.supplier_driver' => 'limblox']);
+
+        $this->artisan('db:seed', ['--class' => TopixPackageSeeder::class])
+            ->expectsOutput('robux_viaid: Roblox Robux come from ROBLOX_SUPPLIER_DRIVER, so they are left as they are.')
+            ->assertSuccessful();
+
+        $skus = $this->topixPackages()->pluck('primary_sku')->all();
+        $this->assertNotContains('robux_viaid:100', $skus);
+        $this->assertNotContains('robux_viaid:1000', $skus);
+        $this->assertContains('mlbb:55', $skus);
+        $this->assertContains('freefire_sg:100', $skus);
+        $this->assertContains('RBX-PIN-50 Robux', $skus);
+    }
+
     public function test_it_changes_nothing_while_another_supplier_delivers_the_orders(): void
     {
         config(['services.supplier.driver' => 'smileone']);
