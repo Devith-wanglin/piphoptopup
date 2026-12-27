@@ -39,6 +39,14 @@ class TopixPackageSeeder extends Seeder
         }
 
         foreach ([...array_flip(TopixCatalog::GAMES), TopixCatalog::GIFT_CARDS => Game::ROBLOX] as $code => $slug) {
+            // Robux Send belongs to ROBLOX_SUPPLIER_DRIVER then, so this seeder must not add packages with Topix prices
+            // for it, nor put switched-off ones back on sale.
+            if ($code === TopixCatalog::GAMES[Game::ROBLOX] && ! $this->topixDeliversRobux()) {
+                $this->command->info("{$code}: Roblox Robux come from ROBLOX_SUPPLIER_DRIVER, so they are left as they are.");
+
+                continue;
+            }
+
             try {
                 $prices = $topix->getDenominations($code);
             } catch (SupplierException $e) {
@@ -57,6 +65,13 @@ class TopixPackageSeeder extends Seeder
                 $result['switched_off'],
             ));
         }
+    }
+
+    private function topixDeliversRobux(): bool
+    {
+        $driver = (string) config('services.roblox.supplier_driver');
+
+        return $driver === '' || $driver === TopixService::SUPPLIER;
     }
 
     /**

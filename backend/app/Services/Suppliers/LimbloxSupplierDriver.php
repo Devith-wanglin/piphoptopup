@@ -1,0 +1,319 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Suppliers;
+
+use App\Enums\AdminAlert;
+use App\Exceptions\AccountNotEligibleException;
+use App\Exceptions\DeliveryPendingException;
+use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierException;
+use App\Interfaces\RecipientCheckInterface;
+use App\Interfaces\SupplierInterface;
+use App\Jobs\NotifyAdminJob;
+use App\Models\Order;
+use App\Models\Package;
+use App\Services\Payment\BakongService;
+use App\Services\Supplier\SupplierClient;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+
+/**
+ * Roblox Robux Send (the SKU `robux_viaid:<amount>`) through Limblox Instant Transfer. Mobile Legends, Free Fire and
+ * Roblox gift cards never come here: the dispatcher sends only Robux Send to this driver.
+ *
+ * The order is claimed and its own idempotency key (a UUID v4) is saved before the request. Every further try sends
+ * the same key and the same body. Limblox accepts the order at first, and the status always comes from
+ * `GET /orders/{id}`. See Docs/integrations/limblox/04-roblox-fulfillment-architecture.md.
+ */
+class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterface
+{
+    private const string SANDBOX_KEY_PREFIX = 'lmbx_test_';
+
+    private const string SKU_PREFIX = 'robux_viaid:';
+
+    /**
+     * Limblox has not decided yet, or we sent too many requests. The same request is sent again with the same key.
+     */
+    private const array PENDING_TAGS = ['OrderInProgress', 'RateLimited'];
+
+    public function __construct(
+        private readonly SupplierClient $client,
+        private readonly LimbloxService $limblox,
+    ) {}
+
+    public function assertCanDeliver(Package $package): void
+    {
+        $this->assertReady();
+        $this->robuxOf($package->primary_sku);
+        $this->assertBalance((float) $package->sell_price);
+    }
+
+    public function assertRecipientEligible(Package $package, string $robloxUserId): void
+    {
+        $this->assertReady();
+        $robux = $this->robuxOf($package->primary_sku);
+        $quote = $this->limblox->instantQuote($robux, $robloxUserId);
+        $kind = $quote['kind'];
+
+        if ($kind === 'buyable') {
+            $price = $quote['priceUsd'] ?? null;
+
+            if (! is_numeric($price)) {
+                throw new PermanentSupplierException("UNKNOWN: limblox did not give a price for {$package->primary_sku}.");
+            }
+            if ((float) $price > (float) $package->sell_price) {
+                throw new PermanentSupplierException(
+                    "UNKNOWN: Limblox asks {$price} USD for {$package->primary_sku}, and we sell it for {$package->sell_price} USD.",
+                );
+            }
+
+            return;
+        }
+
+        if ($kind === 'not_eligible') {
+            // age_check_required, or receive_limit_exceeded. The customer cannot buy now, and nothing was charged.
+            throw AccountNotEligibleException::refusedBySupplier();
+        }
+
+        if ($kind === 'unavailable') {
+            $reason = is_string($quote['reason'] ?? null) ? $quote['reason'] : 'unavailable';
+
+            throw new PermanentSupplierException(
+                "UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).",
+                $reason === 'no_stock' ? PermanentSupplierException::OUT_OF_STOCK : null,
+            );
+        }
+
+        throw new PermanentSupplierException("UNKNOWN: limblox answered the quote with kind [{$kind}].");
+    }
+
+    public function fulfill(Order $order): array
+    {
+        $this->assertReady($order);
+
+        if ($order->fulfillment_ref === null) {
+            $this->submit($order);
+        }
+
+        return $this->readStatus($order);
+    }
+
+    /**
+     * Send the order for the first time, or again with the same key after a try without any clear answer.
+     *
+     * @throws SupplierException
+     */
+    private function submit(Order $order): never
+    {
+        $userId = $order->roblox_user_id;
+
+        if ($userId === null || $userId <= 0) {
+            throw new PermanentSupplierException(
+                "UNKNOWN: order {$order->order_number} has no Roblox user ID, so it is not sent to Limblox.",
+            );
+        }
+
+        $robux = $this->robuxOf($order->package->primary_sku);
+        $key = $order->fulfillment_request_ref ?? (string) Str::uuid();
+        $isFirstTry = $this->client->claim(LimbloxService::SUPPLIER, $order, ['fulfillment_request_ref' => $key]);
+
+        // Every value comes from the order, so a repeat with the same key sends exactly the same body.
+        $body = [
+            'robloxUserId' => (string) $userId,
+            'robux' => $robux,
+            'maxRatePer1k' => round((float) $order->amount_usd / $robux * 1000, 6),
+            'allowedRoutes' => ['instant'],
+            'externalId' => $order->order_number,
+        ];
+
+        try {
+            $answer = $this->limblox->placeSmartOrder($body, $key);
+        } catch (PermanentSupplierException $e) {
+            // Limblox has refused the order, or the key is wrong. After an earlier try without an answer, nobody knows
+            // whether that request has arrived, so the claim stays and the order goes to an admin as unclear.
+            if ($isFirstTry) {
+                $order->update(['fulfillment_supplier' => null]);
+            }
+
+            throw $e;
+        }
+
+        $id = $answer['order']['id'] ?? null;
+
+        if (is_string($id) && $id !== '') {
+            $reference = is_string($answer['order']['reference'] ?? null) ? $answer['order']['reference'] : null;
+            $order->update(['fulfillment_ref' => $id]);
+            Log::info('limblox.order.accepted', [
+                'order_number' => $order->order_number,
+                'limblox_order' => $id,
+                'reference' => $reference,
+            ]);
+
+            // The status in this answer is not used. The next try reads GET /orders/{id}.
+            throw new DeliveryPendingException("Limblox has the order as {$id}.");
+        }
+
+        $tag = is_string($answer['_tag'] ?? null) ? $answer['_tag'] : null;
+
+        if (in_array($tag, self::PENDING_TAGS, true)) {
+            throw new DeliveryPendingException("Limblox answered {$tag}; the same request is sent again with the same key.");
+        }
+
+        if ($tag === 'IdempotencyConflict') {
+            throw new PermanentSupplierException(
+                "UNKNOWN: limblox answered IdempotencyConflict for key {$key}: an order may exist with another body. Check the order at Limblox before anything else.",
+            );
+        }
+
+        if ($tag === null) {
+            // A success status without an order ID. Limblox may have accepted the order, so the claim stays.
+            throw new SupplierException('UNKNOWN: limblox answered without an order or an error tag.');
+        }
+
+        // Nothing was placed: InvalidInput, InsufficientBalance, RecipientNotFound, OrderNotFound, ResourceConflict,
+        // PriceAboveMaxRate, NoEligibleRoute, OrderRefused, or an answer that nobody knows.
+        if ($isFirstTry) {
+            $order->update(['fulfillment_supplier' => null]);
+        }
+
+        throw new PermanentSupplierException('UNKNOWN: Limblox refused the order ('.$this->describe($answer).').');
+    }
+
+    /**
+     * @return array{success: true, supplier_ref: string, cost_usd: string|null}
+     *
+     * @throws DeliveryPendingException while Limblox is still sending the Robux
+     * @throws PermanentSupplierException when Limblox reports that it could not deliver
+     */
+    private function readStatus(Order $order): array
+    {
+        $id = (string) $order->fulfillment_ref;
+        // A problem with a question about an accepted order only means that we have to wait longer.
+        $answer = $this->client->poll(fn (): array => $this->limblox->order($id));
+        $status = is_string($answer['status'] ?? null) ? $answer['status'] : 'unknown';
+
+        if ($status === 'completed') {
+            $reference = is_string($answer['reference'] ?? null) && $answer['reference'] !== '' ? $answer['reference'] : $id;
+            $cost = is_numeric($answer['priceUsd'] ?? null) ? (string) $answer['priceUsd'] : null;
+
+            return ['success' => true, 'supplier_ref' => $reference, 'cost_usd' => $cost];
+        }
+
+        if ($status === 'failed') {
+            $failure = is_string($answer['failureReason'] ?? null) ? $answer['failureReason'] : 'no reason given';
+            $refund = is_string($answer['refundState'] ?? null) ? $answer['refundState'] : 'none';
+
+            // The Robux were not sent. Without the supplier name the order goes to manual review as `supplier_failed`,
+            // and the Limblox order ID stays in `fulfillment_ref` so that an admin can still find it.
+            $order->update(['fulfillment_supplier' => null]);
+
+            throw new PermanentSupplierException("UNKNOWN: Limblox could not deliver {$id} ({$failure}, refund {$refund}).");
+        }
+
+        // awaiting_payment means the payout is being sent. payout_uncertain means staff is checking: never order again.
+        throw new DeliveryPendingException("TIMEOUT: Limblox has not delivered {$id} yet (status {$status}).");
+    }
+
+    /**
+     * What stops this driver from ordering with real money. Called before the payment and again before every order.
+     *
+     * @throws PermanentSupplierException
+     */
+    private function assertReady(?Order $order = null): void
+    {
+        $this->client->assertConfigured(LimbloxService::SUPPLIER);
+
+        $key = (string) config('services.limblox.api_key');
+
+        if (str_starts_with($key, self::SANDBOX_KEY_PREFIX)) {
+            // A sandbox key answers with invented successful orders, and saves nothing.
+            if (app()->environment('production') || config('services.bakong.driver') !== 'mock') {
+                throw new PermanentSupplierException(
+                    'The Limblox sandbox key gives invented orders, but customers pay with real money. Use a live key.',
+                );
+            }
+
+            return;
+        }
+
+        // The mock payment driver marks unpaid test orders as paid, and a live key would spend real money for them.
+        if (config('services.bakong.driver') === 'mock' && $order?->payment_method !== BakongService::ANAJAKPAY) {
+            throw new PermanentSupplierException(
+                'Limblox takes real money, but BAKONG_DRIVER is mock. Use a live key only with real payments.',
+            );
+        }
+
+        // The mock lookup invents a user ID, and the Robux would go to a stranger.
+        if (config('services.roblox.lookup_driver') === 'mock') {
+            throw new PermanentSupplierException(
+                'ROBLOX_LOOKUP_DRIVER is mock, which invents user IDs. Use the roblox lookup with Limblox.',
+            );
+        }
+    }
+
+    /**
+     * At most one alert per hour, because every customer runs into the same problem.
+     *
+     * @throws SupplierException
+     */
+    private function assertBalance(float $price): void
+    {
+        $balance = $this->limblox->balance();
+
+        if ((float) $balance['balanceUsd'] >= $price && (float) $balance['dailyRemainingUsd'] >= $price) {
+            return;
+        }
+        if (Cache::add('limblox.low_balance', true, now()->addHour())) {
+            NotifyAdminJob::dispatch(AdminAlert::LowSupplierBalance, [
+                'supplier' => LimbloxService::SUPPLIER,
+                'balance' => "{$balance['balanceUsd']} USD",
+                'needed' => "{$price} USD",
+            ]);
+        }
+
+        throw new PermanentSupplierException(
+            "UNKNOWN: our balance at Limblox is {$balance['balanceUsd']} USD, with {$balance['dailyRemainingUsd']} USD left for today, but {$price} USD are needed.",
+        );
+    }
+
+    /**
+     * @throws PermanentSupplierException
+     */
+    private function robuxOf(string $sku): int
+    {
+        $amount = str_starts_with($sku, self::SKU_PREFIX) ? substr($sku, strlen(self::SKU_PREFIX)) : '';
+
+        if (! ctype_digit($amount) || (int) $amount < 1) {
+            throw new PermanentSupplierException("UNKNOWN: the SKU {$sku} is not a Robux product of Limblox, such as robux_viaid:100.");
+        }
+
+        return (int) $amount;
+    }
+
+    /**
+     * Only known fields of an error answer, never the whole answer: the key must never reach a log or a message.
+     *
+     * @param  array<string, mixed>  $answer
+     */
+    private function describe(array $answer): string
+    {
+        $key = (string) config('services.limblox.api_key');
+        $parts = [];
+
+        foreach (['_tag', 'reason', 'message', 'detail', 'bestAvailableRatePer1k', 'route', 'retryAfterMs', 'minimumRobux', 'maxRobux'] as $field) {
+            $value = $answer[$field] ?? null;
+
+            if (! is_scalar($value) || $value === '') {
+                continue;
+            }
+
+            $text = is_bool($value) ? ($value ? 'true' : 'false') : (string) $value;
+            $parts[] = "{$field} ".($key === '' ? $text : str_replace($key, '***', $text));
+        }
+
+        return Str::limit($parts === [] ? 'no known error field' : implode(', ', $parts), 250);
+    }
+}

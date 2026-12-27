@@ -41,12 +41,18 @@ class SupplierClient
             'api_key' => 'SMILE_ONE_API_KEY',
         ],
         'topix' => ['api_key' => 'TOPIX_API_KEY'],
+        'limblox' => ['api_key' => 'LIMBLOX_API_KEY'],
     ];
 
     /**
      * These suppliers take the key in this header, and an Idempotency-Key with every order.
      */
     private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key'];
+
+    /**
+     * These suppliers take the key as `Authorization: Bearer <key>`.
+     */
+    private const array BEARER_KEY_HEADERS = ['limblox' => 'Authorization'];
 
     /**
      * Takes the key inside the JSON, and requests only from a domain that is registered in our account.
@@ -118,6 +124,7 @@ class SupplierClient
      *
      * @param  array<string, string>  $data
      * @param  list<int>  $accept  the statuses of errors that the caller reads itself
+     * @param  array<string, string>  $headers  extra headers, such as Idempotency-Key
      * @return array<mixed>
      *
      * @throws SupplierException
@@ -128,8 +135,9 @@ class SupplierClient
         array $data,
         array $accept = [],
         int $timeout = self::TIMEOUT_SECONDS,
+        array $headers = [],
     ): array {
-        return $this->read($supplier, $this->send($supplier, 'POST', $path, $data, timeout: $timeout), $accept);
+        return $this->read($supplier, $this->send($supplier, 'POST', $path, $data, $headers, $timeout), $accept);
     }
 
     /**
@@ -269,6 +277,9 @@ class SupplierClient
 
         if (isset(self::KEY_HEADERS[$supplier])) {
             $headers[self::KEY_HEADERS[$supplier]] = config("services.{$supplier}.api_key");
+        }
+        if (isset(self::BEARER_KEY_HEADERS[$supplier])) {
+            $headers[self::BEARER_KEY_HEADERS[$supplier]] = 'Bearer '.config("services.{$supplier}.api_key");
         }
         if ($supplier === self::TOPIX) {
             $headers['Origin'] = config('services.topix.origin');

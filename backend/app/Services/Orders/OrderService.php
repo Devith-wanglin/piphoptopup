@@ -94,7 +94,7 @@ class OrderService
 
         // Last, because it may ask the supplier over the network. The customer has not seen the QR yet.
         if (! $package->isGiftCard()) {
-            $this->supplier->assertCanDeliver($package);
+            $this->supplier->assertCanDeliver($package, isset($player['roblox_user_id']) ? (string) $player['roblox_user_id'] : null);
         }
 
         DB::transaction(fn (): bool => $order->save());
@@ -221,7 +221,14 @@ class OrderService
         if ($package->game->slug === Game::ROBLOX) {
             $player = $this->roblox->lookupPlayer($playerId);
 
-            return ['player_id' => $player['username'], 'zone_id' => null, 'player_name' => $player['display_name']];
+            // Limblox delivers by the numeric Roblox user ID, and a username can change. It comes from our own lookup,
+            // never from the browser.
+            return [
+                'player_id' => $player['username'],
+                'zone_id' => null,
+                'player_name' => $player['display_name'],
+                'roblox_user_id' => is_numeric($player['user_id'] ?? null) ? (int) $player['user_id'] : null,
+            ];
         }
 
         if ($package->game->slug === 'freefire') {
