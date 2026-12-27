@@ -45,7 +45,7 @@ No component contains Khmer words of its own.
 | to fill in a form | `បំពេញ` | `បញ្ចូល` | That word means "to top up" here |
 | to deliver | `ផ្ញើ` | | |
 | gift card | `កាត Roblox` | | With its value: `កាត Roblox 1000 Robux`, `កាត Roblox $10` |
-| Robux that we send to the account | `100 Robux` | `កាត` | They go into the account. A gift card is a code |
+| Robux that we send to the account | `100 Robux` | `កាត` | They go into the account. A gift card is a code. Sent Robux arrive in 5 to 60 seconds (Limblox Instant Transfer) |
 | the product that sends Robux | `Robux Send` | | The name of this service at Roblox and in other shops |
 | the product with the gift cards | `Roblox Gift Card` | | Only where the customer chooses between the two products. Everywhere else, a gift card is `កាត Roblox` |
 | in stock, out of stock for now | `មានស្តុក`, `អស់ស្តុកបណ្តោះអាសន្ន` | | |
@@ -54,7 +54,10 @@ No component contains Khmer words of its own.
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
 | how a game is delivered, on its card | `តាម ID` (into the account), `លេខកូដ` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
 | how fast a gift card can be used | `1–3 នាទី • គ្មានជាប់ Pending` | | Badge on "Roblox Gift Card". Chosen by the owner word for word |
-| how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 1–2 នាទី • Roblox Pending 5–7 ថ្ងៃ` | | Badge on "Robux Send". Chosen by the owner word for word |
+| how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 5–60 វិនាទី • ចូលគណនីភ្លាមៗ` | | Badge on "Robux Send". The owner chose the old badge word for word. The new badge follows Limblox Instant Transfer and waits for the owner's approval (O-11 in `Docs/integrations/limblox/10-unresolved-questions-and-risks.md`) |
+| what a Robux customer reads before paying | No `Gamepass` and no `Pending` any more. Four points: the username, Roblox's one-time age check, the receive limit with and without 2-Step Verification (5,000 a day / 10,000 a month with it, 500 / 1,000 without), and that we check with Roblox before the payment whether the account can receive this amount | | `km.robux` in `km.js`, shown by `RobuxNotice.jsx`. With Topix these texts were rules of Topix |
+| how the order page talks about Robux in progress | `km.robux.pending`: the Robux enter the account in 5 to 60 seconds and can be used at once | | Shown while an order is `paid`, `processing` or `completed`. The key name is old; the text describes Limblox Instant Transfer |
+| after a wrong or refused account | `ACCOUNT_NOT_ELIGIBLE`: the account cannot receive Robux now (age check). `ACCOUNT_RECEIVE_LIMIT`: the account reached the amount of Robux it can receive now | | `km.errors`, by the error code of the API |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |
@@ -124,7 +127,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 ## 5. What Stays English
 
 - Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong and KHQR.
-- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Gamepass, Pending, Profile, Display Name, Settings, More, Account Info, Security and 2-Step Verification.
+- What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Pending (on the badge of the gift card), Profile, Display Name, Settings, More, Account Info, Security, 2-Step Verification and age check.
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.
 - Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.

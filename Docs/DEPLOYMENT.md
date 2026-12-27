@@ -3,7 +3,7 @@
 > One Linux server, Docker, HTTPS. Follow the steps from top to bottom.
 > Nothing here deploys by itself. The files are only prepared.
 
-**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery need a real supplier. This guide uses Topix, which has MLBB, Free Fire and Robux. In production the mock drivers are refused, so without the settings of a supplier the site opens, but every player check answers 503.
+**Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery need a real supplier. This guide uses Topix, which has MLBB, Free Fire and Robux. Robux Send can also come from Limblox (`ROBLOX_SUPPLIER_DRIVER=limblox`); see `Docs/integrations/limblox/09-topix-to-limblox-migration-plan.md` before you set it. In production the mock drivers are refused, so without the settings of a supplier the site opens, but every player check answers 503.
 
 **Payments:** `BAKONG_DRIVER=real` asks the Bakong Open API. `BAKONG_DRIVER=anajakpay` uses AnajakPay instead (`API-CONTRACT.md` Section 4.4), which nobody has tested with a real payment yet. Some parts of `PRD-Phase1-MLBB.md` still describe the old plan (`BAKONG_DRIVER=bakong`). For the server, this guide is right.
 
@@ -37,6 +37,7 @@
 - [ ] Only for AnajakPay instead of the token: Profile ID and Secret Key. The same Bakong account must be connected to the profile
 - [ ] Telegram bot token and the ID of the admin chat. The admin must send the bot a message first
 - [ ] Topix account with an API key, a webhook secret and a balance. The other suppliers are in `API-CONTRACT.md` Section 7.1
+- [ ] Only for Robux Send with Limblox: a Limblox account with a live key (`LIMBLOX_API_KEY`, scopes `orders.read` and `orders.write`, spending cap), a webhook secret, and a balance. Limblox is not affiliated with Roblox, and the blockers in `Docs/integrations/limblox/10-unresolved-questions-and-risks.md` must be answered first
 - [ ] A place outside the server for the backups, for example an S3 bucket or Google Drive
 
 ---
@@ -108,6 +109,9 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
+| `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. Leave `topix` until the migration plan of `Docs/integrations/limblox/09` says otherwise. Empty means `SUPPLIER_DRIVER` |
+| `ROBLOX_LOOKUP_DRIVER` | `topix` with Topix. Set `roblox` together with `ROBLOX_SUPPLIER_DRIVER=limblox`: Limblox checks the recipient with a quote before the payment |
+| `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` | Only for Limblox. Default address `https://limblox.com/api/v1`. The key stays on the server. Do not send an `Origin` header to Limblox |
 | `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | Without them, every alert fails and nobody hears about paid orders with a problem |
 | `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` sends a message for every paid and every delivered order. A failed delivery is always reported |
@@ -115,6 +119,8 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 **In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
 
 **In the portal of AnajakPay,** enter this webhook address: `https://<domain>/api/webhooks/anajakpay`. Without it, payments are still found, but a customer who has closed the page waits up to 10 seconds longer.
+
+**On the Developer page of Limblox** (only with `ROBLOX_SUPPLIER_DRIVER=limblox`), create a webhook endpoint for `https://<domain>/api/webhooks/limblox` with the five order events, and put its signing secret into `LIMBLOX_WEBHOOK_SECRET`. Without the webhook, results still arrive, about a minute after the payment.
 
 - `.env.production` is ignored by git. Never commit it.
 - The database passwords are only used when the database is created for the first time.
@@ -181,7 +187,7 @@ All containers must be `running`, and `nginx`, `php`, `mysql` and `redis` must b
 ```bash
 dc exec php php artisan db:seed --class=TopixPackageSeeder --force
 ```
-You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused. After an update from a version before 25 December 2026, run it once: it also adds the Roblox gift cards.
+You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused. After an update from a version before 25 December 2026, run it once: it also adds the Roblox gift cards. While `ROBLOX_SUPPLIER_DRIVER` is `limblox`, the seeder leaves `robux_viaid` packages as they are.
 
 **Right after the first start**
 1. Log in at `https://<domain>/admin`.
@@ -215,6 +221,7 @@ dc logs --since 2m scheduler
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
+- For Robux with Limblox, test the key first with a read-only line: `dc exec php curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. It shows the balance and the remaining daily budget. Then one small real order (`10` to `100` Robux) by the owner: the order becomes `completed` about 1 to 1.5 minutes after the payment, the Robux are in the Roblox account at once, and the admin chat gets `DELIVERED` with supplier `limblox`. A wrong key shows `INVALID_KEY` in the log and an alert `SupplierAccessDenied`.
 - The admin chat must get two messages about this order: `PAID` and `DELIVERED`.
 
 ---
@@ -306,7 +313,7 @@ dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root -e "SELEC
 
 - Let a service outside the server ask `https://<domain>/healthz` every minute and tell you when the answer is not 200, for example UptimeRobot or Better Stack.
 - `/healthz` does not know whether the scheduler and the worker run. Look at them with the commands below, above all after a deploy.
-- Telegram tells the admin about every paid and every delivered order, orders in manual review, orders that Topix could not deliver, a low balance at Topix, wrong or late payments, and a payment gateway that is down or rejects our keys.
+- Telegram tells the admin about every paid and every delivered order, orders in manual review, orders that Topix or Limblox could not deliver, a low balance at Topix or Limblox, wrong or late payments, and a payment gateway that is down or rejects our keys.
 
 ```bash
 dc ps                                            # state of all containers
@@ -354,8 +361,10 @@ curl -s https://topupkh.com/healthz
 | Every player check answers 503 | The lookup driver is `mock`, or a setting of the supplier is missing or wrong. Run `topix:check` |
 | Only the check of Roblox accounts answers 503, for a moment | Roblox allows about 30 new accounts per minute for one server. It works again in the next minute |
 | Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: run `TopixPackageSeeder` |
-| New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that Topix does not know, a balance or a price that is too low, or a missing key |
-| Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code |
+| New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that the supplier does not know, a balance or a price that is too low, or a missing key. With Limblox also: no Instant stock (`no_stock`), an amount above the current maximum (`above_maximum`), the quote above our sell price, or `LIMBLOX_API_KEY` missing |
+| Robux orders answer 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT` | With Limblox: the quote of `GET /instant/quote` says the account has not done Roblox's one-time age check, or has reached Roblox's receive limit for this amount. Nothing was charged. The customer can try with another account or wait |
+| Paid Robux orders with Limblox stay `processing` | The job asks `GET /orders/{id}` after 60 seconds and then 60, 60, 120, 300, 300, 300 seconds. After 20 minutes the order goes to `manual_review` (`delivery_unclear`) and the admin chat gets `DELIVERY UNCLEAR`. Look at the order at Limblox first and never place a replacement order (`Docs/integrations/limblox/05-payment-to-fulfillment-workflow.md`, section 12) |
+| Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux on Topix: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code. If Roblox Send is on Limblox, see the Limblox row above |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
 | Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" and "AnajakPay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
