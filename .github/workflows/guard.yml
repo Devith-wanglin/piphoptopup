@@ -1,4 +1,5 @@
-# Fails when a tracked file has conflict markers, or when a secret is in the repository.
+# Fails when a tracked file has conflict markers, when a secret is in the repository, or when the development setup opens
+# a port to the network.
 name: Guard
 
 on:
@@ -37,6 +38,17 @@ jobs:
           if [ -n "$found" ]; then
             echo "$found"
             echo "::error::The files above must not be in Git. See Docs/CONTRIBUTING.md, \"When guard fails\"."
+            exit 1
+          fi
+
+      # MySQL and Redis of the development setup have weak or no passwords. Only Vite may be open to the network, for phones.
+      - name: Find open development ports
+        run: |
+          open=$(docker compose -f docker/docker-compose.yml config --format json \
+            | jq -r '.services | to_entries[] | .key as $name | .value.ports[]? | select(.host_ip != "127.0.0.1") | "\($name):\(.published)"')
+          if [ "$open" != "node:5173" ]; then
+            echo "Open to the network: $open"
+            echo "::error::In docker/docker-compose.yml, only node:5173 may be published without 127.0.0.1."
             exit 1
           fi
 
