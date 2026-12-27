@@ -168,7 +168,7 @@ const kmAdmin = {
     profitPerSale: 'ប្រាក់ចំណេញក្នុងការលក់ម្ដង៖',
     backupSku: 'Backup SKU (បើមាន)',
     robloxSku:
-      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix។ robux_viaid:100 ផ្ញើ 100 Robux តាម Topix។',
+      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix។ robux_viaid:100 ផ្ញើ 100 Robux តាម supplier ដែលកំណត់ក្នុង ROBLOX_SUPPLIER_DRIVER (Topix ឬ Limblox)។',
     badgeNote: 'កំណត់ចំណាំលើកញ្ចប់ (បើមាន)',
     badgeNoteExample: 'ទិញបានម្ដងគត់ក្នុងមួយគណនី',
     isActive: 'កំពុងលក់៖ អតិថិជនអាចទិញកញ្ចប់នេះបាន',

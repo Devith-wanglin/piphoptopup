@@ -82,7 +82,7 @@ export default function RobuxForm({ game, initialPlayer, onConfirm }) {
       </div>
 
       <form noValidate onSubmit={handleSubmit} className="flex flex-col gap-4">
-        {/* Topix only sends Robux to accounts of adults. */}
+        {/* Roblox sends transfers only to accounts that passed its age check. The shop asks for 18 years or older. */}
         <AgeField
           minAge={18}
           isConfirmed={isAgeConfirmed}

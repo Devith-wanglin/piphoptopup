@@ -8,13 +8,23 @@ use App\Exceptions\GameNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 
 class PackageService
 {
     private const string DELIVERY_TIME = '1-5 seconds';
 
-    public function __construct(private readonly ExchangeRateService $exchangeRate) {}
+    /**
+     * Instant Transfer of Limblox arrives in 5 to 60 seconds.
+     */
+    private const string LIMBLOX_ROBUX_DELIVERY_TIME = '5-60 seconds';
+
+    public function __construct(
+        private readonly ExchangeRateService $exchangeRate,
+        private readonly SmileOneService $supplier,
+    ) {}
 
     /**
      * List active packages of an active game with only the fields exposed to guests.
@@ -26,7 +36,8 @@ class PackageService
         $game = Game::query()->where('slug', $slug)->where('is_active', true)->first()
             ?? throw new GameNotFoundException;
 
-        $packages = $game->packages()->where('is_active', true)->orderBy('id')->get();
+        $packages = $game->packages()->where('is_active', true)->orderBy('id')->get()
+            ->each(fn (Package $package) => $package->setRelation('game', $game));
 
         return [
             'game' => $game->only(['slug', 'name', 'input_type', 'region_notice']),
@@ -44,12 +55,15 @@ class PackageService
     }
 
     /**
-     * Topix needs up to 3 minutes. Roblox holds Robux back for some days before the player can spend them.
+     * Topix needs up to 3 minutes. With Topix, Roblox holds Robux back for some days before the player can spend them.
+     * With Limblox, Instant Transfer arrives in seconds, ready to spend.
      */
     private function deliveryTime(Package $package): string
     {
         return match (true) {
-            TopixCatalog::isRobux($package->primary_sku) => 'Up to 7 days',
+            TopixCatalog::isRobux($package->primary_sku) => $this->supplier->supplierNameFor($package) === LimbloxService::SUPPLIER
+                ? self::LIMBLOX_ROBUX_DELIVERY_TIME
+                : 'Up to 7 days',
             TopixCatalog::isProduct($package->primary_sku) => '1-3 minutes',
             default => self::DELIVERY_TIME,
         };

@@ -20,4 +20,12 @@ class AccountNotEligibleException extends ApiException implements ShouldntReport
     {
         return new self('ACCOUNT_NOT_ELIGIBLE', 422, 'This Roblox account cannot receive Robux');
     }
+
+    /**
+     * Roblox's receive limit stops this account from getting more Robux now, for the month or until the next day.
+     */
+    public static function receiveLimitReached(): self
+    {
+        return new self('ACCOUNT_RECEIVE_LIMIT', 422, 'This Roblox account has reached the limit of Robux it can receive now');
+    }
 }

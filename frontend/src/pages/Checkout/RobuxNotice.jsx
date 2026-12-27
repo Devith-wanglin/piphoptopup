@@ -13,9 +13,9 @@ export default function RobuxNotice({ username }) {
       <AlertDescription>
         <ul className="list-disc space-y-1.5 pl-4">
           <li>{km.robux.toAccount(username)}</li>
+          <li>{km.robux.ageCheck}</li>
           <li>{km.robux.twoStep}</li>
-          <li>{km.robux.gamepass}</li>
-          <li>{km.robux.pending}</li>
+          <li>{km.robux.check}</li>
         </ul>
       </AlertDescription>
     </Alert>

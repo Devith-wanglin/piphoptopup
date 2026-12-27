@@ -82,6 +82,7 @@ describe('error messages', () => {
     'DELIVERY_UNAVAILABLE',
     'ACCOUNT_BANNED',
     'ACCOUNT_NOT_ELIGIBLE',
+    'ACCOUNT_RECEIVE_LIMIT',
     'RATE_LIMITED',
     'UNAUTHENTICATED',
     'FORBIDDEN',

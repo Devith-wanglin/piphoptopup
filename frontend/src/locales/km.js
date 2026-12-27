@@ -85,19 +85,20 @@ const km = {
   },
 
   // Robux are sent to the account of the customer. A Roblox gift card is a code instead.
+  // Limblox Instant Transfer: the Robux arrive in seconds, ready to spend, after Roblox's one-time age check.
   robux: {
-    badge: 'បញ្ជូនផ្ទាល់ 1–2 នាទី • Roblox Pending 5–7 ថ្ងៃ',
-    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក។ អ្នកប្រើវាបាន ក្រោយអស់ Pending។',
+    badge: 'បញ្ជូនផ្ទាល់ 5–60 វិនាទី • ចូលគណនីភ្លាមៗ',
+    direct: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក ហើយចូលគណនីភ្លាមៗ។',
     inStock: 'មានស្តុក — ផ្ញើ Robux រហ័ស (Robux Send)',
     outOfStock: 'អស់ស្តុកបណ្តោះអាសន្ន',
     joinGroup: 'ចូល Group ដើម្បីដឹងពេលមានស្តុកវិញ',
     title: 'សូមអានមុនទិញ Robux',
     toAccount: (username) => `Robux នឹងផ្ញើទៅគណនី ${username}។ សូមពិនិត្យឈ្មោះនេះឱ្យច្បាស់ ព្រោះផ្ញើហើយ ដកវិញមិនបានទេ។`,
+    ageCheck: 'គណនីនេះត្រូវបានធ្វើ age check រួចហើយនៅក្នុង Roblox។ បើមិនទាន់ធ្វើ គណនីនេះទទួល Robux មិនបានទេ។',
     twoStep:
-      'បើទិញលើស 500 Robux គណនីនេះត្រូវបើក 2-Step Verification និងបញ្ជាក់អ៊ីមែលរួច។ សូមបើកវានៅ Settings រួចចុច Security។',
-    gamepass:
-      'Roblox អាចត្រូវការ Gamepass ដែលកំពុងដាក់លក់ក្នុងគណនីនេះ។ បើអ្នកមិនទាន់មាន សូមទាក់ទងមកយើងមុនបង់ប្រាក់។',
-    pending: 'Roblox អាចដាក់ Robux ក្នុង Pending ពី 5 ទៅ 7 ថ្ងៃ មុនពេលអ្នកប្រើវាបាន។',
+      'Roblox កំណត់ចំនួន Robux ដែលគណនីមួយអាចទទួលបាន។ បើគណនីបើក 2-Step Verification គណនីអាចទទួលបានរហូតដល់ 5,000 Robux ក្នុងមួយថ្ងៃ និង 10,000 Robux ក្នុងមួយខែ។ បើមិនបើក គណនីទទួលបានត្រឹម 500 Robux ក្នុងមួយថ្ងៃ និង 1,000 Robux ក្នុងមួយខែ។ សូមបើកវានៅ Settings រួចចុច Security។',
+    check: 'មុនពេលបង់ប្រាក់ យើងពិនិត្យជាមួយ Roblox ថាគណនីនេះអាចទទួល Robux ចំនួននេះបានឬអត់។',
+    pending: 'Robux ចូលគណនីរបស់អ្នកក្នុងរយៈពេល 5 ទៅ 60 វិនាទី ហើយអ្នកប្រើវាបានភ្លាម។',
   },
 
   // Which Roblox accounts can get Robux, and how customers check their own.
@@ -243,6 +244,7 @@ const km = {
     INVALID_PLAYER: 'រកមិនឃើញអ្នកលេងនេះទេ។ សូមពិនិត្យហ្គេម និងលេខ ID ឬឈ្មោះគណនី ម្ដងទៀត។',
     ACCOUNT_BANNED: 'គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ។',
     ACCOUNT_NOT_ELIGIBLE: 'គណនី Roblox នេះទទួល Robux មិនបានទេ។ សូមប្រើគណនី ROBLOX ធម្មតា ដែលបានពិនិត្យអាយុរួចហើយ។',
+    ACCOUNT_RECEIVE_LIMIT: 'គណនី Roblox នេះទទួល Robux បានដល់កំណត់ហើយ។ សូមព្យាយាមម្ដងទៀតពេលក្រោយ ឬបើក 2-Step Verification។',
     LOOKUP_UNAVAILABLE: 'ឥឡូវនេះពិនិត្យឈ្មោះអ្នកលេងមិនបានទេ។ សូមរង់ចាំប៉ុន្មាននាទី រួចព្យាយាមម្ដងទៀត។',
     GAME_NOT_FOUND: 'ឥឡូវនេះមិនទាន់មានលក់សម្រាប់ហ្គេមនេះទេ។',
     PACKAGE_NOT_FOUND: 'កញ្ចប់នេះឈប់លក់ហើយ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង។',

@@ -29,7 +29,7 @@ const ACCOUNT = {
 const PRICE = { sell_price_usd: '1.20', sell_price_khr: 4800, badge_note: null };
 const PACKAGES = [
   { id: 25, name: '$10 Gift Card', delivery_type: 'pin_stock', delivery_time: '1-5 seconds', ...PRICE },
-  { id: 40, name: '100 Robux', sku: 'robux_viaid:100', delivery_type: 'api_direct', delivery_time: 'Up to 7 days', ...PRICE },
+  { id: 40, name: '100 Robux', sku: 'robux_viaid:100', delivery_type: 'api_direct', delivery_time: '5-60 seconds', ...PRICE },
 ];
 const ORDER = {
   public_token: '3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11',
@@ -215,11 +215,11 @@ describe('account', () => {
     expect(screen.queryByRole('radio', { name: /កាត Roblox/ })).toBeNull();
     expect(within(screen.getByRole('note')).getAllByRole('listitem').map(({ textContent }) => textContent)).toEqual([
       km.robux.toAccount('Builder_KH'),
+      km.robux.ageCheck,
       km.robux.twoStep,
-      km.robux.gamepass,
-      km.robux.pending,
+      km.robux.check,
     ]);
-    screen.getByRole('radio', { name: /យ៉ាងយូរ 7 ថ្ងៃ/ });
+    screen.getByRole('radio', { name: /5-60 វិនាទី/ });
     expect(document.querySelector('main img').src).toBe(ACCOUNT.avatar_url);
 
     await click('button', /^បង់ប្រាក់/);

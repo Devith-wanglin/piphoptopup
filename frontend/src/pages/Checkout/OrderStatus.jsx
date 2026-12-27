@@ -31,7 +31,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
 
     case 'paid':
     case 'processing':
-      // Robux may take days, so there is nothing wrong when they are not there after some minutes.
+      // Robux arrive within seconds after Roblox checks the account. While processing, do not call them late.
       return isPolling || hasRobux ? (
         <StatusPanel
           tone="progress"
