@@ -90,7 +90,7 @@ class TopixOrderTest extends TestCase
         $this->getJson("/api/orders/t/{$created->json('public_token')}")
             ->assertJsonPath('data.status', 'completed')
             ->assertJsonPath('data.delivered_pin', 'ABCD-1234-5678');
-        $byNumber = $this->getJson("/api/orders/{$created->json('order_number')}")->assertJsonPath('data.status', 'completed');
+        $byNumber = $this->getJson("/api/orders/{$created->json('order_number')}")->assertStatus(404);
         $this->assertStringNotContainsString('5678', $byNumber->getContent());
     }
 

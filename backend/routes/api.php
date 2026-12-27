@@ -22,7 +22,6 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/games', [GameController::class, 'index']);
     Route::get('/packages', [PackageController::class, 'index']);
-    Route::get('/orders/{orderNumber}', [OrderController::class, 'show']);
 });
 
 // These call other services or create data, so they allow less.

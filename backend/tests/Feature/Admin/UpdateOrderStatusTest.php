@@ -53,7 +53,7 @@ class UpdateOrderStatusTest extends TestCase
         $this->assertSame(OrderStatus::Completed, $order->status);
         $this->assertSame('2025-01-01T12:05:00Z', $order->completed_at->toIso8601ZuluString());
         $this->assertNull($order->supplier_ref);
-        $this->getJson('/api/orders/TKH-20250101-0001')->assertJsonPath('data.status', 'completed');
+        $this->getJson("/api/orders/t/{$order->public_token}")->assertJsonPath('data.status', 'completed');
         Queue::assertNothingPushed();
     }
 
