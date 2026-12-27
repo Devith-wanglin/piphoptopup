@@ -128,17 +128,19 @@ class FulfillmentService
      *
      * The report has no gift card code. So this asks for it first, and an order without its code stays open.
      *
+     * @param  string|null  $supplierRef  the short reference for the customer when it is not the supplier's order ID
+     * @param  string|null  $costUsd  the real price of the order; without it the planned cost of the package is used
      * @return bool whether this has changed the order
      *
      * @throws SupplierException when the code of a gift card is not there yet
      */
-    public function completeReported(Order $order): bool
+    public function completeReported(Order $order, ?string $supplierRef = null, ?string $costUsd = null): bool
     {
         $pinRef = $order->package->isGiftCard() && $this->isOpen($order)
             ? $this->robloxPins->fulfill($order)['supplier_ref']
             : null;
 
-        [$fresh, $isCompleted] = DB::transaction(function () use ($order, $pinRef): array {
+        [$fresh, $isCompleted] = DB::transaction(function () use ($order, $pinRef, $supplierRef, $costUsd): array {
             $fresh = $this->lock($order);
 
             if (! $this->isOpen($fresh)) {
@@ -147,7 +149,8 @@ class FulfillmentService
 
             $fresh->update([
                 ...$this->recordSuccess($fresh, [
-                    'supplier_ref' => $pinRef ?? $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref,
+                    'supplier_ref' => $pinRef ?? $supplierRef ?? $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref,
+                    'cost_usd' => $costUsd,
                 ]),
                 'status' => OrderStatus::Completed,
                 'completed_at' => now(),

@@ -89,6 +89,7 @@ return [
     'limblox' => [
         'base_url' => env('LIMBLOX_BASE_URL') ?: 'https://limblox.com/api/v1',
         'api_key' => env('LIMBLOX_API_KEY'),
+        'webhook_secret' => env('LIMBLOX_WEBHOOK_SECRET'),
     ],
 
     'telegram' => [

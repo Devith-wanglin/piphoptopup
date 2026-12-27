@@ -85,7 +85,7 @@ Every line has its own counter, so a customer who waits for a payment does not u
 | `GET /api/games`, `GET /api/packages`, `GET /api/orders/{order_number}` | 60 / minute / IP, together |
 
 - Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks up to 24 times per minute.
-- `POST /webhook/bakong`, `POST /api/webhooks/topix` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the same servers.
+- `POST /webhook/bakong`, `POST /api/webhooks/topix`, `POST /api/webhooks/limblox` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
@@ -969,6 +969,32 @@ Enter `https://<your-domain>/api/webhooks/anajakpay` as the webhook address in t
 5. Return **200** `{ "ok": true }`, also when the order is not paid yet or was already paid. When AnajakPay does not answer → **500**, because it then sends the webhook again.
 
 On a computer at home, no webhook arrives. The payment is then found by the open page within about 3 seconds, and by the scheduler within 10.
+
+---
+
+### 4.5 Limblox Webhook
+
+This is about the delivery and not about the payment. Enter `https://<your-domain>/api/webhooks/limblox` on the Developer page of Limblox with the five order events (`order.created`, `order.awaiting_eligibility`, `order.completed`, `order.failed`, `order.refunded`). The signing secret goes into `LIMBLOX_WEBHOOK_SECRET`.
+
+```
+POST /api/webhooks/limblox
+webhook-id: msg_...
+webhook-timestamp: 1798365600
+webhook-signature: v1,<base64 HMAC-SHA256>
+```
+`webhook-signature` is `v1,` and the standard base64 of `hash_hmac('sha256', "{webhook-id}.{webhook-timestamp}.{raw body}", LIMBLOX_WEBHOOK_SECRET, true)`. The key is the whole secret, including `whsec_` and not decoded. Only the raw body is signed.
+
+1. Check the three headers, the time (at most 5 minutes from now, in the past or the future) and the signature, in constant time, before the body is parsed → missing, old or wrong → **401** `WEBHOOK_INVALID_SIGNATURE` and a log line. An empty `LIMBLOX_WEBHOOK_SECRET` refuses every request.
+2. Validate the body (`event` is required) → **400** `VALIDATION_FAILED`.
+3. A test event (`"test": true`) is answered **200** and ignored. An event without `data.order.id`, and an event of an order that is not ours, gets **200** and a log line.
+4. Find the order by `fulfillment_ref` = `data.order.id` and `fulfillment_supplier` = `limblox`.
+5. **The event is only a hint.** Its status is never used, because it is the status when the event was sent. The order is always read again with `GET /orders/{id}`.
+   - An order in `paid` or `processing`: `FulfillOrderJob` is dispatched and reads the status, as it does after every wait.
+   - An order in `manual_review` with `failure_reason` `delivery_unclear`: the status is read at once. `completed` completes the order with the short `reference` as `supplier_ref` and the real price as the cost of the try. `failed` changes the reason to `supplier_failed` and tells the admin on Telegram. Every other status changes nothing.
+   - Any other order: nothing changes.
+6. Return **200** `{ "ok": true }`. A problem while reading the status is logged, and the answer is still **200**.
+
+There is no table for events. A repeated or out-of-order event is safe: the row lock and the status in `FulfillmentService` make every step run once. Retries of one delivery keep the same `webhook-id`, and a new event or a manual replay for a settled order changes nothing.
 
 ---
 
