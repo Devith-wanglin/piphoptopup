@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "shadcn": {
+      "command": "npx",
+      "args": ["shadcn@latest", "mcp"]
+    },
+    "uiverse": {
+      "command": "npx",
+      "args": ["-y", "github:Fabi-SPL/uiverse-mcp"]
+    }
+  }
+}
