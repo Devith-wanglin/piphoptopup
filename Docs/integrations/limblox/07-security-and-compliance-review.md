@@ -119,7 +119,7 @@ Label for these three points: `Unresolved / requires provider confirmation`.
 
 ## 5. The ten rules for secrets (section 8 of the specification)
 
-The column "Today" has the label `Verified from repository`. The column "Plan for Limblox" is a proposal.
+The column `Today` has the label `Verified from repository`. The column `Plan for Limblox` is a proposal.
 
 | # | Rule | Today | Plan for Limblox |
 |---|---|---|---|
@@ -146,7 +146,7 @@ All quotes come from the guide (https://limblox.com/api). Label: `Verified from 
 - "Keys can expire after 30 days, 90 days or a year, or never."
 - "Requests with wrong keys are also limited per IP address."
 
-So a thief with our key could not take the balance out. But he could order Robux with it, up to the spending cap.
+So a thief with our key could not take the balance out, but could order Robux with it, up to the spending cap.
 
 ### 6.2 Scopes
 
@@ -179,7 +179,7 @@ The facts about our code have the label `Verified from repository`. The guards t
 
 ### 6.5 The Limblox account
 
-The person who can sign in to the Limblox account can do more than the key: he can pay out the balance. The page about fees says: "Your balance leaves Limblox as crypto, sent to an address you give, with a 0% Limblox withdrawal fee." (https://limblox.com/fees). So the account needs a strong password and the two-step sign-in that the privacy policy mentions. Label: `Verified from official Limblox documentation`.
+The person who can sign in to the Limblox account can do more than the key: that person can pay out the balance. The page about fees says: "Your balance leaves Limblox as crypto, sent to an address you give, with a 0% Limblox withdrawal fee." (https://limblox.com/fees). So the account needs a strong password and the two-step sign-in that the privacy policy mentions. Label: `Verified from official Limblox documentation`.
 
 ### 6.6 What to do when a key leaks
 
