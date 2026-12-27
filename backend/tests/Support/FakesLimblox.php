@@ -10,6 +10,7 @@ use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 
 /**
  * Limblox with the answers of https://limblox.com/api (OpenAPI 1.0, read 27 December 2026). No test may reach the real
@@ -22,6 +23,8 @@ trait FakesLimblox
     private const string LIMBLOX_KEY = 'sk_test_limblox_key';
 
     private const string LIMBLOX_SANDBOX_KEY = 'lmbx_test_limblox_key';
+
+    private const string LIMBLOX_WEBHOOK_SECRET = 'whsec_test_limblox';
 
     private const string LIMBLOX_ORDER_ID = 'k5j9h3g7f1d4s8a2p6o0i4uy';
 
@@ -40,6 +43,7 @@ trait FakesLimblox
             'services.limblox' => [
                 'base_url' => self::LIMBLOX_URL,
                 'api_key' => self::LIMBLOX_KEY,
+                'webhook_secret' => self::LIMBLOX_WEBHOOK_SECRET,
                 ...$settings,
             ],
         ]);
@@ -67,6 +71,41 @@ trait FakesLimblox
             // The quote carries a query string, so every path ends with a wildcard.
             Http::fake([self::LIMBLOX_URL.$path.(str_ends_with($path, '*') ? '' : '*') => $answer]);
         }
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function sendLimbloxWebhook(
+        array $payload,
+        ?string $signature = null,
+        ?int $timestamp = null,
+        string $id = 'msg_test_1',
+        string $event = 'order.completed',
+    ): TestResponse {
+        $body = json_encode(['event' => $event, ...$payload], JSON_THROW_ON_ERROR);
+        $timestamp ??= now()->timestamp;
+
+        return $this->call('POST', '/api/webhooks/limblox', server: $this->transformHeadersToServerVars([
+            'Content-Type' => 'application/json',
+            'Accept' => 'application/json',
+            ...array_filter([
+                'webhook-id' => $id,
+                'webhook-timestamp' => (string) $timestamp,
+                'webhook-signature' => $signature ?? $this->limbloxSignature($body, $id, $timestamp),
+            ]),
+        ]), content: $body);
+    }
+
+    private function limbloxSignature(
+        string $body,
+        string $id = 'msg_test_1',
+        ?int $timestamp = null,
+        string $secret = self::LIMBLOX_WEBHOOK_SECRET,
+    ): string {
+        $timestamp ??= now()->timestamp;
+
+        return 'v1,'.base64_encode(hash_hmac('sha256', "{$id}.{$timestamp}.{$body}", $secret, true));
     }
 
     /**
