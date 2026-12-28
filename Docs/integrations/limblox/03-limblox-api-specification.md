@@ -423,11 +423,11 @@ This is the rule of the design. It comes from the tables above and from the way 
 | Answer | Meaning | Reaction of the shop |
 |---|---|---|
 | `201`, `200` | Accepted, or the order that this key has created before | Save `order.id`, then ask for the status |
-| No answer, `500`, `503` | Nobody knows whether the order exists | Keep the claim. Repeat with the same key and the same body. After the third exception: manual review, reason `delivery_unclear` |
+| No answer, `500`, `503`, and `408`, `425` or any other status that is not in this table, whatever its `_tag` says | Nobody knows whether the order exists | Keep the claim. Repeat with the same key and the same body. After the third exception: manual review, reason `delivery_unclear` |
 | `409 OrderInProgress`, `429 RateLimited` | Not decided yet, or too many requests | Keep the claim and ask again after at least 60 seconds, with the same key |
-| `409 IdempotencyConflict` | The key exists with another body | Never a refusal: an order may exist. Manual review, reason `delivery_unclear` |
+| `409 IdempotencyConflict`, `409 ResourceConflict`, or a `_tag` that we do not know | The key exists with another body, or nobody knows | Never a refusal: an order may exist. Manual review, reason `delivery_unclear` |
 | `402 InsufficientBalance`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, `404 RecipientNotFound`, `400 InvalidInput` | Nothing was placed | First try: remove the claim and go to manual review, reason `supplier_failed`. After an earlier try without an answer: keep the claim, reason `delivery_unclear` |
-| `401 Unauthorized`, `403 Forbidden`, `403 InsufficientScope`, `404 ResourceNotFound`, any other 4xx | Key, setup or account is wrong | Like the line above. `401` and `403` also send the existing alert `SupplierAccessDenied` |
+| `401 Unauthorized`, `403 Forbidden`, `403 InsufficientScope`, `404 OrderNotFound`, `404 ResourceNotFound` | Key, setup or account is wrong | Like the line above. `401` and `403` count with any answer, also one that is not readable, and also send the existing alert `SupplierAccessDenied` |
 
 Two notes:
 
@@ -537,7 +537,7 @@ Not documented, each with the label `Unresolved / requires provider confirmation
 1. The address is `POST /api/webhooks/limblox`. Nginx already passes `/api/` and `/webhook/` to Laravel (`docker/nginx/production.conf:57`). `Verified from repository`
 2. The signature and the time are checked over the raw body, before anything is parsed. A wrong signature is answered with the error that the Topix webhook uses today.
 3. An event with `test: true` gets a `2xx` and is ignored.
-4. The order is found by `fulfillment_ref` = `data.order.id` together with `fulfillment_supplier` = `limblox`. An unknown order gets a `2xx` and a log line.
+4. The order is found by `fulfillment_ref` = `data.order.id` together with `fulfillment_supplier` = `limblox`. When no order has this number, `GET /orders/{id}` is read and the order is found by its `externalId`. An order that is not ours gets a `2xx` and a log line. A `2xx` means that the alert is in the queue when one is needed, and not that Telegram has it (API-CONTRACT 4.3).
 5. The event is only a hint. The handler never uses the status in the event. It reads `GET /orders/{id}` and uses the mapping of [05](05-payment-to-fulfillment-workflow.md), section 4.
 
 The endpoint itself is created by hand on the Developer page of Limblox, or with `POST /webhooks`. So the key of the shop needs no scope for webhooks.

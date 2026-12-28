@@ -153,7 +153,8 @@ project/
 │   │   │   │   ├── OrderNumberService.php   # Issues TKH-YYYYMMDD-NNNN numbers
 │   │   │   │   ├── OrderProfitService.php   # Cost and profit of one order, from its cost snapshot
 │   │   │   │   ├── OrderPinService.php      # Shows a delivered PIN to the customer who has the public token
-│   │   │   │   ├── OrderNotificationService.php # Queues the Telegram messages: paid, delivered, delivery failed
+│   │   │   │   ├── AlertQueue.php           # Alerts about supplier reports: a webhook gets no 2xx before the queue has them
+│   │   │   │   ├── OrderNotificationService.php # Queues the Telegram messages: paid, delivered
 │   │   │   │   └── FulfillmentService.php   # Delivers paid orders through the supplier of the game
 │   │   │   ├── Roblox/
 │   │   │   │   ├── PinStockService.php      # Reserves, uses and counts gift card codes under row locks
@@ -403,7 +404,7 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
 - **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
-**One job at a time for each order:** `FulfillOrderJob` has a lock (`WithoutOverlapping`) for 75 seconds. A second job for the same order is dropped, and the running one goes on. The lock must stay longer than the timeout of the job (60 seconds) and shorter than `REDIS_QUEUE_RETRY_AFTER` (90 seconds), or a job is lost after a crash. The lock is not what prevents a second delivery: before a request to any supplier, `SupplierClient::claim()` checks the status and the claim under the row lock and ends the lock before the request, and every repeat to Limblox sends the saved `Idempotency-Key` and the same body. A refusal removes the claim only while the order has no `fulfillment_ref` (`SupplierClient::releaseClaim()`). When another worker then gets the same order accepted, or gets no clear answer, `saveAccepted()` or `keepClaim()` saves the supplier again. If the order was already settled or has another delivery, the admin gets the `delivery_unclear` alert, and nothing is replaced.
+**One job at a time for each order:** `FulfillOrderJob` has a lock (`WithoutOverlapping`) for 75 seconds. A second job for the same order is dropped, and the running one goes on. Only an order in `manual_review` has no lock: the job never delivers it, but it may have to queue the alert that the worker has lost while it gave up. The lock must stay longer than the timeout of the job (60 seconds) and shorter than `REDIS_QUEUE_RETRY_AFTER` (90 seconds), or a job is lost after a crash. The lock is not what prevents a second delivery: before a request to any supplier, `SupplierClient::claim()` checks the status and the claim under the row lock and ends the lock before the request, and every repeat to Limblox sends the saved `Idempotency-Key` and the same body. Topix gets an order only once: after an unclear answer or a crash, the order goes to `manual_review`. An order never moves to another supplier, also when the settings change after a refusal: `Order::boundSupplier()` reads the first supplier from the saved reference. A refusal removes the claim only while the order has no `fulfillment_ref` (`SupplierClient::releaseClaim()`). When another worker then gets the same order accepted, or gets no clear answer, `saveAccepted()` or `keepClaim()` saves the supplier again. If the order was already settled or has another delivery, the admin gets the `delivery_unclear` alert, and nothing is replaced.
 
 **A Limblox webhook during the last try:** its job is dropped by the lock. So when a Limblox order ends as `delivery_unclear`, the app first saves it for review, then reads `GET /orders/{id}` once more, and only then sends the Telegram message.
 
@@ -416,7 +417,7 @@ php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
 The worker reads the settings and the code only when it starts. After a change in development, run `php artisan queue:restart`: Docker starts it again.
 
 **`FulfillOrderJob` steps:**
-1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. Any other status is left alone, so running the job again never delivers twice.
+1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. An order with any other status is not delivered, so running the job again never delivers twice. When it is in `manual_review` and its message is neither at Telegram nor in the queue, the job queues that message. If that fails, the job fails and tries again.
 2. Call `SmileOneService::fulfill()`, or `RobloxPinDriver::fulfill()` for a gift card, outside the transaction. Record the try in `fulfillment_attempts`.
 3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
 4. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
@@ -427,11 +428,13 @@ The worker reads the settings and the code only when it starts. After a change i
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
 **`SendOrderTelegramNotificationJob`:**
-- `OrderNotificationService` queues it after the commit. When that fails, the error is only logged: a problem with the queue or with Telegram never undoes a payment or a delivery.
+- `OrderNotificationService` queues it after the commit, for a paid and a delivered order. When that fails, the error is only logged: a problem with the queue or with Telegram never undoes a payment or a delivery.
+- **After a report of Topix or Limblox, that is not enough**, because the supplier stops when it gets a 2xx. So `AlertQueue` queues the alerts about these reports under the row lock of the order and throws when that fails: the webhook answers 500, and the next report tries again. A key in the cache stops repeats, and is only written after the queue has the job. Reserved, queued, delivered and failed are different things, see API-CONTRACT 4.3. The message about a failed or unclear order also goes through `AlertQueue`. When the worker cannot queue it, the error is only logged, and the next event of Limblox or the next `FulfillOrderJob` about the order queues it. An event that has read the order as `processing` reads it again after it has queued its job, because the worker may have given up in between.
+- **`QUEUE_CONNECTION=redis` must be paired with `CACHE_STORE=redis`,** as in `.env.example`. The key that stops repeats says that the queue has the alert, so both must be in the same Redis. With `QUEUE_CONNECTION=database` and `CACHE_STORE=redis`, a crash at the wrong moment undoes the job together with the transaction, but the key stays: the alert is lost, and the webhook still answers 200 for a day.
 - **No message twice:** the row lock of the order lets only one webhook or poll confirm a payment, so there is one job. In addition, the job takes a lock in the cache, reads the order again, and stops when the time of the message is already set. Only one case remains: Telegram accepts a message, but its answer gets lost. Nobody can know that, so the message is sent again.
 - **A new result while a message is being sent:** the time is only saved while the order still has the result that the message was about. So a late "delivered" is never lost behind "unclear".
 - **429:** Telegram says in `parameters.retry_after` how long to wait. The job goes back into the queue for that time, and so does `NotifyAdminJob`. A group allows about 20 messages per minute.
-- **When Telegram does not answer,** one try takes up to 32 seconds, and the same worker also delivers the orders. `FulfillOrderJob` is always next in line, so a delivery waits 32 seconds at most. If that is ever too long, start a second worker for `default,low`.
+- **When Telegram does not answer,** one try takes up to 32 seconds, and the same worker also delivers the orders. `FulfillOrderJob` is always next in line, so a delivery waits 32 seconds at most. That is the price of the rule to run exactly one queue worker: with a second one, an alert about a paid order can be lost, see section 8 of `Docs/DEPLOYMENT.md`.
 
 **Failure handling:**
 - After 3 failed attempts, a permanent failure or 20 minutes of waiting → order moves to `manual_review`.
@@ -570,6 +573,7 @@ DB_PASSWORD=
 REDIS_HOST=redis
 REDIS_PORT=6379
 QUEUE_CONNECTION=redis
+CACHE_STORE=redis                # always the same store as QUEUE_CONNECTION, see AlertQueue
 
 # Bakong Payment
 BAKONG_DRIVER=mock               # mock | real | anajakpay; a mock QR cannot be paid

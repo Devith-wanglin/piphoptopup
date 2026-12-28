@@ -11,6 +11,7 @@ use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
+use Closure;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Bus;
@@ -59,6 +60,21 @@ trait RunsDeliveries
         }
 
         return $waits;
+    }
+
+    /**
+     * Nothing can be queued during the callback. Afterwards the queue works again, and no job counts as sent yet.
+     */
+    private function withoutQueue(Closure $callback): void
+    {
+        Bus::swap(Bus::getFacadeRoot()->dispatcher);
+        $connection = config('queue.default');
+        config(['queue.default' => 'broken']);
+
+        $callback();
+
+        config(['queue.default' => $connection]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
     }
 
     private function workOnce(string $queue): void

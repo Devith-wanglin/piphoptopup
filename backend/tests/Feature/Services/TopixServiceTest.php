@@ -193,15 +193,46 @@ class TopixServiceTest extends TestCase
     public static function statusesOfADuplicate(): array
     {
         return [
-            'delivered' => [Factory::response(['order_status' => 'successful']), 'successful'],
-            'failed' => [Factory::response(['order_status' => 'error']), 'error'],
-            'no answer about the status' => [Factory::failedConnection(), 'pending'],
-            'too many requests' => [Factory::response(['code' => '429', 'message' => 'Slow down'], 429), 'pending'],
+            'delivered' => [Factory::response(['order_status' => 'successful', 'reference' => 'TOPUKH-1-a']), 'successful'],
+            'failed' => [Factory::response(['order_status' => 'error', 'reference' => 'TOPUKH-1-a']), 'error'],
+        ];
+    }
+
+    /**
+     * The order may belong to somebody else, or nobody could check it. That is never a refusal either.
+     */
+    #[DataProvider('unconfirmedDuplicates')]
+    public function test_a_duplicate_that_is_not_confirmed_as_ours_is_unclear(PromiseInterface|callable $tracking): void
+    {
+        $this->fakeTopix(['/topix_reseller_topup_api' => $this->duplicate(), '/track_order' => $tracking]);
+
+        try {
+            $this->topix()->submitTopup('mlbb', '123456789', '1234', '86', 'TOPUKH-1-a');
+            $this->fail('The order was accepted.');
+        } catch (SupplierException $e) {
+            $this->assertNotInstanceOf(PermanentSupplierException::class, $e);
+            // The admin can look for both at Topix.
+            $this->assertStringContainsString('TPX-1 for TOPUKH-1-a', $e->getMessage());
+        }
+    }
+
+    /**
+     * @return array<string, array{PromiseInterface|callable}>
+     */
+    public static function unconfirmedDuplicates(): array
+    {
+        return [
+            'another reference' => [Factory::response(['order_status' => 'successful', 'reference' => 'TOPUKH-2-b'])],
+            'no reference' => [Factory::response(['order_status' => 'successful'])],
+            'no answer' => [Factory::failedConnection()],
+            'too many requests' => [Factory::response(['code' => '429', 'message' => 'Slow down'], 429)],
+            'not found' => [Factory::response(['code' => '404', 'message' => 'Order not found'], 404)],
+            'wrong key' => [Factory::response(['code' => '401', 'message' => 'Invalid API key'], 401)],
         ];
     }
 
     #[DataProvider('unclearAnswers')]
-    public function test_an_unclear_answer_to_an_order_can_be_tried_again(PromiseInterface|callable $answer): void
+    public function test_an_unclear_answer_to_an_order_is_not_a_refusal(PromiseInterface|callable $answer): void
     {
         $this->fakeTopix(['/topix_reseller_topup_api' => $answer]);
 
@@ -224,6 +255,11 @@ class TopixServiceTest extends TestCase
             'too many requests' => [Factory::response(['code' => '429', 'message' => 'Slow down'], 429)],
             'not readable' => [Factory::response('<html>Bad gateway</html>')],
             'success without an order' => [Factory::response(['status' => 'success', 'message' => 'Order submitted'])],
+            'status 408' => [Factory::response(['message' => 'Request timeout'], 408)],
+            'status 413' => [Factory::response('', 413)],
+            'status 425' => [Factory::response(['message' => 'Too early'], 425)],
+            'status 499' => [Factory::response('', 499)],
+            'a refusal of a proxy' => [Factory::response('<html>Not found</html>', 404)],
             'duplicate without an order' => [Factory::response(['code' => '409', 'message' => 'Duplicate reference'], 409)],
         ];
     }
@@ -251,6 +287,7 @@ class TopixServiceTest extends TestCase
         return [
             'wrong parameters' => [400, 'Invalid denom', 'UNKNOWN'],
             'wrong key' => [401, 'Invalid API key', 'INVALID_KEY'],
+            'unknown order' => [404, 'Not found', 'UNKNOWN'],
             'no money left' => [402, 'Insufficient balance', 'UNKNOWN'],
             'wrong origin or address' => [403, 'Origin not allowed', 'INVALID_KEY'],
         ];

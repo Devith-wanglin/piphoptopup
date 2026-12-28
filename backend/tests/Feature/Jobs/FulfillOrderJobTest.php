@@ -54,6 +54,19 @@ class FulfillOrderJobTest extends TestCase
         $this->assertSame((string) $order->id, $lock->key);
     }
 
+    /**
+     * The worker that gave up may still hold the lock. See LimbloxWebhookTest for the alert that would be lost.
+     */
+    public function test_only_an_order_that_waits_for_an_admin_has_no_lock(): void
+    {
+        $order = $this->createOrder();
+
+        foreach (OrderStatus::cases() as $status) {
+            $order->update(['status' => $status]);
+            $this->assertCount($status === OrderStatus::ManualReview ? 0 : 1, (new FulfillOrderJob($order))->middleware(), $status->value);
+        }
+    }
+
     public function test_it_completes_a_paid_order(): void
     {
         $order = $this->createOrder();
@@ -97,6 +110,42 @@ class FulfillOrderJobTest extends TestCase
         $this->assertSame('2025-01-01T12:01:33Z', $order->fresh()->completed_at->toIso8601ZuluString());
     }
 
+    /**
+     * The order is settled while the supplier is still answering. The money may be on its way back, or an admin has delivered
+     * the order by hand, so the answer changes nothing and the admin hears about it.
+     */
+    #[DataProvider('settledStatuses')]
+    public function test_a_delivery_never_changes_an_order_that_was_settled_in_the_meantime(OrderStatus $status): void
+    {
+        Queue::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+        $order = $this->createOrder();
+        $this->mock(MockSmileOneDriver::class, function (MockInterface $mock) use ($order, $status): void {
+            $mock->shouldReceive('fulfill')->once()->andReturnUsing(function () use ($order, $status): array {
+                $order->fresh()->update(['status' => $status]);
+
+                return ['success' => true, 'supplier_ref' => 'REF-1'];
+            });
+        });
+
+        FulfillOrderJob::dispatchSync($order);
+
+        $order->refresh();
+        $this->assertSame([$status, null, null], [$order->status, $order->supplier_ref, $order->completed_at]);
+        // The delivery is still recorded.
+        $this->assertSame('REF-1', $order->fulfillmentAttempts()->sole()->supplier_ref);
+        Queue::assertPushed(NotifyAdminJob::class, 1);
+        Queue::assertPushed(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear);
+        Queue::assertNotPushed(SendOrderTelegramNotificationJob::class);
+    }
+
+    /**
+     * @return array<string, array{OrderStatus}>
+     */
+    public static function settledStatuses(): array
+    {
+        return ['failed' => [OrderStatus::Failed], 'completed by hand' => [OrderStatus::Completed]];
+    }
+
     #[DataProvider('statusesThatMustNotBeDelivered')]
     public function test_it_never_delivers_an_order_that_is_not_paid(OrderStatus $status): void
     {
@@ -119,6 +168,39 @@ class FulfillOrderJobTest extends TestCase
             'pending payment' => [OrderStatus::PendingPayment],
             'manual review' => [OrderStatus::ManualReview],
             'failed' => [OrderStatus::Failed],
+        ];
+    }
+
+    /**
+     * Only an order that waits for an admin without a message needs one. An admin who has settled it knows about it.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    #[DataProvider('ordersThatAreLeftAlone')]
+    public function test_a_job_that_comes_too_late_queues_only_a_missing_alert(array $state, int $alerts): void
+    {
+        Queue::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+        $order = $this->createOrder(['failure_reason' => 'supplier_failed', ...$state]);
+
+        foreach (range(1, 2) as $ignored) {
+            FulfillOrderJob::dispatchSync($order);
+            Queue::assertPushed(SendOrderTelegramNotificationJob::class, $alerts);
+        }
+
+        Queue::assertNotPushed(NotifyAdminJob::class);
+        $this->assertSame([$state['status'], 0], [$order->fresh()->status, $order->fulfillmentAttempts()->count()]);
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, int}>
+     */
+    public static function ordersThatAreLeftAlone(): array
+    {
+        return [
+            'waits, no message' => [['status' => OrderStatus::ManualReview], 1],
+            'waits, the admin has the message' => [['status' => OrderStatus::ManualReview, 'telegram_fulfillment_notified_at' => '2025-01-01 12:00:00'], 0],
+            'failed' => [['status' => OrderStatus::Failed], 0],
+            'completed' => [['status' => OrderStatus::Completed], 0],
         ];
     }
 

@@ -79,6 +79,28 @@ describe('order', () => {
     expectNoDecision();
   });
 
+  it('needs a note for an order that the supplier may have delivered', async () => {
+    const { user, requestsTo } = await openOrder({
+      'GET /orders/7': [ok({ data: { ...REVIEW.data.data, failure_reason: 'delivery_unclear' } }), COMPLETED],
+      'PATCH /orders/7/status': [CHANGED],
+    });
+    await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
+    const confirm = screen.getByRole('button', { name: kmAdmin.review.confirmCompleted });
+    const note = screen.getByLabelText(kmAdmin.review.noteUnclear);
+
+    expect(note.required).toBe(true);
+    expect(confirm.disabled).toBe(true);
+    await user.type(note, '   ');
+    expect(confirm.disabled).toBe(true);
+    await user.type(note, 'Topix has no such order');
+    await user.click(confirm);
+
+    await screen.findByText(kmAdmin.order.changed(kmAdmin.codes.completed));
+    expect(requestsTo('PATCH /orders/7/status').map(({ body }) => body)).toEqual([
+      { status: 'completed', note: 'Topix has no such order' },
+    ]);
+  });
+
   it('fails an order without a note, but not when the admin cancels', async () => {
     const { user, requestsTo } = await openOrder({
       'GET /orders/7': [REVIEW],

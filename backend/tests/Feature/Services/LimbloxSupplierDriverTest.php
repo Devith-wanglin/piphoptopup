@@ -157,6 +157,12 @@ class LimbloxSupplierDriverTest extends TestCase
             'timeout' => [Factory::failedConnection('cURL error 28: Operation timed out')],
             '500 DatabaseTransactionFailure' => [Factory::response(['_tag' => 'DatabaseTransactionFailure', 'retryable' => false], 500)],
             '503 ExternalDependencyUnavailable' => [Factory::response(['_tag' => 'ExternalDependencyUnavailable', 'retryable' => true], 503)],
+            '408 with a tag' => [Factory::response(['_tag' => 'UnexpectedFailure', 'retryable' => true], 408)],
+            '425 with a tag' => [Factory::response(['_tag' => 'OrderInProgress', 'retryable' => true], 425)],
+            '413 without JSON' => [Factory::response('', 413)],
+            '499 without JSON' => [Factory::response('', 499)],
+            '404 of a proxy' => [Factory::response('<html>Not found</html>', 404)],
+            '409 without a tag' => [Factory::response(['message' => 'Conflict'], 409)],
             '502 without JSON' => [Factory::response('<html>Bad gateway</html>', 502)],
             'success without an order' => [Factory::response(['ok' => true], 201)],
         ];
@@ -202,6 +208,30 @@ class LimbloxSupplierDriverTest extends TestCase
         $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
         $this->assertManualReview($order, 'delivery_unclear', 'limblox');
         $this->assertStringContainsString('IdempotencyConflict', $order->fulfillmentAttempts()->sole()->error_message);
+    }
+
+    /**
+     * Only the documented refusals say that nothing was placed.
+     */
+    #[DataProvider('unclearTags')]
+    public function test_an_error_that_is_no_clear_refusal_keeps_the_claim(string $tag, int $status): void
+    {
+        $this->fakeLimblox([self::SMART_ORDER => $this->limbloxError($tag, $status)]);
+        $order = $this->paidOrder();
+
+        $this->deliver($order);
+
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $this->assertManualReview($order, 'delivery_unclear', 'limblox');
+        $this->assertStringContainsString("_tag {$tag}", $order->fulfillmentAttempts()->sole()->error_message);
+    }
+
+    /**
+     * @return array<string, array{string, int}>
+     */
+    public static function unclearTags(): array
+    {
+        return ['resource conflict' => ['ResourceConflict', 409], 'unknown, 409' => ['SomethingNew', 409], 'unknown, 422' => ['SomethingNew', 422]];
     }
 
     public function test_a_refusal_after_an_unclear_answer_is_still_unclear(): void
@@ -254,7 +284,6 @@ class LimbloxSupplierDriverTest extends TestCase
             'order not found' => [Factory::response(['_tag' => 'OrderNotFound', 'retryable' => false], 404), '_tag OrderNotFound'],
             'resource not found' => [Factory::response(['_tag' => 'ResourceNotFound', 'retryable' => false], 404), '_tag ResourceNotFound'],
             'invalid input' => [Factory::response(['_tag' => 'InvalidInput', 'retryable' => false], 400), '_tag InvalidInput'],
-            'resource conflict' => [Factory::response(['_tag' => 'ResourceConflict', 'retryable' => false], 409), '_tag ResourceConflict'],
         ];
     }
 

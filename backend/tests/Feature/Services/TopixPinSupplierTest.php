@@ -7,11 +7,13 @@ namespace Tests\Feature\Services;
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
+use App\Exceptions\DeliveryPendingException;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\PinCode;
 use App\Models\User;
+use App\Services\Orders\FulfillmentService;
 use Database\Seeders\DatabaseSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -123,86 +125,115 @@ class TopixPinSupplierTest extends TestCase
     }
 
     /**
-     * Topix got the order, but its answer was lost. The same reference is sent again to learn the number of the order.
+     * Only the number at Topix gives us the code. The card must not be ordered again to learn it, so the admin takes the
+     * code from our account there.
      */
-    public function test_a_late_report_completes_a_card_whose_number_at_topix_is_not_known(): void
+    #[DataProvider('cardsWithoutANumber')]
+    public function test_a_late_report_without_the_number_tells_the_admin_and_orders_nothing(?string $supplier, string $reason): void
     {
-        $this->fakeTopix([
-            '/topix_reseller_topup_api' => $this->duplicate(),
-            '/track_order' => $this->delivered(),
-        ]);
-        $order = $this->sentOrder([
-            'status' => OrderStatus::ManualReview,
-            'failure_reason' => 'delivery_unclear',
-            'fulfillment_ref' => null,
-        ]);
+        $this->fakeTopix();
+        $order = $this->refusedOrder(['fulfillment_supplier' => $supplier, 'failure_reason' => $reason]);
 
-        $this->sendTopixWebhook(['order_reference' => 'REF-1', 'order_status' => 'successful'])->assertStatus(200);
-
-        $this->assertHasCode($order);
-        $this->assertSame(['topix', 'TPX-1'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
-        $this->assertCount(1, $this->requestsTo('/topix_reseller_topup_api'));
-        $this->assertSame('REF-1', $this->requestsTo('/topix_reseller_topup_api')[0]->data()['reference']);
-    }
-
-    /**
-     * Topix has refused the card, so the order has no supplier any more. Then Topix reports that it was delivered.
-     */
-    public function test_a_late_report_completes_a_card_that_topix_had_refused(): void
-    {
-        // With the new prefix, a new reference would buy a second card.
-        config(['services.topix.prefix' => 'NEWPREFIX']);
-        $this->fakeTopix([
-            '/topix_reseller_topup_api' => $this->duplicate(),
-            '/track_order' => $this->delivered(),
-        ]);
-        $order = $this->refusedOrder();
-
-        foreach (range(1, 2) as $ignored) {
+        foreach (range(1, 3) as $ignored) {
             $this->sendTopixWebhook(['order_reference' => 'REF-1', 'order_status' => 'successful'])->assertStatus(200);
         }
-
-        $this->assertHasCode($order);
-        $this->assertDatabaseCount('pin_codes', 1);
-        $order->refresh();
-        $this->assertSame(['topix', 'TPX-1', 'REF-1'], [$order->fulfillment_supplier, $order->fulfillment_ref, $order->fulfillment_request_ref]);
-        $this->assertSame('REF-1', collect($this->requestsTo('/topix_reseller_topup_api'))->sole()->data()['reference']);
-        // The admin was told that nobody has the order.
-        $alert = Bus::dispatched(NotifyAdminJob::class)->sole();
-        $this->assertSame([AdminAlert::DeliveryUnclear, 'TPX-1'], [$alert->alert, $alert->details['supplier_ref']]);
-    }
-
-    /**
-     * Topix says that it has delivered the card, but we cannot get the code now. The admin must not pay the money back.
-     */
-    #[DataProvider('answersWithoutACode')]
-    public function test_a_refused_card_without_its_code_becomes_unclear(int $status): void
-    {
-        $this->fakeTopix(['/topix_reseller_topup_api' => Http::sequence([Http::response(['code' => (string) $status], $status)])
-            ->whenEmpty($this->duplicate()), '/track_order' => $this->delivered()]);
-        $order = $this->refusedOrder();
-        $report = ['order_reference' => 'REF-1', 'order_status' => 'successful'];
-
-        $this->sendTopixWebhook($report)->assertStatus(500);
 
         $order->refresh();
         $this->assertSame(
             [OrderStatus::ManualReview, 'delivery_unclear', 'topix', null],
             [$order->status, $order->failure_reason, $order->fulfillment_supplier, $order->fulfillment_ref],
         );
-        $this->assertSame(AdminAlert::DeliveryUnclear, Bus::dispatched(NotifyAdminJob::class)->sole()->alert);
-
-        $this->sendTopixWebhook($report)->assertStatus(200);
-        $this->assertHasCode($order);
-        Bus::assertDispatchedTimes(NotifyAdminJob::class, 1);
+        $this->assertSame([], $this->requestsTo('/topix_reseller_topup_api'));
+        $this->assertDatabaseCount('pin_codes', 0);
+        $alert = Bus::dispatched(NotifyAdminJob::class)->sole();
+        $this->assertSame([AdminAlert::DeliveryUnclear, 'REF-1'], [$alert->alert, $alert->details['supplier_ref']]);
+        $this->assertStringContainsString('gift card', $alert->details['reason']);
     }
 
     /**
-     * @return array<string, array{int}>
+     * @return array<string, array{string|null, string}>
      */
-    public static function answersWithoutACode(): array
+    public static function cardsWithoutANumber(): array
     {
-        return ['no clear answer' => [500], 'refused again' => [422]];
+        return ['no clear answer' => ['topix', 'delivery_unclear'], 'refused at first' => [null, 'supplier_failed']];
+    }
+
+    /**
+     * The report has read the order just before the admin settles it.
+     */
+    #[DataProvider('decisionsDuringAReport')]
+    public function test_the_admin_who_settles_a_card_during_the_report_hears_about_it(OrderStatus $status): void
+    {
+        $this->fakeTopix();
+        $order = $this->refusedOrder();
+        $asRead = $order->fresh();
+        $order->update(['status' => $status]);
+
+        $this->assertFalse($this->app->make(FulfillmentService::class)->completeReported($asRead));
+
+        $this->assertSame([$status, 'supplier_failed', null], [$order->fresh()->status, $order->fresh()->failure_reason, $order->fresh()->fulfillment_supplier]);
+        $this->assertSame([], $this->requestsTo('/topix_reseller_topup_api'));
+        $this->assertSame(AdminAlert::DeliveryUnclear, Bus::dispatched(NotifyAdminJob::class)->sole()->alert);
+    }
+
+    /**
+     * @return array<string, array{OrderStatus}>
+     */
+    public static function decisionsDuringAReport(): array
+    {
+        return ['completed by hand' => [OrderStatus::Completed], 'money paid back' => [OrderStatus::Failed]];
+    }
+
+    /**
+     * The report has read the order just before a worker saves the number at Topix. The repeated report then uses it.
+     */
+    public function test_a_number_that_is_saved_during_the_report_is_kept(): void
+    {
+        $this->fakeTopix(['/track_order' => $this->delivered()]);
+        $order = $this->refusedOrder();
+        $asRead = $order->fresh();
+        $order->update(['fulfillment_supplier' => 'topix', 'fulfillment_ref' => 'TPX-0']);
+
+        try {
+            $this->app->make(FulfillmentService::class)->completeReported($asRead);
+            $this->fail('The report was accepted without the code.');
+        } catch (DeliveryPendingException) {
+            $this->assertUntouched($order);
+        }
+
+        foreach (range(1, 2) as $ignored) {
+            $this->sendTopixWebhook(['order_reference' => 'REF-1', 'order_status' => 'successful'])->assertStatus(200);
+        }
+
+        $this->assertHasCode($order);
+        $this->assertSame(['topix', 'TPX-0'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
+        $this->assertSame(['TPX-0'], array_values(array_unique(array_map(fn (Request $request): string => $request['order_id'], $this->requestsTo('/track_order')))));
+        $this->assertSame([], $this->requestsTo('/topix_reseller_topup_api'));
+        $this->assertDatabaseCount('pin_codes', 1);
+        $this->assertSame(1, $order->fulfillmentAttempts()->count());
+    }
+
+    /**
+     * Our request is still open, or the worker has just stopped. Topix sends the report again.
+     */
+    #[DataProvider('openClaims')]
+    public function test_a_report_before_the_number_is_saved_orders_nothing(?string $supplier): void
+    {
+        $this->fakeTopix();
+        $order = $this->sentOrder(['fulfillment_supplier' => $supplier, 'fulfillment_ref' => null]);
+
+        $this->sendTopixWebhook(['order_reference' => 'REF-1', 'order_status' => 'successful'])->assertStatus(500);
+
+        $this->assertUntouched($order);
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+    }
+
+    /**
+     * @return array<string, array{string|null}>
+     */
+    public static function openClaims(): array
+    {
+        return ['request is open' => ['topix'], 'just refused' => [null]];
     }
 
     public function test_a_report_with_another_reference_does_not_touch_a_refused_card(): void
@@ -243,7 +274,7 @@ class TopixPinSupplierTest extends TestCase
      */
     public static function settledStatuses(): array
     {
-        return ['completed' => [OrderStatus::Completed, 0], 'money paid back' => [OrderStatus::Failed, 1]];
+        return ['completed by hand' => [OrderStatus::Completed, 1], 'money paid back' => [OrderStatus::Failed, 1]];
     }
 
     /**
@@ -259,22 +290,6 @@ class TopixPinSupplierTest extends TestCase
         $this->assertSame('TPX-0', $order->fresh()->fulfillment_ref);
         $this->assertSame('TPX-0', $this->requestsTo('/track_order')[0]->data()['order_id']);
         $this->assertSame([], $this->requestsTo('/topix_reseller_topup_api'));
-    }
-
-    public function test_a_late_report_never_replaces_another_number(): void
-    {
-        $order = $this->refusedOrder();
-        $this->fakeTopix(['/topix_reseller_topup_api' => function () use ($order): PromiseInterface {
-            Order::whereKey($order->id)->update(['fulfillment_supplier' => 'topix', 'fulfillment_ref' => 'TPX-0']);
-
-            return $this->duplicate();
-        }, '/track_order' => $this->delivered()]);
-
-        $this->sendTopixWebhook(['order_reference' => 'REF-1', 'order_status' => 'successful'])->assertStatus(500);
-
-        $this->assertSame([OrderStatus::ManualReview, 'TPX-0'], [$order->fresh()->status, $order->fresh()->fulfillment_ref]);
-        $this->assertDatabaseCount('pin_codes', 0);
-        $this->assertSame('TPX-1', Bus::dispatched(NotifyAdminJob::class)->sole()->details['supplier_ref']);
     }
 
     /**
@@ -363,7 +378,7 @@ class TopixPinSupplierTest extends TestCase
         $pin = PinCode::factory()->reservedFor($order)->create(['value_usd' => null]);
         Sanctum::actingAs(User::where('role', 'admin')->firstOrFail());
 
-        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'failed'])->assertStatus(200);
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'failed', 'note' => 'Not at Topix'])->assertStatus(200);
 
         $this->assertSame([PinCodeStatus::Reserved, $order->id], [$pin->fresh()->status, $pin->fresh()->order_id]);
         $this->getJson('/api/admin/roblox/pins')->assertStatus(200)->assertJsonPath('data.0.value_usd', null);

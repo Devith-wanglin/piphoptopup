@@ -361,7 +361,7 @@ class FazerCardsPinSupplierTest extends TestCase
         $this->assertManualReview($order, 'delivery_unclear', 'fazercards', 'ord-437891');
         Http::assertSentCount(9);
         Sanctum::actingAs(User::factory()->create(['role' => 'admin']));
-        $settle = fn (): TestResponse => $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'completed']);
+        $settle = fn (): TestResponse => $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => 'completed', 'note' => 'Not at the supplier']);
 
         $settle()->assertStatus(422)->assertJsonPath('error.code', 'PIN_OUT_OF_STOCK');
         $this->assertSame('ord-437891', $order->fresh()->fulfillment_ref);

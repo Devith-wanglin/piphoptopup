@@ -216,6 +216,26 @@ class PollPendingTopixOrdersTest extends TestCase
         $this->assertSame(AdminAlert::DeliveryFailed->title(), $message[1]);
     }
 
+    /**
+     * The order is failed already, so the polling does not ask again. The webhook of Topix brings the alert.
+     */
+    public function test_an_alert_that_cannot_be_queued_does_not_stop_the_other_orders(): void
+    {
+        $this->fakeTopix(['/track_order' => $this->tracked('error')]);
+        $orders = [
+            $this->sentOrder(['fulfillment_request_ref' => 'REF-1']),
+            $this->sentOrder(['order_number' => 'TKH-20250101-0002', 'fulfillment_ref' => 'TPX-2', 'fulfillment_request_ref' => 'REF-2']),
+        ];
+
+        $this->withoutQueue(fn () => $this->artisan(self::COMMAND)->expectsOutput('Checked: 2, settled: 0, errors: 2'));
+
+        foreach ($orders as $order) {
+            $this->assertSame(OrderStatus::Failed, $order->fresh()->status);
+            $this->sendTopixWebhook(['order_reference' => $order->fulfillment_request_ref, 'order_status' => 'error'])->assertStatus(200);
+        }
+        Bus::assertDispatchedTimes(SendOrderTelegramNotificationJob::class, 2);
+    }
+
     public function test_it_is_scheduled_every_ten_seconds_without_overlapping(): void
     {
         $events = array_filter(

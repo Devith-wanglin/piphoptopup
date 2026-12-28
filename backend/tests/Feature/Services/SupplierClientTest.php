@@ -439,46 +439,103 @@ class SupplierClientTest extends TestCase
     }
 
     /**
-     * Topix can report a gift card after the order went to an admin, see TopixPinSupplierTest.
+     * Nobody has verified that Topix recognizes a repeat in every case.
      */
+    public function test_topix_gets_an_order_only_once(): void
+    {
+        $order = $this->processingOrder();
+        $this->assertTrue($this->client()->claim('topix', $order, ['fulfillment_request_ref' => 'REF-1']));
+
+        try {
+            $this->client()->claim('topix', $order);
+            $this->fail('The order was claimed again.');
+        } catch (PermanentSupplierException) {
+            $this->assertSame(['topix', 'REF-1'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_request_ref]);
+        }
+
+        // With the number, the worker only asks for the status.
+        $order->update(['fulfillment_ref' => 'TPX-1']);
+        $this->assertFalse($this->client()->claim('topix', $order));
+    }
+
     #[DataProvider('claimsInReview')]
-    public function test_only_a_gift_card_that_topix_has_can_be_claimed_during_a_review(string $sku, string $supplier, ?string $claim, bool $isAllowed): void
+    public function test_no_order_can_be_claimed_during_a_review(string $sku, string $supplier, ?string $claim): void
     {
         $order = $this->createOrder(
-            ['status' => OrderStatus::ManualReview, 'fulfillment_supplier' => $claim],
+            ['status' => OrderStatus::ManualReview, 'fulfillment_supplier' => $claim, 'fulfillment_request_ref' => 'REF-1'],
             Package::where('primary_sku', $sku)->firstOrFail(),
         );
 
-        if (! $isAllowed) {
-            $this->expectException(PermanentSupplierException::class);
-        }
+        $this->expectException(PermanentSupplierException::class);
 
-        $this->assertFalse($this->client()->claim($supplier, $order));
+        $this->client()->claim($supplier, $order);
     }
 
     /**
-     * @return array<string, array{string, string, string|null, bool}>
+     * @return array<string, array{string, string, string|null}>
      */
     public static function claimsInReview(): array
     {
         return [
-            'a gift card that Topix has' => ['RBX-PIN-10', 'topix', 'topix', true],
-            'a gift card that nobody has' => ['RBX-PIN-10', 'topix', null, false],
-            'a gift card of another supplier' => ['RBX-PIN-10', 'fazercards', 'fazercards', false],
-            'a top-up that Topix has' => ['MLBB-DIA-56', 'topix', 'topix', false],
+            'a gift card that Topix has' => ['RBX-PIN-10', 'topix', 'topix'],
+            'a gift card that Topix has refused' => ['RBX-PIN-10', 'topix', null],
+            'a gift card of another supplier' => ['RBX-PIN-10', 'fazercards', 'fazercards'],
+            'a top-up that Topix has' => ['MLBB-DIA-56', 'topix', 'topix'],
         ];
     }
 
     /**
-     * For example after a refusal and a new TOPIX_PREFIX. A late webhook still has the first reference.
+     * For example after a refusal.
      */
     public function test_a_new_claim_keeps_the_saved_reference(): void
     {
-        $order = $this->processingOrder(['fulfillment_request_ref' => 'OLD-1']);
+        $key = '3f9d2c1a-7b4e-4a8f-9c6d-2e5b8a1f0c7e';
+        $order = $this->processingOrder(['fulfillment_request_ref' => $key]);
 
-        $this->assertTrue($this->client()->claim('topix', $order, ['fulfillment_request_ref' => 'NEW-1']));
+        $this->assertTrue($this->client()->claim('limblox', $order, ['fulfillment_request_ref' => 'NEW-1']));
 
-        $this->assertSame(['topix', 'OLD-1'], [$order->fulfillment_supplier, $order->fulfillment_request_ref]);
+        $this->assertSame(['limblox', $key], [$order->fulfillment_supplier, $order->fulfillment_request_ref]);
+    }
+
+    /**
+     * The settings may have changed since the first supplier has refused the order.
+     */
+    #[DataProvider('referencesOfAnotherSupplier')]
+    public function test_a_refused_order_is_never_claimed_for_another_supplier(string $supplier, string $reference): void
+    {
+        $order = $this->processingOrder(['fulfillment_request_ref' => $reference]);
+
+        try {
+            $this->client()->claim($supplier, $order, ['fulfillment_request_ref' => 'NEW-1']);
+            $this->fail('The order was claimed.');
+        } catch (PermanentSupplierException) {
+            $this->assertSame([null, $reference], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_request_ref]);
+        }
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function referencesOfAnotherSupplier(): array
+    {
+        return [
+            'from topix to limblox' => ['limblox', 'TOPUKH-TKH-20250101-0001-0123456789ab'],
+            'from limblox to topix' => ['topix', '3f9d2c1a-7b4e-4a8f-9c6d-2e5b8a1f0c7e'],
+        ];
+    }
+
+    public function test_topix_does_not_get_an_order_again_that_it_has_refused(): void
+    {
+        $order = $this->processingOrder();
+        $this->client()->claim('topix', $order, ['fulfillment_request_ref' => 'REF-1']);
+        $this->client()->releaseClaim('topix', $order);
+
+        try {
+            $this->client()->claim('topix', $order, ['fulfillment_request_ref' => 'REF-2']);
+            $this->fail('The order was claimed again.');
+        } catch (PermanentSupplierException) {
+            $this->assertSame([null, 'REF-1'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_request_ref]);
+        }
     }
 
     public function test_the_idempotency_key_never_changes_and_belongs_to_one_order(): void

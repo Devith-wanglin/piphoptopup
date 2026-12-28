@@ -846,21 +846,35 @@ v1 = hex(HMAC-SHA256("<t>.<raw body>", TOPIX_WEBHOOK_SECRET))
 | `order_status` | Our order is | What happens |
 |---|---|---|
 | `successful` | `paid`, `processing` or `manual_review` | `completed` |
-| `successful` | `failed` | Unchanged. The admin gets an alert, because the money may be on its way back |
+| `successful` | `failed`, or `completed` by hand | Unchanged. The admin gets one alert, because the money may be on its way back or the order may be delivered twice |
+| `successful` | `manual_review` with `supplier_failed` | `completed`. The admin gets one alert, because the first message said that nobody has the order |
 | `error` or `cancelled` | `paid` or `processing` | `failed` with `supplier_failed`. The admin gets an alert to pay the money back |
 | `error` or `cancelled` | `manual_review` with `delivery_unclear` | Stays there with `supplier_failed`. The admin gets an alert |
 | `pending` or an unknown word | any | Unchanged |
-| any | `completed`, or any other case | Unchanged |
+| any | any other case | Unchanged |
 
-The same report can arrive many times: only the first one changes something.
+The same report can arrive many times: only the first one changes the order. The webhook gets a **2xx** only when the queue has accepted the alert that this table asks for, now or before. Otherwise it gets a **500**. The change of the order stays saved, and the next report queues the alert.
+
+**The four states of an alert about a supplier report** (`AlertQueue`, also for Limblox in 4.5)
+
+| State | What it means | Where it is | What can go wrong |
+|---|---|---|---|
+| Reserved | One process is queueing the alert. Other reports about the order wait for it | The row lock of the order | The process dies: MySQL ends the lock, and the next report queues the alert. Nothing has to expire |
+| Queued | The queue has accepted the job | A key in the cache, for one day | The key is lost or cannot be read: the alert is queued again. So an alert can arrive twice |
+| Delivered | Telegram has accepted the message | `orders.telegram_fulfillment_notified_at` for `FAILED`, `DELIVERY UNCLEAR` and `DELIVERED`. The other alerts (`NotifyAdminJob`) save nothing | Nobody knows whether the admin has read it |
+| Failed | The job has used all its tries | `failed_jobs` and the application log | **Nobody sends it again.** Look at `php artisan queue:failed` |
+
+**Queued is not delivered.** A 2xx says nothing about Telegram. And an alert that could not be queued depends on another report: Topix sends a report again only after 10 and 60 seconds, so after a longer outage only the application log has it (`supplier.late_delivery`, `supplier.late_acceptance`, `topix.report`). After an outage of Redis, look for these lines.
 
 **Gift card in Robux:** no report has the code. For `successful`, the app first asks Topix for it (`/track_order`, field `voucher`), and saves it encrypted for this order only. While there is no code, the order does not change, and the webhook gets a **500**, because Topix then sends it again after 10 and 60 seconds. An order is never `completed` without its code, except when an admin does it (5.4).
+
+The question needs the number of the order at Topix. When an order in `manual_review` has no number, because the answer to our request was lost, the webhook gets a **200**, the order stays there with `delivery_unclear`, and the admin gets one alert to take the code from our Topix account. **The order is never sent again to learn the number.**
 
 **Order check, so that nobody has to wait for the webhook**
 ```
 php artisan topix:poll-pending      # scheduled every 10 seconds
 ```
-- It asks Topix (`/track_order`) about the orders that are in `processing`, and handles the answer like a webhook. So orders are also completed on a computer that the webhook cannot reach.
+- It asks Topix (`/track_order`) about the orders that are in `processing`, and handles the answer like a webhook. When it finds a failure and the alert cannot be queued, it does not ask about this order again: the webhook of Topix has to bring the alert. So orders are also completed on a computer that the webhook cannot reach.
 - It asks about at most 2 orders per run, which is 12 per minute. The next run continues where the last one stopped. Topix allows 20 requests per minute for all questions together, and the rest is for customers who are ordering.
 - When Topix does not answer, it stops until the next run.
 - After 20 minutes without a result, the order goes to `manual_review` as `delivery_unclear`. For Robux, this takes 8 days. A webhook that arrives after that still completes the order.
@@ -940,14 +954,15 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 1. Check the three headers, the time (at most 5 minutes from now, in the past or the future) and the signature, in constant time, before the body is parsed → missing, old or wrong → **401** `WEBHOOK_INVALID_SIGNATURE` and a log line. An empty `LIMBLOX_WEBHOOK_SECRET` refuses every request.
 2. Validate the body (`event` is required) → **400** `VALIDATION_FAILED`.
 3. A test event (`"test": true`) is answered **200** and ignored. An event without `data.order.id`, and an event of an order that is not ours, gets **200** and a log line.
-4. Find the order by `fulfillment_ref` = `data.order.id` and `fulfillment_supplier` = `limblox`.
+4. Find the order by `fulfillment_ref` = `data.order.id`. When no order has this number, read `GET /orders/{id}` and find the order by its `externalId` (our order number). It must have been sent to a supplier, and its Roblox user ID must be the same. Then the number is saved, and the event is handled as below. A saved number does not prove that the admin was told, because another event may have saved it and then failed. When the order was sent to Topix, it does not change, and the admin gets an alert to look at both suppliers.
 5. **The event is only a hint.** Its status is never used, because it is the status when the event was sent. The order is always read again with `GET /orders/{id}`.
-   - An order in `paid` or `processing`: `FulfillOrderJob` is dispatched and reads the status, as it does after every wait.
-   - An order in `manual_review` with `failure_reason` `delivery_unclear`: the status is read at once. `completed` completes the order with the short `reference` as `supplier_ref` and the real price as the cost of the try. `failed` changes the reason to `supplier_failed` and tells the admin on Telegram. Every other status changes nothing.
+   - An order in `paid` or `processing`: `FulfillOrderJob` is dispatched and reads the status, as it does after every wait. Then the order is read again from the database. When the worker has given up in the meantime, the event is handled as below, so it gets a 2xx only when the alert is in the queue.
+   - An order in `manual_review`: the status is read at once. `completed` completes the order with the short `reference` as `supplier_ref` and the real price as the cost of the try. `failed` changes the reason `delivery_unclear` to `supplier_failed` and queues the message `FAILED`. Every other status changes nothing when the reason is `delivery_unclear`. But when the message `DELIVERY UNCLEAR` is neither at Telegram nor in the queue, for example because the queue was down when the worker gave up, it is queued now. With another reason, the admin has read that nobody has the order: an alert is queued first, and only then the reason becomes `delivery_unclear`. No event completes an order when Limblox itself does not say `completed`.
+   - An order that is `failed`, or that an admin has completed by hand: the order does not change. When Limblox says `completed`, the admin gets one alert. When Limblox is still working on it, the admin gets one alert about that.
    - Any other order: nothing changes.
-6. Return **200** `{ "ok": true }`. A problem while reading the status is logged, and the answer is still **200**.
+6. Return **200** `{ "ok": true }`. A problem while reading the order is logged and answered with **500**, because Limblox then sends the event again. An alert that cannot be queued also gives **500**, and the next event queues it, see "The four states of an alert" in 4.3. How often Limblox repeats an event is not documented, so this is no promise.
 
-There is no table for events. A repeated or out-of-order event is safe: the row lock and the status in `FulfillmentService` make every step run once. Retries of one delivery keep the same `webhook-id`, and a new event or a manual replay for a settled order changes nothing.
+There is no table for events. A repeated or out-of-order event is safe: the row lock and the status in `FulfillmentService` make every step run once. Retries of one delivery keep the same `webhook-id`, and a new event or a manual replay never changes a settled order.
 
 ---
 
@@ -1154,7 +1169,7 @@ PATCH /admin/orders/{id}/status
   }
 }
 ```
-**Other errors:** 400 `VALIDATION_FAILED` (unknown status, or a note that is too long), 404 `ORDER_NOT_FOUND`.
+**Other errors:** 400 `VALIDATION_FAILED` (unknown status, a note that is too long, or no note for `delivery_unclear`), 404 `ORDER_NOT_FOUND`.
 
 - For a top-up (`delivery_type` = `api_direct`), this endpoint only records what the admin did. It delivers nothing and refunds nothing.
 - **Gift card in Robux from Topix (`RBX-PIN-1000 Robux`):** our stock has no such cards. When the order has its code already, `completed` shows it to the customer. Without a code, `completed` only records what the admin did, so send the code to the customer first.
@@ -1162,7 +1177,7 @@ PATCH /admin/orders/{id}/status
 - **`delivery_unclear`:** look at the order in our account at the supplier first. When it was delivered after all, `completed` is right. For a gift card in USD, add the code from FazerCards to our stock before that (5.8), because `completed` only takes codes from there.
 - `completed` sets `completed_at` to the current time. The order then counts in the report of that day.
 - `supplier_ref` and `failure_reason` do not change, so the order still shows why it needed a review.
-- `note` is optional, up to 500 characters. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
+- `note` is up to 500 characters. It is **required for `delivery_unclear`** (400 `VALIDATION_FAILED` without it) and optional for every other order. For an unclear order, say what our account at the supplier shows. It is not stored in the database and no endpoint returns it. The application log has it as `admin.order.status_changed`, with the order number, the old and the new status, and the admin id.
 - The order row is locked during the change. When two admins decide at the same moment, the first one wins and the second one gets the 422.
 
 #### 5.4.1 Settle a Payment Problem
@@ -1521,8 +1536,9 @@ Environment variables per collection:
 - Topix: see "Topix" below.
 
 **After the payment**
-- An order is sent to one supplier only, also when the settings change later.
+- An order is sent to one supplier only, also when the settings change later, and also after a refusal. `fulfillment_supplier` is empty after a refusal, but `fulfillment_request_ref` still shows who has got the order: a UUID is the key of Limblox, everything else is a reference of Topix. The reference of one supplier is never sent to the other. **There is no way to move an order to another supplier.** It goes to `manual_review`, and an admin delivers it by hand or pays the money back (5.4).
 - FazerCards and The Nexus get the same idempotency key with every try, so a retry after a timeout never buys twice. The key is the `order_number` and a part of the hash of the `public_token`, because order numbers start again in another database.
+- Topix gets an order once, see "Topix" below.
 - Smile.one knows no idempotency key. The order is sent once. Every answer except a clear success goes to `manual_review` as `delivery_unclear`.
 - Limblox gets its own idempotency key, a UUID v4, saved in `orders.fulfillment_request_ref` before the first request. Every try sends the same key and the same body. The order is sent to Limblox only; it never falls back to Topix, so it can never be bought twice.
 - While The Nexus, FazerCards or Limblox is still delivering, the app asks again for up to 20 minutes. Topix reports the result by itself (4.3).
@@ -1535,7 +1551,7 @@ Environment variables per collection:
 - The status always comes from `GET /orders/{id}`, never from the answer to the purchase. `awaiting_payment` is the transfer in progress: the job asks again after 60 seconds (then 60, 60, 120, 300, 300, 300 seconds). `completed` completes the order with the short `reference` as `supplier_ref` and the real `priceUsd` as the cost of the try.
 - `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Instant Transfer failures are refunded to our Limblox balance automatically, never to the customer. An admin delivers in another way or pays the customer back.
 - `payout_uncertain`, `awaiting_eligibility`, `expired`, `under_paid` and unknown statuses: the job keeps asking, then the order goes to `manual_review` as `delivery_unclear`. Never place a replacement order. An admin checks the order at Limblox first.
-- `409 OrderInProgress` and `429 RateLimited` make the job wait and send the same request with the same key. No answer, `5xx`: the same request again with the same key, three tries in all, then `manual_review` as `delivery_unclear`. `409 IdempotencyConflict` is always `delivery_unclear`. A clear refusal (`400 InvalidInput`, `402 InsufficientBalance`, `404 RecipientNotFound`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, other 4xx) goes to `manual_review` as `supplier_failed` on the first try; after an earlier try without an answer it stays `delivery_unclear`. `401` and `403` also alert the admin.
+- `409 OrderInProgress` and `429 RateLimited` make the job wait and send the same request with the same key. No answer, `5xx`: the same request again with the same key, three tries in all, then `manual_review` as `delivery_unclear`. `409 IdempotencyConflict`, `409 ResourceConflict` and every `_tag` that we do not know are always `delivery_unclear`. `408`, `425` and every other `4xx` that is not named here count as no answer, whatever their `_tag` says. A clear refusal (`400 InvalidInput`, `402 InsufficientBalance`, `404 RecipientNotFound`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, `404 OrderNotFound`, `404 ResourceNotFound`) goes to `manual_review` as `supplier_failed` on the first try; after an earlier try without an answer it stays `delivery_unclear`. `401` and `403` are such a refusal with any answer, also one that is not readable, and they also alert the admin.
 - Limblox refuses every request with an `Origin` header (`403`). The shared client adds that header only for Topix.
 - To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`.
 
@@ -1544,7 +1560,8 @@ Environment variables per collection:
 - Topix only accepts requests from a domain (`TOPIX_ORIGIN`) and an IP address that are entered in the Config tab of the account. Everything else gets 403, and the admin gets an alert.
 - `php artisan topix:check --game=mlbb --userid=<id> --serverid=<zone>` shows our balance, what the game needs, and the name of the player. It orders nothing. The games are `mlbb`, `freefire_sg`, `robux_viaid` (`--userid` is then the username) and `roblox` (gift cards, without a player).
 - An order is only created when Topix sells the product, asks no more than our price, needs no player details that we do not ask for, and our balance is high enough. A balance that is too low alerts the admin, at most once per hour. Prices are kept for 10 minutes, the balance for 1 minute.
-- The reference of an order is `TOPIX_PREFIX`, the `order_number` and a part of the hash of the `public_token`. It is saved before the request and never changes. Topix accepts every reference only once: for a second try it answers 409 with the order that it already has, and the app reads the status of that order. So a retry after a timeout never buys twice.
+- The reference of an order is `TOPIX_PREFIX`, the `order_number` and a part of the hash of the `public_token`. It is saved before the request and never changes. Topix accepts every reference only once: for a second try it answers 409 with the order that it already has. The app believes this only when `/track_order` shows our `reference` for that order. Otherwise the order goes to `manual_review` as `delivery_unclear`.
+- **The app sends an order to Topix only once.** Nobody has confirmed that Topix recognizes every repeat. No answer, an unreadable answer, `408`, `425`, `429`, `5xx` or a crash of the worker: the order goes to `manual_review` as `delivery_unclear`, and only a webhook of Topix or an admin settles it. A refusal (`supplier_failed`) is `400`, `402` or `404` with a readable JSON answer, and `401` or `403` with any answer, also one that is not readable. `401` and `403` also alert the admin. An order that Topix has refused is not sent again either.
 - Topix allows 20 requests per minute for balance, games, fields, servers, prices and order status together. Player checks and orders do not count. Above the limit, new orders can answer 503 for a moment.
 
 **SKUs**
@@ -1601,7 +1618,7 @@ curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftca
 | `DELIVERY UNCLEAR` | `failure_reason` becomes `delivery_unclear` | The same. Look at the supplier before you deliver by hand or pay the money back |
 
 - `Payment ref` is the transaction hash of Bakong. AnajakPay does not tell this hash, so it is `orders.payment_ref` there. `Bakong MD5` finds the payment at Bakong in both cases (`check_transaction_by_md5`).
-- Every message is sent once. When the supplier reports another result later, that result gets its own message.
+- Normally every message is sent once. After a crash or a lost cache, one can arrive twice. When a job has used all its tries, the message is not sent at all, see `php artisan queue:failed`. When the supplier reports another result later, that result gets its own message.
 - Late, wrong and repeated payments have their own alerts and send no `PAID`.
 - After a change of a setting, run `php artisan queue:restart`, because the worker reads the settings only when it starts.
 
@@ -1720,6 +1737,7 @@ sequenceDiagram
 | v1.6.1 | 2026-12-26 | 3 | No new field. Telegram messages about paid, delivered and failed orders (7.2), with the setting `TELEGRAM_ORDER_ALERTS_ENABLED` |
 | v1.7 | 2026-12-27 | 3 | Limblox as the supplier of Robux Send (`ROBLOX_SUPPLIER_DRIVER`, 7.1), with `POST /api/webhooks/limblox` (4.5). New error code `ACCOUNT_RECEIVE_LIMIT` (422). `delivery_time` of Robux Send is `5-60 seconds` when Limblox delivers it. New settings `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` |
 | v1.8 | 2026-12-28 | 3 | Remove `POST /webhook/bakong` with `BAKONG_WEBHOOK_SECRET` (4.1), and the deprecated `GET /api/orders/{order_number}` (2.4). Payments of Bakong are found by polling, and guests read an order by its `public_token` |
+| v1.8.1 | 2026-12-28 | 3 | No new field. `note` is required to settle an order with `delivery_unclear` (5.4). An order is sent to Topix only once (7.1). The Limblox webhook also finds an order by its `externalId`, and answers 500 when the order cannot be read (4.5). A webhook gets a 2xx only when its alert is in the queue (4.3, 4.5). An order never moves to another supplier (7.1) |
 
 ---
 

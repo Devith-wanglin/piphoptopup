@@ -9,6 +9,7 @@ use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Suppliers\TopixCatalog;
+use Closure;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\ResponseSequence;
@@ -90,6 +91,19 @@ trait FakesTopix
     {
         return Http::response([
             'order_status' => $status, 'order_id' => 'TPX-1', 'reference' => 'ignored', 'message' => $message, ...$extra,
+        ]);
+    }
+
+    /**
+     * The order that Topix names for a duplicate reference really is ours.
+     *
+     * @param  array<string, string>  $extra
+     */
+    private function trackedAsOurs(string $status, array $extra = []): Closure
+    {
+        return fn (): PromiseInterface => $this->tracked($status, extra: [
+            'reference' => Http::recorded(fn (Request $request): bool => str_ends_with($request->url(), '/topix_reseller_topup_api'))->last()[0]['reference'],
+            ...$extra,
         ]);
     }
 

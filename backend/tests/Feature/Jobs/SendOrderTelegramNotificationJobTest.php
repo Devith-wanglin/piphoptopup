@@ -344,7 +344,7 @@ class SendOrderTelegramNotificationJobTest extends TestCase
         return [
             'by the job' => [function (Order $order): void {
                 $order->update(['status' => OrderStatus::Paid, 'fulfillment_supplier' => null, 'fulfillment_ref' => null, 'fulfillment_request_ref' => null]);
-                $this->fakeTopix(['/topix_reseller_topup_api' => $this->duplicate(), '/track_order' => $this->tracked('successful')]);
+                $this->fakeTopix(['/topix_reseller_topup_api' => $this->duplicate(), '/track_order' => $this->trackedAsOurs('successful')]);
                 $this->deliver($order);
             }],
             'by the webhook' => [fn () => $this->report('successful')],
@@ -512,7 +512,6 @@ class SendOrderTelegramNotificationJobTest extends TestCase
     {
         return [
             'an admin has it' => [OrderStatus::ManualReview, ['✅ [TopUpKH] DELIVERED']],
-            'it has failed' => [OrderStatus::Failed, ['✅ [TopUpKH] DELIVERED']],
             'the supplier has already reported it' => [OrderStatus::Completed, []],
         ];
     }

@@ -278,15 +278,20 @@ The owner decides whether the webhook is part of the first release (O-7). Propos
 The event is only a hint:
 
 1. An event with `test: true` is answered with `2xx` and ignored.
-2. The handler finds the order by `fulfillment_ref` = `data.order.id` together with `fulfillment_supplier = limblox`. An unknown order gets `2xx` and a log line.
+2. The handler finds the order by `fulfillment_ref` = `data.order.id` together with `fulfillment_supplier = limblox`. When no order has this number, it reads `GET /orders/{id}` and finds the order by its `externalId`. An order that is not ours gets `2xx` and a log line. When the read fails, the answer is `500`, so that Limblox sends the event again.
 3. The status in the event is never used. The guide says of an event:
 
 > `data.order` reports status when the event was sent.
 
   `Verified from official Limblox documentation` (guide, section Order webhooks)
 4. For an order in `processing`, the handler starts `FulfillOrderJob`, which reads `GET /orders/{id}`.
-5. For an order in `manual_review` with `delivery_unclear`, the handler reads `GET /orders/{id}` itself and uses the existing `completeReported()` or `failReported()` (`backend/app/Services/Orders/FulfillmentService.php:135-215`). So a late result arrives by itself.
-6. No table for events. The row lock and the status make every step safe to repeat.
+5. For an order in `manual_review`, and for one that an admin has settled, the handler reads `GET /orders/{id}` itself and uses the existing `completeReported()` or `failReported()` (`backend/app/Services/Orders/FulfillmentService.php:135-215`). So a late result arrives by itself, as long as Limblox sends an event.
+6. When the admin has read that nobody has the order, or has settled it, and Limblox is still working on it, `SupplierClient::reportUnderway()` queues an alert. The reason of a refused order becomes `delivery_unclear` only after that, so an event that is not final never hides the refusal. When the order is already `delivery_unclear`, the same method queues the message of the worker again if it was lost.
+   Two events can overlap: one saves the number of the order, but cannot queue its alert. The other one still goes through `settle()`, because a saved number does not prove that the admin was told. So it queues the alert, or gets a `500` too.
+7. When an alert cannot be queued, the answer is `500`. The number and the times of the retries of Limblox are not documented (L-5), so the alert can still be lost in a long outage. Then only the application log has it.
+8. No table for events. The row lock and the status make every step safe to repeat.
+
+**An order never moves between Topix and Limblox.** `Order::boundSupplier()` reads the first supplier from `fulfillment_supplier`, and after a refusal from the saved reference: a UUID is a key of Limblox, everything else is a reference of Topix. `SupplierClient::claim()` checks it under the row lock. So a new `ROBLOX_SUPPLIER_DRIVER` only counts for orders that nobody has got yet.
 
 Two additions in `FulfillmentService`, with optional arguments so that Topix keeps calling the methods without them:
 

@@ -10,7 +10,7 @@ use App\Models\Order;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Queues the messages to the admin about an order. A problem with the queue is only logged, and nothing is queued before
+ * Queues the messages to the admin about a paid or delivered order. The one about a failure is in AlertQueue. A problem with the queue is only logged, and nothing is queued before
  * the commit. So a message can never undo a payment or a delivery, and there is none about a payment that was undone.
  */
 class OrderNotificationService
@@ -27,14 +27,6 @@ class OrderNotificationService
         if (config('services.telegram.order_alerts')) {
             $this->queue($order, OrderNotification::Delivery);
         }
-    }
-
-    /**
-     * Cannot be switched off, because nothing else tells the admin about this order.
-     */
-    public function deliveryFailed(Order $order): void
-    {
-        $this->queue($order, OrderNotification::Delivery);
     }
 
     private function queue(Order $order, OrderNotification $notification): void
