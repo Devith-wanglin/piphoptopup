@@ -20,6 +20,7 @@ import { linksOf } from '../../utils/alerts';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { formatKhTime } from '../../utils/format';
 import { IssueSeverityBadge, IssueStatusBadge } from './ActionCenterBadges';
+import SupplierRoutingPanel from './SupplierRoutingPanel';
 
 const canAct = (status) => status === 'OPEN' || status === 'ACKNOWLEDGED';
 
@@ -32,6 +33,7 @@ export default function ActionCenterModal({ issueId, onChanged, onClose }) {
   const [error, setError] = useState(null);
   const [notice, setNotice] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [isRoutingOpen, setIsRoutingOpen] = useState(false);
   const detail = updated ?? fetched;
 
   const run = async (action, message, after) => {
@@ -116,6 +118,14 @@ export default function ActionCenterModal({ issueId, onChanged, onClose }) {
               <DetailList rows={rows} />
             </>
           )}
+          {detail.item_type === 'order' && detail.order?.id && ['processing', 'manual_review'].includes(detail.order.status) && (
+            <div className="space-y-2">
+              <Button size="small" variant="secondary" onClick={() => setIsRoutingOpen((previous) => !previous)}>
+                {isRoutingOpen ? kmAdmin.routing.close : kmAdmin.routing.open}
+              </Button>
+              {isRoutingOpen && <SupplierRoutingPanel orderId={detail.order.id} onChanged={onChanged} />}
+            </div>
+          )}
           {detail.status === 'OPEN' && (
             <div className="flex justify-end">
               <Button
@@ -171,18 +181,20 @@ export default function ActionCenterModal({ issueId, onChanged, onClose }) {
           {timeline.length === 0 ? (
             <p className="text-sm text-muted-foreground">{kmAdmin.actionCenter.labels.noTimeline}</p>
           ) : (
-            <ol aria-label={kmAdmin.actionCenter.labels.timeline} className="space-y-2 text-sm">
-              {timeline.map((entry) => (
-                <li key={entry.id} className="rounded-xl border border-slate-200 p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-semibold">{getTimelineKind(entry.kind)}</span>
-                    <span>{entry.actor}</span>
-                    <span className="text-muted-foreground">{formatKhTime(entry.created_at)}</span>
-                  </div>
-                  {entry.body && <p className="mt-1 break-words">{entry.body}</p>}
-                </li>
-              ))}
-            </ol>
+            <div className="max-h-[60vh] overflow-y-auto">
+              <ol aria-label={kmAdmin.actionCenter.labels.timeline} className="space-y-2 text-sm">
+                {timeline.map((entry) => (
+                  <li key={entry.id} className="rounded-xl border border-slate-200 p-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold">{getTimelineKind(entry.kind)}</span>
+                      <span>{entry.actor}</span>
+                      <span className="text-muted-foreground">{formatKhTime(entry.created_at)}</span>
+                    </div>
+                    {entry.body && <p className="mt-1 break-words">{entry.body}</p>}
+                  </li>
+                ))}
+              </ol>
+            </div>
           )}
           <div className="flex justify-end">
             <Button size="small" variant="secondary" disabled={isSaving} onClick={onClose}>

@@ -22,9 +22,21 @@ const COMPLETED = ok({
   data: { ...ORDER, status: 'completed', completed_at: '2025-01-01T13:00:00Z', transactions: [PAYMENT] },
 });
 const CHANGED = ok({ data: { order_number: ORDER.order_number, status: 'completed', updated_at: '2025-01-01T13:00:00Z' } });
+const ROUTING_NOT_AVAILABLE = ok({
+  data: {
+    enabled: true,
+    order: null,
+    eligibility: { eligible: false, code: null, reasons: [], message: null },
+    active_decision: null,
+    candidates: [],
+  },
+});
 
 const openOrder = async (answers) => {
-  const page = openAdmin('/admin/orders/7', answers);
+  const page = openAdmin('/admin/orders/7', {
+    'GET /orders/7/routing-candidates': [ROUTING_NOT_AVAILABLE],
+    ...answers,
+  });
   await screen.findByRole('heading', { name: 'TKH-20250101-0007' });
 
   return page;

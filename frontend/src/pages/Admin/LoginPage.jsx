@@ -15,6 +15,7 @@ export default function LoginPage() {
   const { state } = useLocation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [twoFactorCode, setTwoFactorCode] = useState('');
   const [error, setError] = useState(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -28,7 +29,13 @@ export default function LoginPage() {
     setIsLoggingIn(true);
     setError(null);
     try {
-      saveAdminSession(await login({ email, password }));
+      const credentials = { email, password };
+
+      if (twoFactorCode.trim() !== '') {
+        credentials.two_factor_code = twoFactorCode.trim();
+      }
+
+      saveAdminSession(await login(credentials));
     } catch (loginError) {
       setError(loginError);
       setIsLoggingIn(false);
@@ -58,6 +65,18 @@ export default function LoginPage() {
             value={password}
             onChange={setPassword}
           />
+          <div className="space-y-1">
+            <Field
+              id="two_factor_code"
+              label={kmAdmin.login.twoFactorLabel}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              value={twoFactorCode}
+              onChange={setTwoFactorCode}
+            />
+            <p className="text-sm text-slate-600">{kmAdmin.login.twoFactorHint}</p>
+          </div>
           {error && <Alert>{getErrorMessage(error)}</Alert>}
           <Button type="submit" isLoading={isLoggingIn}>
             {isLoggingIn ? kmAdmin.login.submitting : kmAdmin.login.submit}
