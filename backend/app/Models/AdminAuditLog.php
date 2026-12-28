@@ -33,10 +33,10 @@ class AdminAuditLog extends Model
      * @param  array<string, mixed>  $before
      * @param  array<string, mixed>  $after
      */
-    public static function record(string $action, Model $subject, array $before, array $after): void
+    public static function record(string $action, Model $subject, array $before, array $after, ?int $adminId = null): void
     {
         self::create([
-            'admin_id' => Auth::id(),
+            'admin_id' => $adminId ?? Auth::id(),
             'action' => $action,
             'subject_type' => $subject->getTable(),
             'subject_id' => $subject->getKey(),
