@@ -1625,6 +1625,87 @@
               }
             },
             {
+              "name": "Action Center Summary",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('has counts', () => pm.expect(pm.response.json().data).to.have.keys('active', 'open', 'acknowledged', 'by_severity', 'by_item_type', 'by_type'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/admin/action-center/summary",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "action-center",
+                    "summary"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "Action Center Issues",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('has issues', () => pm.expect(pm.response.json().data).to.be.an('array'));",
+                      "pm.test('has pages', () => pm.expect(pm.response.json().meta).to.have.keys('current_page', 'per_page', 'total', 'last_page'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/admin/action-center/issues?status=ACTIVE&per_page=5",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "action-center",
+                    "issues"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "ACTIVE"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "5"
+                    }
+                  ]
+                }
+              }
+            },
+            {
               "name": "Logout",
               "event": [
                 {
