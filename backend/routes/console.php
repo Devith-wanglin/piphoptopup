@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+use App\Jobs\PruneInventoryJob;
+use App\Services\Inventory\StockSyncService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -19,3 +21,12 @@ foreach (['payments:poll-pending', 'topix:poll-pending'] as $command) {
         // With the default of 24 hours, one killed run would stop all payment checks for a day.
         ->withoutOverlapping(10);
 }
+
+// Only queues a job. A request to a supplier in here would make the payment checks above wait.
+Schedule::call(fn () => app(StockSyncService::class)->dispatchDue())
+    ->name('inventory:dispatch-due')
+    ->everyMinute()
+    ->when(fn (): bool => config('inventory.sync_enabled'))
+    ->withoutOverlapping(10);
+
+Schedule::job(new PruneInventoryJob)->name('inventory:prune')->dailyAt('04:10')->timezone('Asia/Phnom_Penh');

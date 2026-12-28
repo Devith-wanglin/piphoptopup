@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\InventoryController as AdminInventoryController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
@@ -61,5 +62,12 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/suppliers', [AdminSupplierController::class, 'index']);
         Route::get('/inventory/mappings', [AdminSupplierController::class, 'mappings']);
         Route::patch('/inventory/mappings/{id}', [AdminSupplierController::class, 'updateMapping']);
+        Route::get('/inventory/summary', [AdminInventoryController::class, 'summary']);
+        Route::get('/inventory/items', [AdminInventoryController::class, 'items']);
+        Route::get('/inventory/history', [AdminInventoryController::class, 'history']);
+        Route::get('/inventory/trends', [AdminInventoryController::class, 'trends']);
+        Route::get('/suppliers/{code}/runs', [AdminInventoryController::class, 'runs']);
+        // The limit is per supplier, see AppServiceProvider.
+        Route::post('/suppliers/{code}/refresh', [AdminInventoryController::class, 'refresh'])->middleware('throttle:inventory-refresh');
     });
 });
