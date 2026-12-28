@@ -57,6 +57,8 @@ No component contains Khmer words of its own.
 | how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 5–60 វិនាទី • ចូលគណនីភ្លាមៗ` | | Badge on "Robux Send". The owner chose the old badge word for word. The new badge follows Limblox Instant Transfer and waits for the owner's approval (O-11 in `Docs/integrations/limblox/10-unresolved-questions-and-risks.md`) |
 | what a Robux customer reads before paying | No `Gamepass` and no `Pending` any more. Four points: the username, Roblox's one-time age check, the receive limit with and without 2-Step Verification (5,000 a day / 10,000 a month with it, 500 / 1,000 without), and that we check with Roblox before the payment whether the account can receive this amount | | `km.robux` in `km.js`, shown by `RobuxNotice.jsx`. With Topix these texts were rules of Topix |
 | how the order page talks about Robux in progress | `km.robux.pending`: the Robux enter the account in 5 to 60 seconds and can be used at once | | Shown while an order is `paid`, `processing` or `completed`. The key name is old; the text describes Limblox Instant Transfer |
+| when a package is out of stock | `OUT_OF_STOCK`: `កញ្ចប់នេះអស់ពីស្តុកហើយ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង ឬព្យាយាមម្ដងទៀតពេលក្រោយ។` | | `km.errors`. Never the name of the supplier |
+| when the stock cannot be checked | `SUPPLIER_CHECK_UNAVAILABLE`: `ឥឡូវនេះយើងមិនអាចពិនិត្យស្តុករបស់កញ្ចប់នេះបានទេ។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។` | | `km.errors`. Never the name of the supplier |
 | after a wrong or refused account | `ACCOUNT_NOT_ELIGIBLE`: the account cannot receive Robux now (age check). `ACCOUNT_RECEIVE_LIMIT`: the account reached the amount of Robux it can receive now | | `km.errors`, by the error code of the API |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
@@ -86,6 +88,7 @@ No component contains Khmer words of its own.
 | mapping: unverified, verified, disabled | `មិនទាន់ផ្ទៀងផ្ទាត់`, `បានផ្ទៀងផ្ទាត់`, `បានបិទ` |
 | stock that all customers of LimbLox share | `ស្តុករួម`. Never write it as a number of packages |
 | stock status | `មានស្តុក`, `ជិតអស់ស្តុក`, `អស់ពីស្តុក`, `មិនដឹងស្តុក`, `ពិនិត្យមិនបាន` |
+| stock could not be checked before sending a paid order | `មិនអាចពិនិត្យស្តុកបាន` |
 | supplier API health | `ដំណើរការល្អ`, `មានបញ្ហាខ្លះ`, `ប្រើមិនបាន`, `មិនដឹង` |
 | fresh, stale | `ទិន្នន័យថ្មី`, `ទិន្នន័យចាស់` |
 | to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |

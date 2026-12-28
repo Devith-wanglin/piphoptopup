@@ -6,8 +6,10 @@ namespace App\Services\Supplier;
 
 use App\Enums\AdminAlert;
 use App\Exceptions\DeliveryUnavailableException;
+use App\Exceptions\OutOfStockException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
+use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\PinSupplierInterface;
 use App\Interfaces\SupplierInterface;
@@ -73,6 +75,8 @@ class RobloxPinDriver implements SupplierInterface
             if ($value === null || $this->pins->countAvailable($value) === 0) {
                 ($supplier ?? throw $this->outOfStock($value))->assertCanBuy($package);
             }
+        } catch (OutOfStockException|SupplierCheckUnavailableException|PinOutOfStockException $e) {
+            throw $e;
         } catch (Throwable $e) {
             if ($e instanceof PermanentSupplierException && $e->reason === PermanentSupplierException::OUT_OF_STOCK) {
                 throw new PinOutOfStockException;

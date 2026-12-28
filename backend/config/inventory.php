@@ -7,6 +7,10 @@ return [
     // Whether the scheduler checks the stock of the suppliers. The button in the admin panel works without it.
     'sync_enabled' => (bool) env('INVENTORY_SYNC_ENABLED', false),
 
+    // Before the QR of an order and before an order is sent to a supplier: off does nothing, log only writes
+    // inventory.guard to the log, enforce blocks. Start with log and look at the log before enforce.
+    'guard' => env('INVENTORY_GUARD', 'off'),
+
     // Every number is in minutes. After a failure, the wait starts at `retry` and doubles up to `max_retry`.
     // The data is old after `fresh`, which leaves room for at least one missed check.
     'suppliers' => [

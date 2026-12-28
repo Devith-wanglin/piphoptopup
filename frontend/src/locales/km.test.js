@@ -79,6 +79,8 @@ describe('error messages', () => {
     'ORDER_ALREADY_PAID',
     'ORDER_EXPIRED',
     'PIN_OUT_OF_STOCK',
+    'OUT_OF_STOCK',
+    'SUPPLIER_CHECK_UNAVAILABLE',
     'DELIVERY_UNAVAILABLE',
     'ACCOUNT_BANNED',
     'ACCOUNT_NOT_ELIGIBLE',
@@ -92,6 +94,12 @@ describe('error messages', () => {
     expect(km.errors[code]).not.toBe(km.errors.SERVER_ERROR);
   });
 
+  // A customer must never learn who the supplier is, nor see an internal error.
+  it.each(['OUT_OF_STOCK', 'SUPPLIER_CHECK_UNAVAILABLE'])('never name a supplier or an internal problem in %s', (code) => {
+    expect(km.errors[code]).toMatch(/\p{Script=Khmer}/u);
+    expect(km.errors[code]).not.toMatch(/[A-Za-z]/);
+  });
+
   it('never show the English text of an unknown error', () => {
     expect(getErrorMessage({ code: 'NEW_CODE', message: 'English text' })).toBe(km.errors.SERVER_ERROR);
   });
@@ -103,7 +111,7 @@ describe('codes in the admin panel', () => {
     ['payment', ['verified', 'late_payment', 'duplicate_payment', 'amount_mismatch']],
     ['delivery', ['success', 'failed', 'api_direct', 'pin_stock']],
     ['PIN', ['available', 'reserved', 'used', 'void']],
-    ['failure', ['payment_expired', 'supplier_failed', 'out_of_stock', 'unsupported_value', 'delivery_unclear']],
+    ['failure', ['payment_expired', 'supplier_failed', 'out_of_stock', 'supplier_check_unavailable', 'unsupported_value', 'delivery_unclear']],
   ])('have a Khmer text for every %s', (_, codes) => {
     expect(codes.filter((code) => !/\p{Script=Khmer}/u.test(formatCode(code)))).toEqual([]);
   });

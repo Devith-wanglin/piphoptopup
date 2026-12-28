@@ -179,6 +179,7 @@ project/
 │   │   │   ├── Inventory/
 │   │   │   │   ├── SupplierCapabilities.php # What each supplier can tell us, with the evidence
 │   │   │   │   ├── SupplierMappingService.php # Links packages to the products of the suppliers
+│   │   │   │   ├── SellabilityGuard.php    # Decides if a package can be sold (INVENTORY_GUARD: off, log, enforce)
 │   │   │   │   ├── SupplierStockReader.php # Asks a supplier about its stock, one short request
 │   │   │   │   ├── StockSyncService.php     # Runs, locks, status, health and changes
 │   │   │   │   └── StockMonitorService.php  # Reads the stock for the admin panel
@@ -438,12 +439,13 @@ The worker reads the settings and the code only when it starts. After a change i
 
 **`FulfillOrderJob` steps:**
 1. Lock the order. Continue only when it is `paid` or `processing`, and set `processing`. An order with any other status is not delivered, so running the job again never delivers twice. When it is in `manual_review` and its message is neither at Telegram nor in the queue, the job queues that message. If that fails, the job fails and tries again.
-2. Call `SmileOneService::fulfill()`, or `RobloxPinDriver::fulfill()` for a gift card, outside the transaction. Record the try in `fulfillment_attempts`.
-3. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
-4. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
-5. A `DeliveryPendingException` means that the supplier has the order and is still working on it. The job goes back into the queue and asks again after 1, 2, 3, 5, 10, 15 and 20 minutes. After that, the supplier takes too long and the order counts as failed.
-6. A `DeliveryReportedLaterException` means that the supplier has the order and tells us the result by itself (Topix). The job ends, and the order stays in `processing`. `TopixOrderService` settles it with the webhook or with `topix:poll-pending`, under the same row lock. For a gift card, it reads the code from Topix first. Without the code, the order stays open.
-7. After the final failure, the order becomes `manual_review`, and `SendOrderTelegramNotificationJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock` or `unsupported_value`, and nothing was delivered.
+2. `SellabilityGuard::assertCanSubmit()` checks the stock again, unless the order was already sent or claimed. A blocked order throws a `PermanentSupplierException` and goes to `manual_review` (`out_of_stock` or `supplier_check_unavailable`) without any supplier request.
+3. Call `SmileOneService::fulfill()`, or `RobloxPinDriver::fulfill()` for a gift card, outside the transaction. Record the try in `fulfillment_attempts`.
+4. Lock the order again, then set `completed`, `supplier_ref` and `completed_at`. A reserved PIN becomes `used` in the same transaction.
+5. An exception leads to another try, at most 3 in total. A `PermanentSupplierException` (for example a rejected key, a wrong SKU or no PIN left) skips the remaining tries.
+6. A `DeliveryPendingException` means that the supplier has the order and is still working on it. The job goes back into the queue and asks again after 1, 2, 3, 5, 10, 15 and 20 minutes. After that, the supplier takes too long and the order counts as failed.
+7. A `DeliveryReportedLaterException` means that the supplier has the order and tells us the result by itself (Topix). The job ends, and the order stays in `processing`. `TopixOrderService` settles it with the webhook or with `topix:poll-pending`, under the same row lock. For a gift card, it reads the code from Topix first. Without the code, the order stays open.
+8. After the final failure, the order becomes `manual_review`, and `SendOrderTelegramNotificationJob` is queued. `failure_reason` is `delivery_unclear` while a supplier has the order or may have it. Otherwise it is `supplier_failed`, `out_of_stock`, `supplier_check_unavailable` or `unsupported_value`, and nothing was delivered.
 
 `PaymentConfirmationService` queues `FulfillOrderJob` inside its database transaction. If queueing fails, the payment rolls back, and the next poll or webhook retry confirms it. If the job starts early, step 1 waits for the commit.
 
@@ -533,6 +535,7 @@ interface SupplierInterface {
     public function fulfill(Order $order): array;        // returns { success, supplier_ref, cost_usd? }
 }
 ```
+- **Customer out-of-stock protection** (`SellabilityGuard`, `INVENTORY_GUARD=off|log|enforce`, default `off`): a package is checked before the QR is created and again before an order is sent to a supplier. It reads `supplier_products` through the mapping of the delivering supplier (`verified` only). Topix: a listed product in a fresh price list is sold; only a missing one is `OUT_OF_STOCK`; old or failed data is `SUPPLIER_CHECK_UNAVAILABLE`. LimbLox: a fresh pool decides by its number; stale or failed data is decided by the live quote. In `log` mode it only writes `inventory.guard`. See `Docs/API-CONTRACT.md`, 7.1.
 - `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB. Gift cards do not go through `SmileOneService`, see `RobloxPinDriver` below. `supplierNameFor()` returns `ROBLOX_SUPPLIER_DRIVER` (`limblox`, `topix` or `mock`) for Robux Send (`robux_viaid:`) when it is set, and `SUPPLIER_DRIVER` for everything else; `fulfill()` and `driverFor()` both use it. Limblox can deliver only `roblox`, so a wrong global `SUPPLIER_DRIVER=limblox` refuses MLBB and Free Fire before the payment.
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - `TopixSupplierDriver` follows the public documentation of Topix. Two of its answers are special: 409 means that Topix already has this order, and a success only means that Topix has accepted it. The result comes later (Section 7, step 6).
@@ -575,6 +578,8 @@ SupplierInterface
 ```env
 # App
 SERVICE_MODE=mock                # mock | live; mock does not start with a real driver. Empty = mock, except in production
+INVENTORY_SYNC_ENABLED=false     # scheduler checks the stock of Topix and LimbLox
+INVENTORY_GUARD=off              # off | log | enforce; customer out-of-stock guard before the QR and before sending
 APP_NAME=TopUpKH
 APP_ENV=local
 APP_KEY=

@@ -14,6 +14,7 @@ use App\Exceptions\PinOutOfStockException;
 use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
+use App\Services\Inventory\SellabilityGuard;
 use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
@@ -40,6 +41,7 @@ class FulfillmentService
         private readonly PinStockService $pins,
         private readonly OrderNotificationService $notifications,
         private readonly AlertQueue $alerts,
+        private readonly SellabilityGuard $sellability,
     ) {}
 
     /**
@@ -63,6 +65,10 @@ class FulfillmentService
 
             return;
         }
+
+        // Before anything is sent: paid orders whose package is out of stock, or that cannot be checked, wait for an admin.
+        // No supplier call and no claim has happened, so an admin can still deliver or route it by hand.
+        $this->sellability->assertCanSubmit($started);
 
         // The supplier call stays outside the transactions so that no database lock waits on the network.
         $this->complete($started, $this->deliver($started));
