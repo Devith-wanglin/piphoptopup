@@ -1,0 +1,170 @@
+# LIVE MODE: with real drivers in backend/.env, customers pay real money and the suppliers are paid real money.
+# Development uses docker-compose.yml. This file never starts by itself: it needs its name and SERVICE_MODE=live.
+#   SERVICE_MODE=live docker compose -f docker-compose.live.yml up -d
+# All ports are only on 127.0.0.1. Redis has no password here, and whoever can write to it can queue jobs.
+name: docker
+
+services:
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: topup_nginx
+    ports:
+      - "127.0.0.1:80:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ../backend:/var/www/backend:ro
+    depends_on:
+      - php
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  php:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    container_name: topup_php
+    # On Windows, PHP needs 3 seconds to look at every file for changes, and by default it does that every 2 seconds.
+    # So a change of the code is seen after 10 seconds, or at once after `docker compose restart php`.
+    command: php-fpm -d opcache.revalidate_freq=10
+    volumes:
+      - ../backend:/var/www/backend
+    environment:
+      - SERVICE_MODE=${SERVICE_MODE:?live mode uses real money. Set SERVICE_MODE=live to start it}
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=${DB_DATABASE:-topupkh}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  queue:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    container_name: topup_queue
+    command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
+    volumes:
+      - ../backend:/var/www/backend
+    environment:
+      - SERVICE_MODE=${SERVICE_MODE:?live mode uses real money. Set SERVICE_MODE=live to start it}
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=${DB_DATABASE:-topupkh}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    container_name: topup_scheduler
+    # A new PHP process every minute reads backend/.env again. schedule:work would give every run the settings from the
+    # start of the container: after a change to BAKONG_DRIVER=real, it would still ask the mock for payments.
+    # A stop can kill a run that holds the overlap lock, and then nobody would ask about payments for 10 minutes. So the first
+    # command releases it.
+    command: sh -c 'php artisan schedule:clear-cache; while true; do php artisan schedule:run; sleep 1; done'
+    init: true
+    volumes:
+      - ../backend:/var/www/backend
+    environment:
+      - SERVICE_MODE=${SERVICE_MODE:?live mode uses real money. Set SERVICE_MODE=live to start it}
+      - DB_HOST=mysql
+      - DB_PORT=3306
+      - DB_DATABASE=${DB_DATABASE:-topupkh}
+      - DB_USERNAME=${DB_USERNAME:-root}
+      - DB_PASSWORD=${DB_PASSWORD:-secret}
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - QUEUE_CONNECTION=redis
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: topup_mysql
+    ports:
+      - "127.0.0.1:3306:3306"
+    environment:
+      - MYSQL_DATABASE=${DB_DATABASE:-topupkh}
+      - MYSQL_ROOT_PASSWORD=${DB_PASSWORD:-secret}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_PASSWORD:-secret}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: topup_redis
+    ports:
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks:
+      - app_net
+    restart: unless-stopped
+
+  node:
+    image: node:20-alpine
+    container_name: topup_node
+    working_dir: /app
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
+    ports:
+      - "127.0.0.1:5173:5173"
+    environment:
+      - VITE_API_BASE_URL=/api
+    volumes:
+      - ../frontend:/app
+      - node_modules:/app/node_modules
+    networks:
+      - app_net
+    restart: unless-stopped
+
+networks:
+  app_net:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:
+  node_modules:

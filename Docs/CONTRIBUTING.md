@@ -15,7 +15,7 @@ Dependabot opens pull requests with package updates every Monday. They need the 
 
 ## Checks before a push
 
-Start the development containers (`docker compose up -d` in `docker/`), then run in `docker/`:
+Start the development containers in mock mode (`docker compose up -d` in `docker/`, see Section 11 of `Docs/ARCHITECTURE.md` for the first start), then run in `docker/`:
 
 ```bash
 docker compose exec php php artisan test
@@ -39,7 +39,7 @@ They run for every pull request, also for a draft, and for every push to `main`.
 |---|---|---|
 | `backend` | `.github/workflows/backend.yml` | PHP 8.4, MySQL 8 and Redis: `composer install`, migrations, `/healthz`, tests, Pint |
 | `frontend` | `.github/workflows/frontend.yml` | Node 20: `npm ci`, lint, tests, build |
-| `guard` | `.github/workflows/guard.yml` | Fails on conflict markers, on tracked `.env`, `*.pem` and `*.p12` files, and on text that looks like a secret |
+| `guard` | `.github/workflows/guard.yml` | Fails on conflict markers, on tracked `.env`, `*.pem` and `*.p12` files, on text that looks like a secret, and on a development setup that could reach a real service (`docker/check-compose.php`) |
 
 - The tests use SQLite in memory (`backend/phpunit.xml`), also on GitHub. Only the migrations and `/healthz` use MySQL. SQLite has no row locks, so test code with `lockForUpdate()` against MySQL by hand.
 - The workflows have no path filter on purpose. A required check that a path filter skips stays "pending" and blocks the merge.
@@ -49,6 +49,7 @@ They run for every pull request, also for a draft, and for every push to `main`.
 - **Conflict markers:** open the file, keep the right lines, remove the markers and run the tests again.
 - **An `.env`, `*.pem` or `*.p12` file:** `git rm --cached <file>` takes it out of Git and keeps it on your disk. Then replace every secret in it, as described in the next point.
 - **A secret:** removing it in a new commit is not enough, because Git keeps the old version. Create a new one at the provider, cancel the old one, and leave the value empty in the example files. `APP_KEY` is special: PIN codes are encrypted with it, so talk to the owner before you replace the one of production.
+- **The development setup:** the message names the rule. `docker/docker-compose.yml` must stay in mock mode. Settings for real services belong only into `docker/docker-compose.live.yml`.
 
 `guard` only looks at the current files, not at older commits, and it only knows some kinds of secrets. Read your own diff as well.
 

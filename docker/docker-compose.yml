@@ -1,165 +1,183 @@
-# Development only. MySQL, Redis and the API are published on 127.0.0.1, so no other device in the network can reach them.
-# Redis has no password here, and whoever can write to it can queue jobs. Only the Vite port (5173) is open to the network,
-# for tests on a phone. Vite sends /api to nginx, so such a phone can use the API and the admin login too.
+# Development in MOCK MODE: no real payment, order or Telegram message is possible. For real services, see
+# docker-compose.live.yml. docker/check-compose.php checks the rules of this file in CI:
+# - Nothing here comes from the shell or from backend/.env. The containers see backend/.env.example in its place.
+# - "app" has no way to the internet. Only nginx is also in "edge", to publish the ports, and it removes its own way out.
+# - Only the two install services, which run no code of the app, can download. They start only by name:
+#     docker compose run --rm composer-install
+#     docker compose run --rm npm-install
+name: piphoptopup-mock
+
+# A container with code of the app does not start when it has a default route, so a wrong network cannot stay unnoticed.
+x-offline: &offline
+  entrypoint: ["sh", "-c", "awk '$$2 == \"00000000\" { exit 1 }' /proc/net/route && exec \"$$@\"", "offline"]
+
+x-php: &php
+  <<: *offline
+  build:
+    context: ./php
+    dockerfile: Dockerfile
+  volumes: &backend
+    - ../backend:/var/www/backend
+    - ../backend/.env.example:/var/www/backend/.env:ro
+  environment:
+    SERVICE_MODE: mock
+    # Not a secret: it only encrypts invented data.
+    APP_KEY: mock-mode-key-not-a-real-secret!
+    # A cached config of another mode must not count here.
+    APP_CONFIG_CACHE: /tmp/mock-config.php
+    BAKONG_DRIVER: mock
+    BAKONG_MOCK_PAID: "false"
+    SUPPLIER_DRIVER: mock
+    ROBLOX_SUPPLIER_DRIVER: mock
+    ROBLOX_PIN_DRIVER: mock
+    ROBLOX_PIN_SUPPLIER: stock
+    MLBB_LOOKUP_DRIVER: mock
+    FREE_FIRE_LOOKUP_DRIVER: mock
+    ROBLOX_LOOKUP_DRIVER: mock
+    TOPIX_ALLOW_MOCK_PAYMENTS: "false"
+    TG_DRIVER: log
+    DB_CONNECTION: mysql
+    DB_HOST: mysql
+    DB_PORT: "3306"
+    DB_DATABASE: topupkh_mock
+    DB_USERNAME: topupkh_mock
+    DB_PASSWORD: mock-only
+    REDIS_HOST: redis
+    REDIS_PORT: "6379"
+    QUEUE_CONNECTION: redis
+  depends_on:
+    mysql:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  networks:
+    - app
+  restart: unless-stopped
+
 services:
 
   nginx:
     image: nginx:1.25-alpine
-    container_name: topup_nginx
+    # Without a default route it cannot reach the internet, but still answers this computer. If that fails, it does not start.
+    # Turning off "ip_masquerade" for the network is not enough: Docker Desktop still lets the container out.
+    # Only these commands have capabilities. nginx itself runs as the user "nginx" with none, so it cannot add a route again.
+    command: >-
+      sh -c 'ip route del default && ! ip route | grep -q default
+      && exec su -s /bin/sh nginx -c "exec nginx -e stderr -g \"daemon off;\""'
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_ADMIN
+      - SETGID
+      - SETUID
+    security_opt:
+      - no-new-privileges:true
     ports:
       - "127.0.0.1:80:80"
+      - "127.0.0.1:5173:5173"
     volumes:
-      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
-      - ../backend:/var/www/backend:ro
+      - ./nginx/mock.conf:/etc/nginx/nginx.conf:ro
+      - ../backend/public:/var/www/backend/public:ro
     depends_on:
       - php
+      - node
     networks:
-      - app_net
+      - app
+      - edge
     restart: unless-stopped
 
   php:
-    build:
-      context: ./php
-      dockerfile: Dockerfile
-    container_name: topup_php
-    # On Windows, PHP needs 3 seconds to look at every file for changes, and by default it does that every 2 seconds.
-    # So a change of the code is seen after 10 seconds, or at once after `docker compose restart php`.
+    <<: *php
+    # PHP looks for changed files every 10 seconds, because that is slow on Windows. `docker compose restart php` is faster.
     command: php-fpm -d opcache.revalidate_freq=10
-    volumes:
-      - ../backend:/var/www/backend
-    environment:
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - DB_DATABASE=${DB_DATABASE:-topupkh}
-      - DB_USERNAME=${DB_USERNAME:-root}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - QUEUE_CONNECTION=redis
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - app_net
-    restart: unless-stopped
 
   queue:
-    build:
-      context: ./php
-      dockerfile: Dockerfile
-    container_name: topup_queue
+    <<: *php
     command: php artisan queue:work --queue=high,default,low --tries=3 --timeout=60 --sleep=1
-    volumes:
-      - ../backend:/var/www/backend
-    environment:
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - DB_DATABASE=${DB_DATABASE:-topupkh}
-      - DB_USERNAME=${DB_USERNAME:-root}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - QUEUE_CONNECTION=redis
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - app_net
-    restart: unless-stopped
 
   scheduler:
-    build:
-      context: ./php
-      dockerfile: Dockerfile
-    container_name: topup_scheduler
-    # A new PHP process every minute reads backend/.env again. schedule:work would give every run the settings from the
-    # start of the container: after a change to BAKONG_DRIVER=real, it would still ask the mock for payments.
-    # A stop can kill a run that holds the overlap lock, and then nobody would ask about payments for 10 minutes. So the first
-    # command releases it.
+    <<: *php
+    # A stop can kill a run that holds the overlap lock. So the first command releases it.
     command: sh -c 'php artisan schedule:clear-cache; while true; do php artisan schedule:run; sleep 1; done'
     init: true
-    volumes:
-      - ../backend:/var/www/backend
-    environment:
-      - DB_HOST=mysql
-      - DB_PORT=3306
-      - DB_DATABASE=${DB_DATABASE:-topupkh}
-      - DB_USERNAME=${DB_USERNAME:-root}
-      - DB_PASSWORD=${DB_PASSWORD:-secret}
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - QUEUE_CONNECTION=redis
-    depends_on:
-      mysql:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - app_net
-    restart: unless-stopped
 
   mysql:
     image: mysql:8.0
-    container_name: topup_mysql
-    ports:
-      - "127.0.0.1:3306:3306"
     environment:
-      - MYSQL_DATABASE=${DB_DATABASE:-topupkh}
-      - MYSQL_ROOT_PASSWORD=${DB_PASSWORD:-secret}
+      MYSQL_DATABASE: topupkh_mock
+      MYSQL_USER: topupkh_mock
+      MYSQL_PASSWORD: mock-only
+      MYSQL_ROOT_PASSWORD: mock-only
     volumes:
-      - mysql_data:/var/lib/mysql
+      - mock_mysql_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-p${DB_PASSWORD:-secret}"]
+      # With 127.0.0.1, it fails until the setup of an empty database is over. That setup only listens on a socket.
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-pmock-only"]
       interval: 10s
       timeout: 5s
       retries: 5
-      start_period: 30s
+      start_period: 60s
     networks:
-      - app_net
+      - app
     restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: topup_redis
-    ports:
-      - "127.0.0.1:6379:6379"
     volumes:
-      - redis_data:/data
+      - mock_redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 3s
       retries: 5
     networks:
-      - app_net
+      - app
     restart: unless-stopped
 
   node:
+    <<: *offline
     image: node:20-alpine
-    container_name: topup_node
     working_dir: /app
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
-    ports:
-      # Open to the network on purpose, see the top of this file.
-      - "5173:5173"
+    command: npm run dev -- --host 0.0.0.0
     environment:
-      - VITE_API_BASE_URL=/api
+      VITE_API_BASE_URL: /api
     volumes:
       - ../frontend:/app
-      - node_modules:/app/node_modules
+      - mock_node_modules:/app/node_modules
     networks:
-      - app_net
+      - app
     restart: unless-stopped
 
+  composer-install:
+    profiles: [setup]
+    build:
+      context: ./php
+      dockerfile: Dockerfile
+    command: composer install --no-scripts --no-interaction
+    volumes: *backend
+    networks:
+      - setup
+
+  npm-install:
+    profiles: [setup]
+    image: node:20-alpine
+    working_dir: /app
+    command: npm install
+    volumes:
+      - ../frontend:/app
+      - mock_node_modules:/app/node_modules
+    networks:
+      - setup
+
 networks:
-  app_net:
-    driver: bridge
+  app:
+    internal: true
+    enable_ipv6: false
+  edge:
+    enable_ipv6: false
+  setup:
 
 volumes:
-  mysql_data:
-  redis_data:
-  node_modules:
+  mock_mysql_data:
+  mock_redis_data:
+  mock_node_modules:

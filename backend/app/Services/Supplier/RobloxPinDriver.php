@@ -19,6 +19,7 @@ use App\Services\Roblox\PinStockService;
 use App\Services\Roblox\Suppliers\FazerCardsPinSupplier;
 use App\Services\Roblox\Suppliers\TopixPinSupplier;
 use App\Services\Suppliers\TopixCatalog;
+use App\Support\ServiceMode;
 use Illuminate\Contracts\Container\Container;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -146,6 +147,10 @@ class RobloxPinDriver implements SupplierInterface
      */
     private function valueOf(Package $package): ?int
     {
+        // Cards in Robux always come from the real Topix, whatever SUPPLIER_DRIVER says. So mock mode sells no gift cards.
+        if (ServiceMode::isMock()) {
+            throw new PermanentSupplierException('Gift cards are blocked in mock mode (SERVICE_MODE).');
+        }
         if (TopixCatalog::isGiftCard($package->primary_sku)) {
             return null;
         }
