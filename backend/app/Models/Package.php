@@ -58,6 +58,14 @@ class Package extends Model
     }
 
     /**
+     * @return HasMany<PackageSupplierMapping, $this>
+     */
+    public function supplierMappings(): HasMany
+    {
+        return $this->hasMany(PackageSupplierMapping::class);
+    }
+
+    /**
      * @return HasMany<Order, $this>
      */
     public function orders(): HasMany

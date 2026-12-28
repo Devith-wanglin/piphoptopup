@@ -9,7 +9,6 @@ use App\Exceptions\DeliveryPendingException;
 use App\Jobs\FulfillOrderJob;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
-use Closure;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Http\Client\Factory;
@@ -26,6 +25,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\FakesLimblox;
 use Tests\Support\FakesTopix;
+use Tests\Support\RacesProcesses;
 use Tests\TestCase;
 
 /**
@@ -35,7 +35,7 @@ use Tests\TestCase;
  */
 class WebhookAlertRaceTest extends TestCase
 {
-    use CreatesRobloxOrders, DatabaseMigrations, FakesLimblox, FakesTopix;
+    use CreatesRobloxOrders, DatabaseMigrations, FakesLimblox, FakesTopix, RacesProcesses;
 
     private const int REPORTS = 4;
 
@@ -460,51 +460,5 @@ class WebhookAlertRaceTest extends TestCase
     private function jobs(): int
     {
         return Queue::connection($this->store)->size('high');
-    }
-
-    /**
-     * Runs every callback in a process of its own, all from the same moment.
-     *
-     * @param  list<Closure(): int>  $callbacks
-     * @return list<int|null> what they return, or null for a process that was killed
-     */
-    private function race(array $callbacks): array
-    {
-        DB::disconnect();
-        $startAt = microtime(true) + 0.3;
-        $pipes = [];
-
-        foreach ($callbacks as $callback) {
-            [$read, $write] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
-
-            if (pcntl_fork() === 0) {
-                fclose($read);
-                DB::reconnect();
-                // Two processes on one connection would read the answers of each other.
-                array_map($this->app['redis']->purge(...), ['default', 'cache']);
-                time_sleep_until($startAt);
-                fwrite($write, (string) $callback());
-                // Without the shutdown code of PHPUnit.
-                $this->stop();
-            }
-            fclose($write);
-            $pipes[] = $read;
-        }
-
-        $answers = array_map(function ($pipe): ?int {
-            $answer = stream_get_contents($pipe);
-
-            return $answer === '' ? null : (int) $answer;
-        }, $pipes);
-        while (pcntl_wait($status) > 0);
-        DB::reconnect();
-
-        return $answers;
-    }
-
-    private function stop(): never
-    {
-        posix_kill(getmypid(), SIGKILL);
-        exit;
     }
 }

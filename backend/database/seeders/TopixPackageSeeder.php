@@ -7,6 +7,7 @@ namespace Database\Seeders;
 use App\Exceptions\SupplierException;
 use App\Models\Game;
 use App\Models\Package;
+use App\Services\Inventory\SupplierMappingService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
 use Illuminate\Database\Seeder;
@@ -30,7 +31,7 @@ class TopixPackageSeeder extends Seeder
      */
     private const array FIRST_TOP_UP_SKUS = ['mlbb:55', 'mlbb:165', 'mlbb:275', 'mlbb:565'];
 
-    public function run(TopixService $topix): void
+    public function run(TopixService $topix, SupplierMappingService $mappings): void
     {
         if (config('services.supplier.driver') !== TopixService::SUPPLIER) {
             $this->command->error('SUPPLIER_DRIVER is not topix, so nobody could deliver these packages.');
@@ -65,6 +66,8 @@ class TopixPackageSeeder extends Seeder
                 $result['switched_off'],
             ));
         }
+
+        $mappings->syncAll();
     }
 
     private function topixDeliversRobux(): bool
