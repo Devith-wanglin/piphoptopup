@@ -104,12 +104,12 @@ class SupplierRoutingTest extends TestCase
             ->assertStatus(403)
             ->assertJsonPath('error.code', 'ROUTING_2FA_REQUIRED');
 
-        $owner->update(['two_factor_confirmed_at' => null]);
+        $owner->forceFill(['two_factor_confirmed_at' => null])->save();
         $this->candidatesFor($order->id, $this->tokenFor($owner->fresh(), ['admin', 'owner:2fa']))
             ->assertStatus(403)
             ->assertJsonPath('error.code', 'ROUTING_2FA_REQUIRED');
 
-        $owner->update(['two_factor_confirmed_at' => now()]);
+        $owner->forceFill(['two_factor_confirmed_at' => now()])->save();
         $this->decide($order->id, ['supplier' => 'limblox', 'package_supplier_mapping_id' => 1, 'confirmed' => true], $this->tokenFor($owner->fresh(), ['admin']))
             ->assertStatus(403)
             ->assertJsonPath('error.code', 'ROUTING_2FA_REQUIRED');

@@ -78,5 +78,19 @@ jobs:
       - name: Run the tests
         run: php artisan test
 
+      # These use real processes and row locks, so they need MySQL 8 and Redis. The same tests skip on SQLite.
+      - name: Run the MySQL 8 and Redis concurrency tests
+        env:
+          RACE_STORE: redis
+        run: |
+          vendor/bin/phpunit -c phpunit.mysql.xml \
+            tests/Feature/Services/ActionCenterRaceTest.php \
+            tests/Feature/Services/AlertOutboxRaceTest.php \
+            tests/Feature/Services/SellabilityRaceTest.php \
+            tests/Feature/Services/StockSyncRaceTest.php \
+            tests/Feature/Services/SupplierMappingRaceTest.php \
+            tests/Feature/Services/SupplierRoutingRaceTest.php \
+            tests/Feature/Webhook/WebhookAlertRaceTest.php
+
       - name: Check the code style
         run: ./vendor/bin/pint --test

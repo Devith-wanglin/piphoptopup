@@ -23,7 +23,7 @@ class PromoteOwnerCommand extends Command
             return self::FAILURE;
         }
 
-        $admin->update(['is_owner' => true]);
+        $admin->forceFill(['is_owner' => true])->save();
         // An older login has no `owner:2fa` ability. The owner logs in again, with 2FA once it is confirmed.
         $admin->tokens()->delete();
         $this->info('This admin is now the owner. All open logins have ended.');

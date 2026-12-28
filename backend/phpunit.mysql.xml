@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- MySQL 8 + Redis suite for the concurrency tests. Run with RACE_STORE=redis and a test database. -->
+<phpunit xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:noNamespaceSchemaLocation="vendor/phpunit/phpunit/phpunit.xsd"
+         bootstrap="vendor/autoload.php"
+         colors="true"
+>
+    <testsuites>
+        <testsuite name="Unit">
+            <directory>tests/Unit</directory>
+        </testsuite>
+        <testsuite name="Feature">
+            <directory>tests/Feature</directory>
+        </testsuite>
+    </testsuites>
+    <source>
+        <include>
+            <directory>app</directory>
+        </include>
+    </source>
+    <php>
+        <env name="APP_ENV" value="testing"/>
+        <env name="APP_MAINTENANCE_DRIVER" value="file"/>
+        <env name="BCRYPT_ROUNDS" value="4"/>
+        <env name="BROADCAST_CONNECTION" value="null"/>
+        <env name="CACHE_STORE" value="array"/>
+        <env name="DB_CONNECTION" value="mysql"/>
+        <env name="DB_DATABASE" value="topupkh"/>
+        <env name="DB_URL" value=""/>
+        <env name="MAIL_MAILER" value="array"/>
+        <env name="QUEUE_CONNECTION" value="sync"/>
+        <env name="SESSION_DRIVER" value="array"/>
+        <env name="PULSE_ENABLED" value="false"/>
+        <env name="TELESCOPE_ENABLED" value="false"/>
+        <env name="NIGHTWATCH_ENABLED" value="false"/>
+        <!-- The real drivers of the .env file cost money. A test that needs one sets it with config(). -->
+        <env name="ADMIN_INITIAL_PASSWORD" value=""/>
+        <env name="BAKONG_DRIVER" value="mock"/>
+        <env name="MLBB_LOOKUP_DRIVER" value="mock"/>
+        <env name="FREE_FIRE_LOOKUP_DRIVER" value="mock"/>
+        <env name="ROBLOX_LOOKUP_DRIVER" value="mock"/>
+        <env name="ROBLOX_PIN_DRIVER" value="mock"/>
+        <env name="SUPPLIER_DRIVER" value="mock"/>
+        <env name="ROBLOX_SUPPLIER_DRIVER" value=""/>
+        <env name="LIMBLOX_BASE_URL" value="https://limblox.test/api/v1"/>
+        <env name="LIMBLOX_API_KEY" value=""/>
+        <env name="LIMBLOX_WEBHOOK_SECRET" value=""/>
+        <env name="ROBLOX_STOCK_GROUP_URL" value=""/>
+        <env name="ANAJAKPAY_BASE_URL" value="https://anajakpay.test"/>
+        <env name="ANAJAKPAY_API_KEY" value="test-profile"/>
+        <env name="ANAJAKPAY_SECRET_KEY" value="test-secret"/>
+        <env name="ANAJAKPAY_TIMEOUT" value="7"/>
+        <env name="TG_DRIVER" value="log"/>
+        <env name="TELEGRAM_BOT_TOKEN" value=""/>
+        <env name="TELEGRAM_ADMIN_CHAT_ID" value=""/>
+        <env name="TELEGRAM_ORDER_ALERTS_ENABLED" value="true"/>
+        <!-- Docker sets DB_* and QUEUE_CONNECTION as real variables. $_SERVER outranks <env>, so pin them here too. -->
+        <server name="DB_CONNECTION" value="mysql"/>
+        <server name="DB_DATABASE" value="topupkh"/>
+        <server name="DB_URL" value=""/>
+        <server name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Tests choose real drivers with config() and fake every request. ServiceModeTest tests mock mode itself. -->
+        <server name="SERVICE_MODE" value="live"/>
+        <server name="ROBLOX_SUPPLIER_DRIVER" value=""/>
+        <server name="TG_DRIVER" value=""/>
+    </php>
+</phpunit>

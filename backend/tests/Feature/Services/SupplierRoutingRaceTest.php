@@ -68,11 +68,11 @@ class SupplierRoutingRaceTest extends TestCase
         $order = $this->routableOrder($package, ['amount_usd' => '1.20', 'payment_method' => 'anajakpay']);
         $first = $this->routingOwner()->id;
         $second = User::factory()->create(['role' => 'admin', 'name' => 'Owner Two']);
-        $second->update([
+        $second->forceFill([
             'is_owner' => true,
             'two_factor_secret' => 'JBSWY3DPEHPK3PXP',
             'two_factor_confirmed_at' => now(),
-        ]);
+        ])->save();
         $input = [
             'supplier' => 'topix',
             'package_supplier_mapping_id' => $topix->id,
