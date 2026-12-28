@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\AlertController as AdminAlertController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\InventoryController as AdminInventoryController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
+use App\Http\Controllers\Admin\OrderRoutingController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\RobloxPinController as AdminRobloxPinController;
@@ -54,6 +55,10 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
         Route::patch('/orders/{id}/status', [AdminOrderController::class, 'updateStatus']);
         Route::patch('/orders/{id}/payment-mismatch', [AdminOrderController::class, 'resolvePaymentMismatch']);
+        Route::get('/orders/{id}/routing-candidates', [OrderRoutingController::class, 'candidates'])
+            ->middleware(['owner.routing', 'throttle:30,1,routing-candidates']);
+        Route::post('/orders/{id}/routing-decisions', [OrderRoutingController::class, 'store'])
+            ->middleware(['owner.routing', 'throttle:10,1,routing-decisions']);
         Route::get('/packages', [AdminPackageController::class, 'index']);
         Route::post('/packages', [AdminPackageController::class, 'store']);
         Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);
