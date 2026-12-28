@@ -41,7 +41,7 @@ function ChartContainer({ className, children, config, style, ...props }) {
 
 const ChartTooltip = RechartsPrimitive.Tooltip
 
-function ChartTooltipContent({ active, payload, label, className }) {
+function ChartTooltipContent({ active, payload, label, formatLabel, className }) {
   const config = useChart()
 
   if (!active || !payload?.length) {
@@ -55,7 +55,7 @@ function ChartTooltipContent({ active, payload, label, className }) {
         className
       )}
     >
-      <p className="font-medium">{label}</p>
+      <p className="font-medium">{formatLabel?.(label) ?? label}</p>
       {payload.map(({ dataKey, value }) => (
         <p key={dataKey} className="flex items-center gap-2">
           <ChartSwatch dataKey={dataKey} />

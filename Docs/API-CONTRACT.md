@@ -67,6 +67,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `RATE_LIMITED` | 429 | too many requests |
 | `MAPPING_NOT_FOUND` | 404 | admin: this mapping does not exist, or not any more (see 5.10) |
 | `MAPPING_OUTDATED` | 409 | admin: the SKU of the package is not the one that the admin has checked (see 5.10) |
+| `SUPPLIER_NOT_FOUND` | 404 | admin: no supplier with this code (see 5.11) |
+| `SYNC_IN_PROGRESS` | 409 | admin: the stock of this supplier is being checked already (see 5.11) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
@@ -1474,6 +1476,106 @@ PATCH /admin/inventory/mappings/{id}
 - `admin_audit_logs` keeps every change with the admin, and the values before and after it. A mapping that is new and unverified is not a change.
 - `php artisan inventory:map-packages` makes the mappings of packages from before v1.9, and after a change of a SKU in the database. It can run at any time and keeps what an admin has decided.
 
+### 5.11 Stock Monitoring and History
+What the last checks of the suppliers have saved. **Nothing here changes what customers can buy:** checkout reads no stock status before Phase 4.
+
+The stock status of a product is kept apart from the health of the supplier API. A healthy supplier can be sold out.
+
+| Stock status | Meaning |
+|---|---|
+| `IN_STOCK` | The supplier positively confirmed a quantity above the low-stock limit (LimbLox only) |
+| `LOW_STOCK` | A verified quantity is at or below the limit. For LimbLox: 5,000 Robux of the shared pool (decision D9) |
+| `OUT_OF_STOCK` | The supplier confirmed that nothing is available: the pool is 0 or cannot fill any order, or the product is missing from a good price list of Topix |
+| `UNKNOWN` | No current evidence: a product of Topix is in its price list, which does not say that it is in stock (decision D1) |
+| `API_ERROR` | The last check failed or its answer was unusable. **Never `OUT_OF_STOCK`.** The last good quantity and cost stay, and are old |
+
+| Supplier health | Meaning |
+|---|---|
+| `HEALTHY` | The latest checks of all scopes succeeded |
+| `DEGRADED` | One scope failed (not 3 times in a row), or one of the price lists of Topix failed while another works |
+| `UNAVAILABLE` | Three failed checks in a row, or a rejected key |
+| `UNKNOWN` | No check for longer than the freshness window (and 1 hour after a failure), so an old answer proves nothing |
+
+- **LimbLox has one stock of Robux that all its customers share.** The quantity is never a number of packages. `exceeds_pool` marks a package whose amount is larger than the largest order that the pool can fill now.
+- A product is **fresh** while its last good answer is younger than the limits: Topix 90 minutes, LimbLox 5 minutes. Older data is stale.
+- **A failed check of Topix never blocks the shop.** An empty list, a list with no usable price, or one that suddenly misses more than half of our products in that game (at least 5) for 20 minutes in a row is a failed check. A price list that is still missing them after 20 minutes is true.
+
+```
+GET /admin/inventory/summary
+```
+**Success 200** (shortened)
+```json
+{
+  "data": {
+    "is_automatic": false,
+    "suppliers": [
+      {
+        "code": "limblox",
+        "name": "LimbLox",
+        "health": "HEALTHY",
+        "last_error": null,
+        "last_attempt_at": "2026-12-28T12:00:00Z",
+        "last_success_at": "2026-12-28T12:00:00Z",
+        "latency_ms": 310,
+        "is_syncing": false,
+        "fresh_minutes": 5,
+        "counts": [{ "status": "IN_STOCK", "total": 1 }],
+        "stale": 0,
+        "pool": {
+          "status": "IN_STOCK",
+          "reason": "shared_pool",
+          "quantity": 14500,
+          "max_per_order": 5000,
+          "cost_usd": "5.8000",
+          "observed_at": "2026-12-28T12:00:00Z",
+          "attempted_at": "2026-12-28T12:00:00Z",
+          "is_stale": false,
+          "low_stock": 5000
+        }
+      }
+    ]
+  }
+}
+```
+- `is_automatic` is `INVENTORY_SYNC_ENABLED` of the server. `pool` is `null` for Topix. For Topix, `counts` has one entry for each status.
+- `cost_usd` of a pool is the price of 1,000 Robux (`lowestRateUsdPer1k`), because every package takes another amount.
+
+```
+GET /admin/inventory/items?q=&supplier=&game=&status=&freshness=fresh|stale&page=1&per_page=20
+```
+**Success 200:** `{ "data": [ ... ], "meta": { "current_page", "per_page", "total", "last_page" } }`. One row for each mapping, problems first. `q` matches the name or SKU of the package, or the product code.
+```json
+{ "id": 5, "supplier": "limblox", "package": { "id": 40, "name": "500 Robux", "game": "roblox", "primary_sku": "robux_viaid:500", "is_active": true },
+  "product_code": "instant_transfer", "is_shared_pool": true, "pool_units": 500, "exceeds_pool": false, "mapping_state": "unverified",
+  "status": "IN_STOCK", "reason": "shared_pool", "quantity": 14500, "max_per_order": 5000, "cost_usd": "5.8000",
+  "observed_at": "2026-12-28T12:00:00Z", "attempted_at": "2026-12-28T12:00:00Z", "is_stale": false }
+```
+- `quantity` and `cost_usd` are `null` when the supplier does not give them. `observed_at` is the last good answer and `attempted_at` the last question.
+
+```
+GET /admin/inventory/history?q=&supplier=&status=&from=&to=&page=1&per_page=20
+```
+**Success 200:** like the items. One row for each **change**: a new status, a new price of a product with a stock of its own, or a new quantity of the pool (at most one row per 10 minutes). `previous_status` and `status`, `reason`, `quantity`, `cost_usd`, `packages` (names), and `observed_at`. `kind` is `status`, `cost` or `quantity`. Rows are kept for 90 days.
+
+```
+GET /admin/inventory/trends?range=24h|7d
+```
+**Success 200:** `pool` (quantity of the shared pool, `null` when a check failed), `low_stock` (5,000), and `checks`: one entry per hour (6 hours for `7d`) with the number of checks, failed checks and the average latency in milliseconds for each supplier (`latency_ms` is `null` without a successful check).
+
+```
+GET /admin/suppliers/{code}/runs?ids[]=1&ids[]=2
+```
+**Errors:** 404 `SUPPLIER_NOT_FOUND`, 400 `VALIDATION_FAILED`. Up to 10 ids. Without ids, the latest 20 runs.
+
+```
+POST /admin/suppliers/{code}/refresh
+```
+**Success 202** `{ "data": [ { "id": 1, "scope": "mlbb", "status": "queued", "is_manual": true, ... } ] }`. Topix has four runs (one for each price list), LimbLox one. The work runs on the `low` queue, so paid orders go first. A result arrives through `GET /admin/suppliers/{code}/runs`.
+**Errors:** 404 `SUPPLIER_NOT_FOUND`, 409 `SYNC_IN_PROGRESS` while a check of this supplier is open, 429 `RATE_LIMITED` (once per minute and supplier, for all admins together).
+- The same rules as the scheduler: no key → skipped (`not_configured`); the supplier asked us to wait → skipped (`supplier_asked_to_wait`); Topix with 12 or fewer of its 20 questions left in the minute → skipped (`rate_budget`), so that the polling of paid orders keeps its share.
+- A run that was queued or running for more than 5 minutes is given up (`interrupted`) and can no longer change anything.
+- **The scheduler** dispatches these jobs when `INVENTORY_SYNC_ENABLED=true`: one price list of Topix per minute, each every 30 minutes; the LimbLox pool every minute. After a failure the wait doubles (Topix from 5 to 30 minutes, LimbLox from 1 to 15), and a rejected key is tried once an hour. The scheduler only queues jobs.
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1515,6 +1617,11 @@ TopUpKH/
 │       ├── Edit Package
 │       ├── Daily Report
 │       ├── List Suppliers
+│       ├── Stock Summary
+│       ├── Stock Items (roblox)
+│       ├── Stock History
+│       ├── Stock Trends
+│       ├── Refresh Stock (limblox)
 │       ├── List Mappings (unverified)
 │       ├── Logout
 │       └── List Orders (after logout)
@@ -1589,6 +1696,7 @@ Environment variables per collection:
 | `FREE_FIRE_LOOKUP_DRIVER` | `mock`, `topix` | Who finds the name of a Free Fire player |
 | `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix`, `roblox` | Who checks the account of a customer who buys Robux (3.3). `topix` asks Roblox and then Topix. `roblox` only asks Roblox; use it with `ROBLOX_SUPPLIER_DRIVER=limblox`, where Limblox checks the recipient at the quote. Gift cards never use it |
 | `ROBLOX_STOCK_GROUP_URL` | a link with `https://`, or empty | The Telegram or Facebook group where customers read when Robux are back in stock (2.1) |
+| `INVENTORY_SYNC_ENABLED` | `true`, `false` (default) | Whether the scheduler checks the stock of the suppliers. The button in the admin panel works without it. In mock mode it invents numbers and asks nobody |
 | `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
@@ -1822,6 +1930,7 @@ sequenceDiagram
 | v1.8 | 2026-12-28 | 3 | Remove `POST /webhook/bakong` with `BAKONG_WEBHOOK_SECRET` (4.1), and the deprecated `GET /api/orders/{order_number}` (2.4). Payments of Bakong are found by polling, and guests read an order by its `public_token` |
 | v1.8.1 | 2026-12-28 | 3 | No new field. `note` is required to settle an order with `delivery_unclear` (5.4). An order is sent to Topix only once (7.1). The Limblox webhook also finds an order by its `externalId`, and answers 500 when the order cannot be read (4.5). A webhook gets a 2xx only when its alert is in the queue (4.3, 4.5). An order never moves to another supplier (7.1) |
 | v1.9 | 2026-12-28 | 3 | Suppliers and mappings in the admin API (5.10), with the error codes `MAPPING_NOT_FOUND` and `MAPPING_OUTDATED`. The app respects `Retry-After` and `retryAfterMs` of the suppliers (7.1). Nothing changes for customers |
+| v1.10 | 2026-12-28 | 3 | Stock Monitoring and History in the admin API (5.11), with the error codes `SUPPLIER_NOT_FOUND` and `SYNC_IN_PROGRESS`, and the setting `INVENTORY_SYNC_ENABLED`. Nothing changes for customers |
 
 ---
 
@@ -1847,6 +1956,7 @@ sequenceDiagram
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |
 | **Section 5.10** | អ្នកផ្គត់ផ្គង់ និងទំនិញដែលត្រូវនឹងកញ្ចប់នីមួយៗ |
+| **Section 5.11** | ពិនិត្យស្តុក ប្រវត្តិស្តុក និងការពិនិត្យដោយដៃ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |

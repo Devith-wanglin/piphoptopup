@@ -95,7 +95,7 @@ class AdminAuthTest extends TestCase
     public function test_every_admin_route_needs_an_admin_token(): void
     {
         $routes = $this->protectedRoutes();
-        $this->assertCount(15, $routes);
+        $this->assertCount(21, $routes);
 
         foreach ($routes as [$method, $uri]) {
             $this->json($method, $uri)

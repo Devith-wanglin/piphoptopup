@@ -179,6 +179,14 @@ class TopixService
     }
 
     /**
+     * How many questions Topix still allows in this minute.
+     */
+    public function remainingQuestions(): int
+    {
+        return RateLimiter::remaining('topix-api', self::REQUESTS_PER_MINUTE);
+    }
+
+    /**
      * @param  array<string, string>  $data
      * @return array<mixed>
      *

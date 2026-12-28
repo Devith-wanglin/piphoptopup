@@ -27,5 +27,8 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(60)->by("order:{$request->ip()}:{$request->route('publicToken')}"),
             Limit::perMinute(600)->by("ip:{$request->ip()}"),
         ]);
+
+        // For all admins together, because one refresh of Topix already takes 4 of its 20 questions per minute.
+        RateLimiter::for('inventory-refresh', fn (Request $request): Limit => Limit::perMinute(1)->by((string) $request->route('code')));
     }
 }

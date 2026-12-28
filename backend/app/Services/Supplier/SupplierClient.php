@@ -85,6 +85,8 @@ class SupplierClient
      */
     private const int MAX_WAIT_SECONDS = 300;
 
+    private const string RETRY_AT = 'supplier.retry_at.';
+
     /**
      * Error codes of The Nexus that come with status 409 or 422, but do not mean what the status says.
      */
@@ -154,8 +156,7 @@ class SupplierClient
      */
     public function paced(string $supplier, Closure $question): array
     {
-        $key = "supplier.retry_at.{$supplier}";
-        $wait = (int) Cache::get($key) - now()->timestamp;
+        $wait = $this->secondsToWait($supplier);
 
         if ($wait > 0) {
             throw new SupplierException("UNKNOWN: {$supplier} asked us to wait {$wait} more seconds.", retryAfterSeconds: $wait);
@@ -165,12 +166,20 @@ class SupplierClient
             return $question();
         } catch (SupplierException $e) {
             if ($e->retryAfterSeconds !== null) {
-                Cache::put($key, now()->timestamp + $e->retryAfterSeconds, $e->retryAfterSeconds);
+                Cache::put(self::RETRY_AT.$supplier, now()->timestamp + $e->retryAfterSeconds, $e->retryAfterSeconds);
                 Log::warning('supplier.retry_after', ['supplier' => $supplier, 'seconds' => $e->retryAfterSeconds]);
             }
 
             throw $e;
         }
+    }
+
+    /**
+     * How long the supplier still wants no question from us. 0 when we may ask.
+     */
+    public function secondsToWait(string $supplier): int
+    {
+        return max(0, (int) Cache::get(self::RETRY_AT.$supplier) - now()->timestamp);
     }
 
     /**

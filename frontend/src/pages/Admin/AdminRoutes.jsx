@@ -6,6 +6,8 @@ import OrderDetailPage from './OrderDetailPage';
 import OrdersPage from './OrdersPage';
 import PackagesPage from './PackagesPage';
 import RobloxPinsPage from './RobloxPinsPage';
+import StockHistoryPage from './StockHistoryPage';
+import StockPage from './StockPage';
 import SuppliersPage from './SuppliersPage';
 
 export default function AdminRoutes() {
@@ -18,6 +20,8 @@ export default function AdminRoutes() {
         <Route path="packages" element={<PackagesPage />} />
         <Route path="reports" element={<DailyReportPage />} />
         <Route path="roblox/pins" element={<RobloxPinsPage />} />
+        <Route path="inventory" element={<StockPage />} />
+        <Route path="inventory/history" element={<StockHistoryPage />} />
         <Route path="suppliers" element={<SuppliersPage />} />
         <Route path="*" element={<Navigate to="/admin/orders" replace />} />
       </Route>

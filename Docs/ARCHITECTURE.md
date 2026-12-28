@@ -178,7 +178,10 @@ project/
 │   │   │   │   └── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
 │   │   │   ├── Inventory/
 │   │   │   │   ├── SupplierCapabilities.php # What each supplier can tell us, with the evidence
-│   │   │   │   └── SupplierMappingService.php # Links packages to the products of the suppliers
+│   │   │   │   ├── SupplierMappingService.php # Links packages to the products of the suppliers
+│   │   │   │   ├── SupplierStockReader.php # Asks a supplier about its stock, one short request
+│   │   │   │   ├── StockSyncService.php     # Runs, locks, status, health and changes
+│   │   │   │   └── StockMonitorService.php  # Reads the stock for the admin panel
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through SUPPLIER_DRIVER, and ROBLOX_SUPPLIER_DRIVER for Robux Send
 │   │   │       ├── MockSmileOneDriver.php   # Fake delivery for development and tests
@@ -344,6 +347,9 @@ orders (1) ────< (N) fulfillment_attempts
 orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus void ones]
 suppliers (1) ─< (N) supplier_products
 packages (1) ──< (N) package_supplier_mappings >── (1) supplier_products   [one for each supplier]
+supplier_products (1) ─────< (N) stock_observations
+suppliers (1) ─────< (N) supplier_sync_runs
+supplier_sync_runs (1) ───< (N) stock_observations
 ```
 
 **Key design decisions:**
@@ -357,6 +363,8 @@ packages (1) ──< (N) package_supplier_mappings >── (1) supplier_products
 - Every change of a mapping locks the row of its package first. So nobody can verify a product while another admin replaces it (`SupplierMappingRaceTest`).
 - `suppliers` has no key and no setting. The two rows come with the migration.
 - `admin_audit_logs` keeps who changed what. Rows are only added, in the transaction of the change.
+- `supplier_products` keeps the last status of each product. A failed check sets `API_ERROR` and keeps the last good quantity, cost and `observed_at`. `supplier_sync_runs` has one row for each request to a supplier. `active_key` is unique: while a run is queued or running, the database allows no second one for the same supplier and scope. `stock_observations` has one row per change only (and a quantity sample of LimbLox at most every 10 minutes), kept 90 days. Runs are kept 7 days.
+- **One queue worker:** `SyncSupplierStockJob` runs on `low` with one request of at most 10 seconds and one try. The scheduler only queues jobs. The four price lists of Topix come one per minute, so its shared 20-per-minute budget stays with order polling, which gets 12 of them (`inventory.topix_reserved_questions`).
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age: 18 for Robux Send, 16 for a gift card. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
@@ -823,7 +831,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
 **Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
 **Phase 3 addition:** `pin_codes`, `fulfillment_attempts`
-**Smart inventory:** `suppliers`, `supplier_products`, `package_supplier_mappings`, `admin_audit_logs`
+**Smart inventory:** `suppliers`, `supplier_products`, `package_supplier_mappings`, `admin_audit_logs`, `supplier_sync_runs`, `stock_observations`
 
 ---
 
@@ -867,6 +875,12 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `GET` | `/api/admin/suppliers` | What each supplier can tell us, and how many mappings it has |
 | `GET` | `/api/admin/inventory/mappings` | List and filter the products of the suppliers that our packages are |
 | `PATCH` | `/api/admin/inventory/mappings/{id}` | Verify or disable a mapping |
+| `GET` | `/api/admin/inventory/summary` | Health of each supplier and its stock counts |
+| `GET` | `/api/admin/inventory/items` | Stock of every package and supplier, with filters and pages |
+| `GET` | `/api/admin/inventory/history` | What has changed, newest first |
+| `GET` | `/api/admin/inventory/trends` | Data for the charts: pool, latency, failed checks |
+| `GET` | `/api/admin/suppliers/{code}/runs` | Results of a check that an admin has started |
+| `POST` | `/api/admin/suppliers/{code}/refresh` | Start a check of one supplier now |
 
 ### Admin pages (React)
 | Page | Purpose |
@@ -879,6 +893,8 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `/admin/reports` | Daily profit report |
 | `/admin/roblox/pins` | Stock of Roblox PINs, low stock warning, form to add codes |
 | `/admin/suppliers` | What Topix and LimbLox can tell us, and the check of the mappings |
+| `/admin/inventory` | Stock Monitoring: supplier health, the shared pool of LimbLox, charts and the stock of every package |
+| `/admin/inventory/history` | Stock History: every change of a status, price or quantity |
 
 - Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
 - When the API answers 401, the frontend deletes the token and shows the login page.

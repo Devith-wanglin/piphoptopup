@@ -6,6 +6,7 @@ import kmAdmin from '../../locales/kmAdmin';
 import { formatKhTime } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import { getMappingState } from '../../utils/mappings';
+import { getSupplierName } from '../../utils/suppliers';
 
 const COLUMNS = [
   km.fields.package,
@@ -14,8 +15,6 @@ const COLUMNS = [
   kmAdmin.common.status,
   kmAdmin.packages.action,
 ];
-
-const SUPPLIERS = { topix: 'Topix', limblox: 'LimbLox' };
 
 export default function MappingTable({ mappings, onOpen }) {
   return (
@@ -30,7 +29,7 @@ export default function MappingTable({ mappings, onOpen }) {
               <span className="block text-muted-foreground">{getGameName(mapping.package.game)}</span>
               {!mapping.package.is_active && <span className="text-muted-foreground">{kmAdmin.packages.inactive}</span>}
             </td>
-            <td className="px-4 py-3">{SUPPLIERS[mapping.supplier] ?? mapping.supplier}</td>
+            <td className="px-4 py-3">{getSupplierName(mapping.supplier)}</td>
             <td className="px-4 py-3">
               <span className="block whitespace-nowrap">{mapping.product_code}</span>
               {mapping.is_shared_pool && (
@@ -55,7 +54,7 @@ export default function MappingTable({ mappings, onOpen }) {
               <Button size="small" variant="secondary" onClick={() => onOpen(mapping)}>
                 {kmAdmin.suppliers.check}{' '}
                 <span className="sr-only">
-                  {mapping.package.name} {SUPPLIERS[mapping.supplier] ?? mapping.supplier}
+                  {mapping.package.name} {getSupplierName(mapping.supplier)}
                 </span>
               </Button>
             </td>
