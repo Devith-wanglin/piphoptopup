@@ -405,7 +405,24 @@ ID ទាំងនេះគ្មានសញ្ញា `-` ក្រោយអក
 | #31 | `1a8bb17` | 1074 pass | MySQL 8: 345 pass (10 ឯកសារ test); Pint, frontend 203, CI pass |
 | #35 | `09a3446` | 1015 pass | Pint, frontend 203, CI pass |
 | #30 + #35 រួមគ្នា | — | 1032 pass | Pint pass |
-| #31 + #35 រួមគ្នា | — | **មិនទាន់ run** | ពិនិត្យតែថាគ្មាន merge conflict |
+| #30 + #35 + #31 រួមគ្នា | Tree `40e39139` (គ្មាន commit) | 1129 pass | **Local ប៉ុណ្ណោះ** មើលខាងក្រោម។ GitHub CI **មិនទាន់ run** |
+
+**តេស្តរួម R2 (28 ធ្នូ 2026) — ចប់ក្នុង local, មិនមែន GitHub CI**
+
+- Commit: PR #30 `e921486fc6414bf046264c2283624b780255930d`, PR #35 `09a3446aebc44275e972526032abb8ca8c27139a`, PR #31 `1a8bb176274c0004efac1c26e311a8210825305d`។ គ្មាន conflict។ PR #35 មិនទាន់មាន commit ចុងក្រោយរបស់ PR #30 ដូច្នេះត្រូវបញ្ចូលវាដាច់ដោយឡែក។
+- Tree រួម: `40e39139b04787a8b130c8c80412b1023e8c35a8`។ វាជា tree ក្នុង local គ្មាន commit ហើយមិនបាន push។
+
+| Test លើ tree រួម | Pass | Fail |
+|---|---|---|
+| Backend | 1129 | 0 |
+| Backend ម្តងទៀត ក្នុង container mock | 1129 | 0 |
+| MySQL 8.0.46 (10 ឯកសារ test) | 345 | 0 |
+| Frontend | 203 | 0 |
+| Pint, lint, build, script របស់ guard | pass | 0 |
+
+- **D-2:** race ដោយ process ពិត pass (ទិសបញ្ច្រាស 4 ករណី × 25 ជុំ និងចៃដន្យ 185 ជុំ)។
+- **D-1:** automated test pass តែ **គ្មាន** race test ដោយ process ពិតដាច់ដោយឡែក។
+- លទ្ធផលនេះមិនជំនួស review ឯករាជ្យនៃ PR #31 ឬ GitHub CI លើ code រួមទេ។
 
 Race test ដោយ process ពិតលើ MySQL 8 បោះចោល (`1a8bb17`): ទិសបញ្ច្រាស 4 ករណី × 25 ជុំ និង 3 workers ចៃដន្យ 185 ជុំ → 0 កំហុស។ Script ទាំងនោះមិននៅក្នុង repository ហើយ CI មិន run វាទេ។
 
@@ -414,4 +431,5 @@ Race test ដោយ process ពិតលើ MySQL 8 បោះចោល (`1a8bb17
 - ❓ AnajakPay: QR ដដែលអាចបង់ 2 ដងឬទេ (L5)។
 - ❓ The Nexus និង FazerCards: ន័យនៃ `408`, `409`, `425` (D-4)។
 - Review ឯករាជ្យនៃ `claim()`, `releaseClaim()` និង `saveOutcome()` ក្នុង PR #31។
+- GitHub CI លើ code រួមនៃ PR #30, #35 និង #31។
 - គ្មានតេស្តណាប្រើ payment ឬ supplier ពិតទេ។

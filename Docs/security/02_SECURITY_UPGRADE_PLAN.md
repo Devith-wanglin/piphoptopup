@@ -77,7 +77,7 @@
 
 ការងារបន្ទាប់ ជា PR ដាច់ ហើយ **មិនទាន់ធ្វើ**: M2 និង D-5 (alert សម្រាប់ order ជាប់) រួច L4 (SKU snapshot មាន migration)។
 
-**មុន merge PR #31:** មនុស្សផ្សេង review `claim()`, `releaseClaim()` និង `saveOutcome()` ហើយ run test រួមជាមួយ PR #35។
+**មុន merge PR #31:** មនុស្សផ្សេង review `claim()`, `releaseClaim()` និង `saveOutcome()` — ❌ មិនទាន់ធ្វើ។ Test រួមជាមួយ PR #30 និង #35 — ✅ ចប់ក្នុង local (tree `40e39139b04787a8b130c8c80412b1023e8c35a8`, [01 ផ្នែក 14.5](01_SECURITY_AUDIT.md#14-ស្ថានភាពជួសជុល-28-ធ្នូ-2026))។ GitHub CI លើ code រួម — ❌ មិនទាន់ run។
 
 **ឯកសារ:** `backend/routes/{api,web}.php`, `LimbloxSupplierDriver.php`, `FulfillOrderJob.php`, `TopixOrderService.php`, `AnajakPayDriver.php`, `BakongService.php`, `BakongWebhook*`, `Api/OrderController.php`, `OrderService.php`, tests, `Docs/API-CONTRACT.md`, `postman/collection.json`។
 

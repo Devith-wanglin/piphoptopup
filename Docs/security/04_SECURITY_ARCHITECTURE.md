@@ -260,3 +260,5 @@ flowchart LR
 | Database | ដាច់ | Volume ចាស់, MySQL root, Redis គ្មាន password |
 
 App ខ្លួនឯងក៏បដិសេធមិនចាប់ផ្តើម បើ mode mock មាន driver ពិត។ ក្រៅ production, `SERVICE_MODE` ទទេ = mock។ Production មិនត្រូវការ setting នេះទេ។
+
+**តេស្តរួម (28 ធ្នូ 2026, local):** លំហូរក្នុងផ្នែក 9 (ដោយ supplier ក្លែង) និង mode mock ដំណើរការជាមួយគ្នាលើ tree `40e39139b04787a8b130c8c80412b1023e8c35a8` (PR #30, #35, #31)។ គ្មាន container ណាចេញទៅ internet បាន។ GitHub CI លើ tree នេះមិនទាន់ run, mode live មិនទាន់សាក និង PR #31 មិនទាន់ review ឯករាជ្យ។

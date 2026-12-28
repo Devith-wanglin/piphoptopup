@@ -110,7 +110,9 @@
 
 FUL-04 គួរ run លើ MySQL ពិត ព្រោះ row lock របស់ SQLite ខុសគ្នា។ សម្រាប់ `1a8bb17` ការសាកដោយដៃលើ MySQL 8 បោះចោល៖ 10 ឯកសារ test (345 pass) និង race ដោយ process ពិត (ទិសបញ្ច្រាស 4 × 25 ជុំ, ចៃដន្យ 185 ជុំ, 0 កំហុស)។ CI មិនទាន់មាន race test លើ MySQL ទេ។
 
-**មិនទាន់ run:** test រួមនៃ PR #31 និង PR #35។
+**Test រួមនៃ PR #30, #35 និង #31: ✅ ចប់ក្នុង local (28 ធ្នូ 2026)** លើ tree `40e39139b04787a8b130c8c80412b1023e8c35a8`៖ backend 1129 pass (ពីរដង រួមទាំងក្នុង container mock), MySQL 8.0.46 345 pass, frontend 203 pass, 0 fail។ Race នៃ FUL-11 (D-2) pass។ FUL-12 (D-1) មានតែ automated test គ្មាន race ដោយ process ពិតដាច់ដោយឡែក។
+
+**មិនទាន់ run:** GitHub CI លើ tree រួមនេះ។
 
 ## 8. Rate limiting និង availability
 
@@ -145,7 +147,7 @@ FUL-04 គួរ run លើ MySQL ពិត ព្រោះ row lock របស�
 | INF-09 | Restore backup ទៅ database សាកល្បង | ចំនួន order ត្រូវគ្នា; decrypt បាន | — |
 | INF-10 | ពិនិត្យ port ពីម៉ាស៊ីនផ្សេងដែលខ្លួនជាម្ចាស់ | បិទ លើកលែងតែ 5173 (Q2) | H-02 |
 
-**Mode mock (PR #35, ✅ សាករួច)។** ENV-01 និង ENV-05 run ក្នុង CI។ ENV-02 ដល់ ENV-04 សាកដោយដៃក្នុង container ដាច់។
+**Mode mock (PR #35, ✅ សាករួច)។** ENV-01 និង ENV-05 run ក្នុង CI។ ENV-02 ដល់ ENV-04 សាកដោយដៃក្នុង container ដាច់ ហើយ pass ម្តងទៀតលើ tree រួមរបស់ R2។
 
 | ID | Test | លទ្ធផលរំពឹង |
 |---|---|---|
