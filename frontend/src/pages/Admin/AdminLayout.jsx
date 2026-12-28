@@ -1,5 +1,6 @@
 import { MenuIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getActionCenterSummary } from '../../api/admin/actionCenter';
 import { getAlertSummary } from '../../api/admin/alerts';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ export default function AdminLayout() {
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [alertCount, setAlertCount] = useState(0);
+  const [actionCount, setActionCount] = useState(0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -26,7 +28,7 @@ export default function AdminLayout() {
       return undefined;
     }
     let isCurrent = true;
-    const loadSummary = () =>
+    const loadSummary = () => {
       getAlertSummary()
         .then((summary) => {
           if (isCurrent) {
@@ -34,6 +36,14 @@ export default function AdminLayout() {
           }
         })
         .catch(() => {});
+      getActionCenterSummary()
+        .then((summary) => {
+          if (isCurrent) {
+            setActionCount(Number(summary?.active) || 0);
+          }
+        })
+        .catch(() => {});
+    };
     loadSummary();
     const timer = setInterval(loadSummary, 30000);
 
@@ -51,7 +61,7 @@ export default function AdminLayout() {
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-card lg:flex">
         <p className="px-6 pt-5 text-lg font-bold">TopUpKH Admin</p>
-        <AdminNav alertCount={alertCount} />
+        <AdminNav alertCount={alertCount} actionCount={actionCount} />
       </div>
       <div>
         <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-2 py-1.5 lg:hidden">
@@ -64,7 +74,7 @@ export default function AdminLayout() {
             {/* The title says enough, so there is no description. */}
             <SheetContent aria-describedby={undefined}>
               <SheetTitle className="px-6 pt-4">TopUpKH Admin</SheetTitle>
-              <AdminNav onNavigate={() => setIsMenuOpen(false)} alertCount={alertCount} />
+              <AdminNav onNavigate={() => setIsMenuOpen(false)} alertCount={alertCount} actionCount={actionCount} />
             </SheetContent>
           </Sheet>
           <p className="text-lg font-bold">TopUpKH Admin</p>
