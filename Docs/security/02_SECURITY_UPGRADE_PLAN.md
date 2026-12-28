@@ -2,6 +2,8 @@
 
 ផែនការនេះដោះស្រាយ finding ក្នុង [01_SECURITY_AUDIT.md](01_SECURITY_AUDIT.md)។ **គ្មាន phase ណាចាប់ផ្តើមទេ បើគ្មានការអនុញ្ញាតជាលាយលក្ខណ៍អក្សរសម្រាប់ phase នោះ។**
 
+**ស្ថានភាព 28 ធ្នូ 2026:** Phase 1 និង 2 ធ្វើបានតែមួយផ្នែក ក្នុង PR #30, #31 និង #35 ដែលជា draft ហើយ **មិនទាន់ merge**។ ផ្នែកតូចមួយនៃ Phase 3 (command ប្តូរ password) និង Phase 6 (guard) ក៏មានក្នុង PR #30 និង #35 ដែរ។ Phase 4 និង 5 មិនទាន់ចាប់ផ្តើម។ ន័យនៃសញ្ញា ✅ 🔍 🟡 ❌ ❓ និង finding M1–M3, L1–L6, D-1 ដល់ D-5 នៅ [01 ផ្នែក 14](01_SECURITY_AUDIT.md#14-ស្ថានភាពជួសជុល-28-ធ្នូ-2026)។
+
 ទំហំការងារ: **S** = ឯកសារតិច, **M** = ច្រើនឯកសារ ឬ migration, **L** = ប៉ះ backend, frontend និង test ច្រើន។
 
 ## 1. គោលដៅ architecture
@@ -31,30 +33,51 @@
 ## 3. Phase 1 — Local environment
 
 **ការងារ**
-- ម្ចាស់ប្តូរ password admin #1។
-- `docker/docker-compose.yml`: bind `127.0.0.1:` សម្រាប់ 80, 5173, 3306, 6379។
-- Redis `requirepass`; MySQL user ដាច់ពី root។
-- `AdminUserSeeder`: កុំសរសេរជាន់ admin ដែលមានស្រាប់; ទាមទារ `ADMIN_INITIAL_PASSWORD` ពេលមាន live driver។
-- Log local: `daily`។
+
+| ការងារ | ស្ថានភាព |
+|---|---|
+| ម្ចាស់ប្តូរ password admin #1 | ធ្វើរួច |
+| `docker/docker-compose.yml`: bind `127.0.0.1:` សម្រាប់ 80, 3306, 6379។ Port 5173 នៅបើកដោយចេតនា (Q2) | ✅ PR #30 |
+| `AdminUserSeeder`: មិនប៉ះ admin ដែលមានស្រាប់; ទាមទារ `ADMIN_INITIAL_PASSWORD` ពេលមាន live driver | ✅ PR #30 |
+| M3 (គ្រប់ setting ពិត) និង L2 (ប្រវែង password) | ✅ PR #30 (`e921486`) |
+| Mode mock តាមលំនាំដើម; mode live ត្រូវជ្រើសរើសច្បាស់; port ទាំងអស់រួម 5173 bind `127.0.0.1` (Q10, Q14) | ✅ PR #35 (`09a3446`) |
+| Redis `requirepass` (mode live) | ❌ អនុម័ត មិនទាន់ធ្វើ |
+| MySQL user ដាច់ពី root | 🟡 Mode mock: PR #35។ Mode live: អនុម័ត មិនទាន់ធ្វើ |
+| Log local: `daily` | ❌ អនុម័ត មិនទាន់ធ្វើ |
+
+ដូច្នេះ H-02 ដោះស្រាយបានតែមួយផ្នែក ហើយ Phase 1 **មិនទាន់ចប់**។
 
 **ឯកសារ:** `docker/docker-compose.yml`, `backend/database/seeders/AdminUserSeeder.php`, `backend/.env.example`, test នៃ seeder។
 `backend/.env` ម្ចាស់កែដោយខ្លួនឯង។
 
-**Compatibility:** ទូរស័ព្ទក្នុង Wi-Fi នឹងមិនអាចបើក dev site បានទៀត។ បើត្រូវការតេស្តលើទូរស័ព្ទ បើកតែ 5173 ជាបណ្តោះអាសន្ន។ MySQL volume ដែលមានស្រាប់ មិនបង្កើត user ថ្មីដោយស្វ័យប្រវត្តិ ត្រូវបង្កើតដោយដៃ។
+**Compatibility:** ទូរស័ព្ទក្នុង Wi-Fi បើក dev site បានតែតាម port 5173 (Vite) ដែលម្ចាស់សម្រេចឱ្យនៅបើក (Q2)។ Vite បញ្ជូន `/api` បន្ត ដូច្នេះទំព័រ admin login ក៏ទៅដល់តាម port នេះដែរ។ MySQL volume ដែលមានស្រាប់ មិនបង្កើត user ថ្មីដោយស្វ័យប្រវត្តិ ត្រូវបង្កើតដោយដៃ។
+
+ចំណុចខាងលើពិតសម្រាប់ PR #30។ ក្រោយ merge PR #35, port 5173 ក៏ bind `127.0.0.1` ដែរ ដូច្នេះទូរស័ព្ទបើក dev site លែងបាន (Q14)។
 
 **Rollback:** revert compose និងត្រឡប់ `.env` ចាស់។ កុំលុប volume។
 
-**Acceptance:** `docker ps` បង្ហាញតែ `127.0.0.1`; Redis គ្មាន password → `NOAUTH`; test AUTH-08, AUTH-09, INF-01 ដល់ INF-03 ជាប់។
+**Acceptance:** `docker ps` បង្ហាញ `127.0.0.1` សម្រាប់ 80, 3306 និង 6379 ហើយមានតែ 5173 បើកទៅ network (ដោយចេតនា Q2; ក្រោយ PR #35 គ្មាន port ណាបើកទេ); Redis គ្មាន password → `NOAUTH`; test AUTH-08, AUTH-09, INF-01 ដល់ INF-03 ជាប់។
 
 ## 4. Phase 2 — Payment និង fulfillment
 
 **ការងារ**
-- `POST /webhook/bakong`: លុប (ណែនាំ) ឬប្តូរជា trigger ឱ្យសួរ gateway។ **មិនទាន់អនុម័ត**។
-- `GET /api/orders/{orderNumber}`: លុប (ណែនាំ)។ **មិនទាន់អនុម័ត**។
-- Limblox: ប្រើ key ដែលបានរក្សាទុក ក្រោយ `claim()`។
-- `FulfillOrderJob`: `WithoutOverlapping` តាម order ID។
-- Topix webhook: filter `fulfillment_supplier`។
-- AnajakPay client: `withoutRedirecting()`។
+
+| ការងារ | ស្ថានភាព |
+|---|---|
+| លុប `POST /webhook/bakong` (Q3 អនុម័ត 28 ធ្នូ 2026) | ✅ PR #31 |
+| លុប `GET /api/orders/{orderNumber}` (Q4 អនុម័ត 28 ធ្នូ 2026) | ✅ PR #31 |
+| Limblox: ប្រើ key ដែលបានរក្សាទុក ក្រោយ `claim()` | 🔍 PR #31 |
+| `FulfillOrderJob`: `WithoutOverlapping` តាម order ID | 🔍 PR #31 |
+| M1 (claim របស់គ្រប់ supplier) និង L1 (webhook ពេលសួរលើកចុងក្រោយ) | 🔍 PR #31 (`1a8bb17`) |
+| D-1 (gift card យឺតរបស់ Topix) និង D-2 (race បញ្ច្រាស) | 🔍 PR #31 (`1a8bb17`) |
+| Topix webhook: filter `fulfillment_supplier` (WH-08) | 🔍 PR #31 (`1a8bb17`) |
+| AnajakPay client: `withoutRedirecting()` (I-03) | ❌ |
+| D-3 (alert ពេល supplier ទទួល order ដែល admin បានបញ្ចប់) | ❌ |
+| D-4 (`408`, `409`, `425` របស់ The Nexus និង FazerCards) | ❌ ❓ ត្រូវការចម្លើយពី supplier |
+
+ការងារបន្ទាប់ ជា PR ដាច់ ហើយ **មិនទាន់ធ្វើ**: M2 និង D-5 (alert សម្រាប់ order ជាប់) រួច L4 (SKU snapshot មាន migration)។
+
+**មុន merge PR #31:** មនុស្សផ្សេង review `claim()`, `releaseClaim()` និង `saveOutcome()` ហើយ run test រួមជាមួយ PR #35។
 
 **ឯកសារ:** `backend/routes/{api,web}.php`, `LimbloxSupplierDriver.php`, `FulfillOrderJob.php`, `TopixOrderService.php`, `AnajakPayDriver.php`, `BakongService.php`, `BakongWebhook*`, `Api/OrderController.php`, `OrderService.php`, tests, `Docs/API-CONTRACT.md`, `postman/collection.json`។
 
@@ -65,7 +88,7 @@
 - Order `processing` ពេល deploy ត្រូវរក្សា `fulfillment_request_ref` ដដែល។
 - តម្រង supplier របស់ Topix មិនត្រូវបំបាត់ករណី `fulfillment_supplier` ត្រូវបានកំណត់មុនចម្លើយមកដល់។
 
-**Rollback:** revert PR។ គ្មាន migration។
+**Rollback:** revert PR។ គ្មាន migration។ ក្រោយ deploy ឬ rollback ត្រូវ run `php artisan queue:restart` ព្រោះ worker អាន code តែពេលចាប់ផ្តើម។
 
 **Acceptance:** PAY-05, PAY-06, IDOR-01, FUL-01, FUL-02, WH-* ជាប់ និង test ចាស់ទាំងអស់ green។ គ្មាន order ពិត។
 
@@ -129,7 +152,7 @@
 - CI: `composer audit --locked`, `npm audit`, secret scan, image scan។
 - Dependabot: `docker` និង `github-actions`។
 - Update `league/commonmark` ≥ 2.11.1 និង `nesbot/carbon` ≥ 3.17.0។
-- `guard.yml`: បន្ថែម `lmbx_live_`, `whsec_`។
+- `guard.yml`: បន្ថែម key `sk_` និង `whsec_` របស់ Limblox — ✅ PR #35។ (ផែនការដើមសរសេរ `lmbx_live_` ដែលមិនមែនទម្រង់ពិត។) Scan git history: ❌។
 
 **Rollback:** revert lockfile។ **Acceptance:** DEP-* ជាប់។
 

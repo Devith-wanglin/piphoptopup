@@ -1,6 +1,6 @@
 # 04 — Security Architecture
 
-ផ្នែក "បច្ចុប្បន្ន" មកពី code នៅ commit `af7be89`។ ផ្នែក "គោលដៅ" ជាសំណើ មិនទាន់អនុវត្ត។
+ផ្នែក "បច្ចុប្បន្ន" មកពី code នៅ commit `af7be89`។ ផ្នែក "គោលដៅ" ជាសំណើ។ នៅ 28 ធ្នូ 2026 ផ្នែកខ្លះមានក្នុង PR #30, #31 និង #35 ដែល **មិនទាន់ merge** ([01 ផ្នែក 14](01_SECURITY_AUDIT.md#14-ស្ថានភាពជួសជុល-28-ធ្នូ-2026))។
 
 ## 1. Architecture បច្ចុប្បន្ន និង trust boundaries
 
@@ -50,9 +50,9 @@ flowchart LR
 |---|---|---|
 | Internet → Nginx | TLS, HSTS, CSP, body 1 MB (production config) | គ្មាន rate limit នៅ edge (M-07) |
 | Nginx → Laravel | Form Request, throttle, role middleware | Worker អាចជាប់អស់ (M-07) |
-| Laravel → MySQL/Redis | Production: internal network និង password | Local: បើក port (H-02) |
-| ភាគីទីបី → Webhook | Signature, limit 300/នាទី | Bakong webhook (M-01) |
-| Laravel → Supplier | Key ខាង server, timeout, គ្មាន redirect | Key race (M-03) |
+| Laravel → MySQL/Redis | Production: internal network និង password | Local: បើក port (H-02)។ PR #30 បិទ port MySQL និង Redis; PR #35 បំបែក mode mock (ផ្នែក 10)។ Mode live: Redis password និង MySQL user ដាច់ **មិនទាន់ធ្វើ** |
+| ភាគីទីបី → Webhook | Signature, limit 300/នាទី | Bakong webhook (M-01; លុបក្នុង PR #31) |
+| Laravel → Supplier | Key ខាង server, timeout, គ្មាន redirect | Key race (M-03; កែក្នុង PR #31)។ AnajakPay client នៅតាម redirect (I-03 **មិនទាន់ធ្វើ**) |
 
 **API request flow:** Nginx → throttle → (admin: `auth:sanctum` → `role:admin`) → Form Request → Controller → Service → Model។ Error ប្រែជា JSON ថេរក្នុង `bootstrap/app.php`។
 
@@ -196,7 +196,7 @@ stateDiagram-v2
 | `/api/webhooks/anajakpay` | SHA-256 (រូបមន្ត gateway) | គ្មាន | សួរ gateway |
 | `/api/webhooks/topix` | HMAC-SHA256 | 5 នាទី | ប្រើ status ដែលបាន sign, row lock |
 | `/api/webhooks/limblox` | HMAC-SHA256 | 5 នាទី | អាន order ពី Limblox |
-| `/webhook/bakong` | MD5 | គ្មាន | **ជឿភ្លាម** → លុប |
+| `/webhook/bakong` | MD5 | គ្មាន | **ជឿភ្លាម** → លុបក្នុង PR #31 |
 
 គោលការណ៍: secret ទទេ = បដិសេធ; ពិនិត្យ signature មុន validation; webhook ជាសញ្ញា មិនមែនភស្តុតាងចុងក្រោយ។
 
@@ -217,4 +217,46 @@ sequenceDiagram
   Q->>D: Row lock, completed ឬ manual_review
 ```
 
-ជំហានទី 1 និងទី 4 គឺជាអ្វីដែលខ្វះឥឡូវសម្រាប់ Limblox។
+ជំហានទី 1 និងទី 4 ខ្វះនៅ `af7be89` សម្រាប់ Limblox ហើយមានក្នុង PR #31។
+
+Commit `1a8bb17` ក្នុង PR #31 បន្ថែម (🔍 តេស្តរួច **មិនទាន់ review ឯករាជ្យ**)៖
+- `claim()` ពិនិត្យ status ឡើងវិញក្រោម row lock សម្រាប់គ្រប់ supplier ហើយដោះ lock មុន HTTP request (M1)។
+- ការផ្ញើម្តងទៀតកំណត់ `failure_reason = delivery_unclear` រហូតដល់ផ្ញើជោគជ័យ។ `releaseClaim()` លុប claim តែពេល supplier ត្រូវគ្នា, `fulfillment_ref` ទទេ និង `failure_reason` ទទេ (D-2)។
+- `saveOutcome()` មិនដែលជំនួស delivery ផ្សេង ហើយ alert admin ពេល order អាចត្រូវបានផ្ញើ 2 ដង។
+- Gift card ដែល Topix បដិសេធរួចរាយការណ៍ថាបានផ្ញើ៖ ផ្ញើ reference ដដែលដើម្បីយក code (D-1)។ ការមិនទិញកាតទី 2 អាស្រ័យលើ `409` របស់ Topix ដែល **មិនទាន់ផ្ទៀង** (Q13)។
+- Limblox `delivery_unclear`: រក្សាទុក `manual_review` → `GET /orders/{id}` ម្តង → ជូនដំណឹង admin (L1)។
+- Topix webhook លើ order របស់ supplier ផ្សេង → 404 (WH-08)។
+
+**ចន្លោះនៅសល់:** order ជាប់ ឬ alert បាត់ (M2, D-5), ការទទួលក្រោយ admin បញ្ចប់ដោយដៃ (D-3), `408`/`409`/`425` (D-4), ការបង់ QR 2 ដង (L5)។
+
+## 10. Environment សម្រាប់ development (PR #35 មិនទាន់ merge)
+
+```mermaid
+flowchart LR
+  H["127.0.0.1: 80, 5173"] --> N["nginx (គ្មាន default route)"]
+  subgraph app["app network (internal, គ្មាន internet)"]
+    P["php"]
+    Q["queue"]
+    S["scheduler"]
+    V["node (Vite)"]
+    D[("MySQL: topupkh_mock")]
+    R[("Redis")]
+  end
+  N --> P
+  N --> V
+  P --> D
+  P --> R
+  Q --> D
+  Q --> R
+  S --> D
+```
+
+| | Mode mock (លំនាំដើម) | Mode live |
+|---|---|---|
+| ចាប់ផ្តើម | `docker compose up -d` | ឯកសារ `docker-compose.live.yml` និង `SERVICE_MODE=live` |
+| Setting | `.env.example` និង driver mock; គ្មាន key | `backend/.env` |
+| ប្រាក់ពិត | មិនអាច | **បាទ** |
+| Internet | បិទ | បើក |
+| Database | ដាច់ | Volume ចាស់, MySQL root, Redis គ្មាន password |
+
+App ខ្លួនឯងក៏បដិសេធមិនចាប់ផ្តើម បើ mode mock មាន driver ពិត។ ក្រៅ production, `SERVICE_MODE` ទទេ = mock។ Production មិនត្រូវការ setting នេះទេ។

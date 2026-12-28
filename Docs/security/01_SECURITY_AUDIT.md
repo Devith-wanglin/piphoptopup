@@ -5,6 +5,7 @@
 - **របៀប:** READ-ONLY។ គ្មានការកែ source code, migration, payment, supplier order ឬ deploy ទេ។
 - **Environment:** local development (Docker លើ Windows)។ មិនទាន់ deploy។
 - **ឯកសារយោង:** OWASP Top 10, OWASP ASVS
+- **ធ្វើបច្ចុប្បន្នភាព:** 28 ធ្នូ 2026។ ផ្នែក 1–13 ជារូបភាពនៅ commit ខាងលើ។ ស្ថានភាពនៃការជួសជុល និង finding ថ្មី (M1–M3, L1–L6, D-1 ដល់ D-5) នៅ [ផ្នែក 14](#14-ស្ថានភាពជួសជុល-28-ធ្នូ-2026)។
 
 ឯកសារពាក់ព័ន្ធ: [Upgrade Plan](02_SECURITY_UPGRADE_PLAN.md) · [Test Plan](03_SECURITY_TEST_PLAN.md) · [Architecture](04_SECURITY_ARCHITECTURE.md) · [Decision Log](05_SECURITY_DECISION_LOG.md)
 
@@ -327,3 +328,90 @@ Webhook ក្លែងក្លាយ ឬខូចទម្រង់ មិន�
 - អាន source, config, git history; `composer audit --locked`; `npm audit --package-lock-only`; query `SELECT` តាម tinker។
 - ពិនិត្យ `.env` ដោយបង្ហាញតែ "មាន/ទទេ" និងប្រវែង។ គ្មានតម្លៃ secret ក្នុងឯកសារនេះ។
 - ផលរំខានតូច: `curl -I http://localhost/` មួយដង បង្កើត anonymous session មួយជួរក្នុងតារាង `sessions` (ផុតកំណត់ក្នុង 2 ម៉ោង)។
+
+## 14. ស្ថានភាពជួសជុល (28 ធ្នូ 2026)
+
+**គ្មានអ្វីក្នុងផ្នែកនេះ merge ចូល `main` ឬ deploy ទេ។** PR #29, #30, #31 និង #35 នៅបើកជា draft។ Project **មិនទាន់រួចរាល់សម្រាប់ production** ទេ។
+
+| សញ្ញា | ស្ថានភាព | ន័យ |
+|---|---|---|
+| ✅ | **អនុវត្ត និងតេស្ត** | Code ក្នុង PR ហើយ test និង CI pass |
+| 🔍 | **អនុវត្ត និងតេស្ត មិនទាន់ review ឯករាជ្យ** | ដូច ✅ តែវាប៉ះការទិញពី supplier ដូច្នេះត្រូវមានមនុស្សផ្សេង review មុន merge |
+| 🟡 | **មួយផ្នែក** | មានការងារនៅសល់ ដូចសរសេរក្នុងជួរ |
+| ❌ | **មិនទាន់ធ្វើ** | គ្មាន code |
+| ❓ | **មិនទាន់ផ្ទៀង** | ត្រូវការចម្លើយពី provider |
+
+គ្មាន PR ណាមាន review ពីមនុស្សផ្សេងនៅលើ GitHub ទេ។ សញ្ញា ✅ មានន័យថាតេស្តរួច មិនមែនថា review រួចទេ។
+
+### 14.1 Finding ដើមដែលបានប៉ះ
+
+Finding ដែលមិនមានក្នុងតារាងនេះ **មិនទាន់ធ្វើ** ទេ។
+
+| ID | ស្ថានភាព | អ្វីដែលធ្វើរួច | អ្វីដែលនៅសល់ |
+|---|---|---|---|
+| H-01 | ✅ PR #30 | Seeder មិនប៉ះ admin ដែលមានស្រាប់; ទាមទារ `ADMIN_INITIAL_PASSWORD` ពេលមាន setting ពិត; command `admin:password` | Merge |
+| H-02 | 🟡 PR #30, #35 | MySQL, Redis និង nginx bind តែ `127.0.0.1` (#30)។ Mode mock មាន database និង MySQL user ដាច់ ហើយមិនបើក port MySQL ឬ Redis (#35) | Mode live: Redis password និង MySQL user ដាច់ពី root **អនុម័ត មិនទាន់ធ្វើ** |
+| H-03 | 🟡 PR #30 | Command `admin:password` ប្តូរ password និងបិទ login ទាំងអស់របស់ admin នោះ | 2FA, limit តាមគណនី, login log: **មិនទាន់ធ្វើ** (Phase 3) |
+| M-01 | ✅ PR #31 | លុប `POST /webhook/bakong` | Merge |
+| M-02 | ✅ PR #31 | លុប `GET /api/orders/{orderNumber}` | Merge |
+| M-03 | 🔍 PR #31 | Key ដែលបានរក្សាទុកតែមួយ; job មួយក្នុងមួយ order | Review, merge |
+| L-08 | ❌ អនុម័ត មិនទាន់ធ្វើ | — | Log local `daily` |
+| I-02 (WH-08) | 🔍 PR #31 | Topix webhook លើ order របស់ supplier ផ្សេង → 404 | Review, merge។ `trackOrder()` មុន complete មិនទាន់ធ្វើ |
+| I-03 | ❌ | — | `withoutRedirecting()` ក្នុង AnajakPay client |
+| I-05 (L3) | 🟡 PR #35 | Guard ស្គាល់ key `sk_` និង `whsec_` របស់ Limblox ហើយមាន test ផ្ទាល់ | Scan git history |
+
+### 14.2 Finding ពី review នៃ PR #29–#31
+
+ID ទាំងនេះគ្មានសញ្ញា `-` ក្រោយអក្សរទេ៖ **M1 មិនមែន M-01** ហើយ **L4 មិនមែន L-04**។
+
+| ID | Finding | ស្ថានភាព |
+|---|---|---|
+| **M1** | Topix, Nexus និង FazerCards: worker យឺតអាចផ្ញើ order ដែលបានបញ្ចប់ ហើយការបដិសេធយឺតអាចលុប claim របស់ order ដែល supplier បានទទួល | 🔍 PR #31 (`1a8bb17`): `claim()` ពិនិត្យ status ក្រោម row lock; `releaseClaim()` លុប claim តែពេលគ្មាន worker ផ្សេងបានផ្ញើម្តងទៀត; `saveAccepted()` រក្សា supplier និង reference ជាមួយគ្នា។ ទិសបញ្ច្រាសនៃ race នេះគឺ D-2 |
+| **M2** | Order `paid`/`processing` អាចជាប់ដោយគ្មានអ្នកដឹង បើ queue បាត់ job | ❌ PR ដាច់: alert ដល់ admin ប៉ុណ្ណោះ មិនទិញឡើងវិញស្វ័យប្រវត្តិ។ ធ្វើមុន L4 ហើយរួមជាមួយ D-5 |
+| **M3** | Seeder នៅអនុញ្ញាត password លំនាំដើម ពេល `ROBLOX_PIN_DRIVER=stock`, `ROBLOX_PIN_SUPPLIER=fazercards` ឬ `TOPIX_ALLOW_MOCK_PAYMENTS=true` | ✅ PR #30 (`e921486`) |
+| **L1** | Regression ក្នុង PR #31: webhook Limblox ដែលមកពេល job សួរលើកចុងក្រោយ ត្រូវបោះចោល | 🔍 PR #31 (`1a8bb17`): រក្សាទុក `manual_review` មុន រួចសួរ Limblox ម្តងទៀត រួចទើបជូនដំណឹង |
+| **L2** | ប្រវែង password រាប់ byte មិនមែនតួអក្សរ | ✅ PR #30 (`e921486`): យ៉ាងតិច 12 តួអក្សរ និងមិនលើស 72 byte (ដែនកំណត់ bcrypt) |
+| **L3** | `guard.yml` មិនស្គាល់ key live និង webhook secret របស់ Limblox (ដូច I-05) | ✅ PR #35 (`09a3446`)។ **កែតម្រូវ:** key live ចាប់ផ្តើមដោយ `sk_` មិនមែន `lmbx_live_` ដូច I-05 សរសេរទេ |
+| **L4** | SKU អាចប្តូររវាងការផ្ញើ 2 ដង (ពាក់ព័ន្ធ L-04) | ❌ PR ដាច់ មាន migration ក្រោយ M2 |
+| **L5** | ការបង់ QR ដដែលលើកទី 2 មិនត្រូវបានរកឃើញ ព្រោះក្រោយ `paid` គ្មានការសួរ gateway ទៀត | ❌ និង ❓ មិនទាន់ដឹងថា gateway អនុញ្ញាតឱ្យបង់ 2 ដងឬទេ។ បណ្តោះអាសន្ន: ផ្ទៀង statement ប្រចាំថ្ងៃដោយដៃ |
+| **L6** | ឯកសារក្នុង folder នេះមិនត្រូវនឹងការងារពិត | ✅ PR #29 |
+
+### 14.3 Finding ពី review លើកទី 2 នៃ PR #31
+
+**D-1 ដល់ D-5 ជា finding។ វាមិនមែន D-01 ដល់ D-09 ក្នុង [Decision Log](05_SECURITY_DECISION_LOG.md) ទេ។**
+
+| ID | Finding | ស្ថានភាព |
+|---|---|---|
+| **D-1** | Topix បដិសេធ gift card រួចរាយការណ៍ថាបានផ្ញើ៖ code មិនត្រូវបានរក្សាទុក | 🔍 PR #31 (`1a8bb17`): ផ្ញើ reference ដដែលម្តងទៀតដើម្បីយក code ហើយ alert មួយដង។ ការមិនទិញកាតទី 2 អាស្រ័យលើ `409` របស់ Topix (14.5) |
+| **D-2** | ទិសបញ្ច្រាសនៃ M1: ចម្លើយមិនច្បាស់របស់ worker ទី 2 មក **មុន** ការបដិសេធរបស់ worker ទី 1 ហើយ order ក្លាយជា `supplier_failed` ខុស | 🔍 PR #31 (`1a8bb17`): ការផ្ញើម្តងទៀតកំណត់ `delivery_unclear` រហូតដល់ផ្ញើជោគជ័យ។ គ្មាន migration |
+| **D-3** | Admin បញ្ចប់ order ដោយដៃ ពេលសំណើទី 1 នៅបើក រួច supplier ទទួល៖ គ្មាន alert | ❌ Low |
+| **D-4** | ចម្លើយ `408`, `409`, `425` របស់ The Nexus និង FazerCards លើសំណើទី 1 រាប់ជាការបដិសេធ ទោះ supplier អាចមាន order | ❌ និង ❓ Low។ ត្រូវការចម្លើយជាលាយលក្ខណ៍អក្សរពី supplier |
+| **D-5** | Alert បាត់ បើ worker ស្លាប់ក្រោយរក្សាទុក `manual_review` តែមុនផ្ញើសារ | ❌ ធ្វើរួមជាមួយ M2 |
+
+### 14.4 Development ក្លាយជា mock តាមលំនាំដើម (PR #35)
+
+✅ អនុវត្ត និងតេស្ត (`7a5545e`, `bad9bab`, `09a3446`)។ PR #35 ផ្អែកលើ branch របស់ PR #30។
+
+- **បញ្ហា:** `docker compose up -d` បើក site ដែលទទួលប្រាក់ពិត និងទិញពី supplier ពិត។
+- **ក្រោយ PR #35:** command ដដែលបើកតែ mode mock៖ គ្មាន key, គ្មាន internet, មិនលក់ gift card ហើយ Telegram សរសេរតែក្នុង log។ Mode live ត្រូវការឯកសារ `docker-compose.live.yml` **និង** `SERVICE_MODE=live`។
+- **ដែនកំណត់:** Mode live នៅប្រើប្រាក់ពិត, MySQL root និង Redis គ្មាន password ហើយត្រូវបានពិនិត្យតែ config។ `nginx` អាចសួរ DNS ខាងក្រៅ តែភ្ជាប់មិនបាន។
+- **មុន merge:** compose ចាស់ក្នុង `main` នៅបើក site ពិត បើ `backend/.env` មាន driver ពិត។
+
+### 14.5 ភស្តុតាង និងអ្វីដែលមិនទាន់ផ្ទៀង
+
+| PR | Commit ចុងក្រោយ | Backend test | ផ្សេងទៀត |
+|---|---|---|---|
+| #30 | `e921486` | 1005 pass | Pint, CI pass |
+| #31 | `1a8bb17` | 1074 pass | MySQL 8: 345 pass (10 ឯកសារ test); Pint, frontend 203, CI pass |
+| #35 | `09a3446` | 1015 pass | Pint, frontend 203, CI pass |
+| #30 + #35 រួមគ្នា | — | 1032 pass | Pint pass |
+| #31 + #35 រួមគ្នា | — | **មិនទាន់ run** | ពិនិត្យតែថាគ្មាន merge conflict |
+
+Race test ដោយ process ពិតលើ MySQL 8 បោះចោល (`1a8bb17`): ទិសបញ្ច្រាស 4 ករណី × 25 ជុំ និង 3 workers ចៃដន្យ 185 ជុំ → 0 កំហុស។ Script ទាំងនោះមិននៅក្នុង repository ហើយ CI មិន run វាទេ។
+
+**រង់ចាំមនុស្ស ឬ provider**
+- ❓ Topix `409`: សំណើដូចគ្នា 2 ក្នុងពេលតែមួយ, រយៈពេលដែល Topix ចាំ reference និងទីតាំង `order_id` ក្នុងចម្លើយ (Q13)។
+- ❓ AnajakPay: QR ដដែលអាចបង់ 2 ដងឬទេ (L5)។
+- ❓ The Nexus និង FazerCards: ន័យនៃ `408`, `409`, `425` (D-4)។
+- Review ឯករាជ្យនៃ `claim()`, `releaseClaim()` និង `saveOutcome()` ក្នុង PR #31។
+- គ្មានតេស្តណាប្រើ payment ឬ supplier ពិតទេ។
