@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\RecipientCheckInterface;
 use App\Interfaces\SupplierInterface;
@@ -65,14 +66,25 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     {
         $this->assertReady();
         $robux = $this->robuxOf($package->primary_sku);
-        $quote = $this->limblox->instantQuote($robux, $robloxUserId);
+
+        try {
+            $quote = $this->limblox->instantQuote($robux, $robloxUserId);
+        } catch (SupplierException $e) {
+            // Timeout, 5xx, 429, a rejected key or an answer that is not a quote: nobody knows whether it can sell now.
+            report($e);
+
+            throw new SupplierCheckUnavailableException($e);
+        }
         $kind = $quote['kind'];
 
         if ($kind === 'buyable') {
             $price = $quote['priceUsd'] ?? null;
 
             if (! is_numeric($price)) {
-                throw new PermanentSupplierException("UNKNOWN: limblox did not give a price for {$package->primary_sku}.");
+                $problem = new PermanentSupplierException("UNKNOWN: limblox did not give a price for {$package->primary_sku}.");
+                report($problem);
+
+                throw new SupplierCheckUnavailableException($problem);
             }
             if ((float) $price > (float) $package->sell_price) {
                 throw new PermanentSupplierException(
@@ -93,13 +105,21 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         if ($kind === 'unavailable') {
             $reason = is_string($quote['reason'] ?? null) ? $quote['reason'] : 'unavailable';
 
-            throw new PermanentSupplierException(
-                "UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).",
-                $reason === 'no_stock' ? PermanentSupplierException::OUT_OF_STOCK : null,
-            );
-        }
+            if ($reason === 'no_stock') {
+                throw new PermanentSupplierException(
+                    "UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).",
+                    PermanentSupplierException::OUT_OF_STOCK,
+                );
+            }
+            $problem = new PermanentSupplierException("UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).");
+            report($problem);
 
-        throw new PermanentSupplierException("UNKNOWN: limblox answered the quote with kind [{$kind}].");
+            throw new SupplierCheckUnavailableException($problem);
+        }
+        $problem = new PermanentSupplierException("UNKNOWN: limblox answered the quote with kind [{$kind}].");
+        report($problem);
+
+        throw new SupplierCheckUnavailableException($problem);
     }
 
     public function fulfill(Order $order): array

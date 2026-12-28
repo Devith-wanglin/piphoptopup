@@ -6,7 +6,9 @@ namespace App\Services\Supplier;
 
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
+use App\Exceptions\OutOfStockException;
 use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\RecipientCheckInterface;
 use App\Interfaces\SupplierInterface;
@@ -64,6 +66,17 @@ class SmileOneService implements SupplierInterface
         } catch (AccountNotEligibleException $e) {
             // The customer must read that this account cannot receive the package, not only that delivery failed.
             throw $e;
+        } catch (OutOfStockException|SupplierCheckUnavailableException $e) {
+            // The supplier confirmed that it has none, or nobody can tell right now.
+            throw $e;
+        } catch (PermanentSupplierException $e) {
+            report($e);
+
+            if ($e->reason === PermanentSupplierException::OUT_OF_STOCK) {
+                throw new OutOfStockException($e);
+            }
+
+            throw new DeliveryUnavailableException($e);
         } catch (Throwable $e) {
             report($e);
 

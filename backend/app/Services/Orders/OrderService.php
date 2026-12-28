@@ -10,15 +10,18 @@ use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
 use App\Exceptions\OrderNotFoundException;
+use App\Exceptions\OutOfStockException;
 use App\Exceptions\PackageNotFoundException;
 use App\Exceptions\PaymentUnavailableException;
 use App\Exceptions\PinOutOfStockException;
+use App\Exceptions\SupplierCheckUnavailableException;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
 use App\Services\Games\FreeFireService;
 use App\Services\Games\MlbbService;
 use App\Services\Games\RobloxService;
+use App\Services\Inventory\SellabilityGuard;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Supplier\RobloxPinDriver;
@@ -42,6 +45,7 @@ class OrderService
         private readonly RobloxPinDriver $robloxPins,
         private readonly SmileOneService $supplier,
         private readonly OrderPinService $orderPins,
+        private readonly SellabilityGuard $sellability,
     ) {}
 
     /**
@@ -56,15 +60,22 @@ class OrderService
      * @throws PaymentUnavailableException
      * @throws DeliveryUnavailableException
      * @throws PinOutOfStockException
+     * @throws OutOfStockException
+     * @throws SupplierCheckUnavailableException
      */
     public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId, bool $ageVerified = false): array
     {
         $package = $this->findActivePackage($gameSlug, $packageId);
 
+        if (! $package->isGiftCard() && $package->game->robux_paused) {
+            throw new DeliveryUnavailableException;
+        }
+
+        // The sellability guard runs before the QR is created. It reads only our own tables.
+        $this->sellability->assertCanSellAtCheckout($package);
+
         if ($package->isGiftCard()) {
             $this->robloxPins->assertCanDeliver($package);
-        } elseif ($package->game->robux_paused) {
-            throw new DeliveryUnavailableException;
         }
 
         $player = $this->verifyPlayer($package, $playerId, $zoneId);

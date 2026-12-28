@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\TopixOrderStatus;
 use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\SupplierInterface;
 use App\Jobs\NotifyAdminJob;
@@ -39,16 +40,27 @@ class TopixSupplierDriver implements SupplierInterface
         ['game' => $game, 'denom' => $denom] = $this->catalog->productOf($package);
 
         $known = $package->game->input_type === 'uid_zone' ? ['userid', 'serverid'] : ['userid'];
-        $unknown = array_diff($this->catalog->fieldsOf($game), $known);
+
+        try {
+            $unknown = array_diff($this->catalog->fieldsOf($game), $known);
+            $price = $this->catalog->priceOf($game, $denom);
+        } catch (PermanentSupplierException $e) {
+            throw $e;
+        } catch (SupplierException $e) {
+            // The price list or its fields could not be read: nobody can tell whether Topix has the product now.
+            report($e);
+
+            throw new SupplierCheckUnavailableException($e);
+        }
 
         if ($unknown !== []) {
             throw new PermanentSupplierException(
                 "UNKNOWN: Topix needs player details for {$game} that we do not ask for (".implode(', ', $unknown).').',
             );
         }
-
-        $price = $this->catalog->priceOf($game, $denom)
-            ?? throw new PermanentSupplierException("UNKNOWN: Topix does not offer {$package->primary_sku}.");
+        if ($price === null) {
+            throw new PermanentSupplierException("UNKNOWN: Topix does not offer {$package->primary_sku}.");
+        }
 
         if ($price > (float) $package->sell_price) {
             throw new PermanentSupplierException(

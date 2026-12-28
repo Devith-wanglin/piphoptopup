@@ -509,7 +509,10 @@ class TopixSupplierDriverTest extends TestCase
         $package = $this->topixPackage(price: $price);
         $package->update(['primary_sku' => $sku]);
 
-        $this->order($package)->assertStatus(503)->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
+        // A price list that does not answer proves nothing about the product: the customer only learns to try again.
+        $code = $problem === 'TIMEOUT' ? 'SUPPLIER_CHECK_UNAVAILABLE' : 'DELIVERY_UNAVAILABLE';
+
+        $this->order($package)->assertStatus(503)->assertJsonPath('error.code', $code);
 
         $this->assertDatabaseCount('orders', 0);
         $this->assertStringContainsString($problem, Exceptions::reported()[0]->getMessage());

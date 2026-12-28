@@ -383,9 +383,10 @@ class TheNexusSupplierDriverTest extends TestCase
         Package::where('primary_sku', self::PRODUCT_ID)->update(['primary_sku' => $sku]);
         $this->fakeNexus(product: [...self::PRODUCT, ...$changes]);
 
+        $isOutOfStock = $problem === 'OUT_OF_STOCK';
         $this->createOrderAsGuest($sku)
-            ->assertStatus(503)
-            ->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
+            ->assertStatus($isOutOfStock ? 409 : 503)
+            ->assertJsonPath('error.code', $isOutOfStock ? 'OUT_OF_STOCK' : 'DELIVERY_UNAVAILABLE');
 
         $this->assertDatabaseCount('orders', 0);
         $this->assertStringContainsString($problem, Exceptions::reported()[0]->getMessage());
