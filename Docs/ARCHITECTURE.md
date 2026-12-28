@@ -176,6 +176,11 @@ project/
 │   │   │   │   ├── LimbloxSupplierDriver.php # Checks Robux Send before the payment, and buys by Instant Transfer
 │   │   │   │   ├── LimbloxOrderService.php  # Handles POST /api/webhooks/limblox as a hint, then reads GET /orders/{id}
 │   │   │   │   └── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
+│   │   │   ├── Alerts/
+│   │   │   │   ├── InventoryAlertService.php # Stock, supplier health and stuck order alerts, with dedup and cooldown
+│   │   │   │   ├── AlertOutbox.php          # Drafts and sweeps the Telegram deliveries, with backoff
+│   │   │   │   ├── AlertMessage.php         # The escaped text of the Telegram message
+│   │   │   │   └── SupplierHealthEvaluator.php # The health of a supplier API from its latest checks
 │   │   │   ├── Inventory/
 │   │   │   │   ├── SupplierCapabilities.php # What each supplier can tell us, with the evidence
 │   │   │   │   ├── SupplierMappingService.php # Links packages to the products of the suppliers
@@ -201,7 +206,8 @@ project/
 │   │   ├── Jobs/                     # Queue jobs
 │   │   │   ├── FulfillOrderJob.php
 │   │   │   ├── NotifyAdminJob.php
-│   │   │   └── SendOrderTelegramNotificationJob.php
+│   │   │   ├── SendOrderTelegramNotificationJob.php
+│   │   │   └── DeliverAlertNotificationJob.php # Sends one alert delivery to Telegram, on default
 │   │   └── Exceptions/
 │   ├── database/
 │   │   ├── migrations/
@@ -351,6 +357,8 @@ packages (1) ──< (N) package_supplier_mappings >── (1) supplier_products
 supplier_products (1) ─────< (N) stock_observations
 suppliers (1) ─────< (N) supplier_sync_runs
 supplier_sync_runs (1) ───< (N) stock_observations
+suppliers (1) ─────< (N) inventory_alerts          [supplier, package, supplier_product and order are nullable]
+inventory_alerts (1) ─< (N) notification_deliveries
 ```
 
 **Key design decisions:**
@@ -364,6 +372,8 @@ supplier_sync_runs (1) ───< (N) stock_observations
 - Every change of a mapping locks the row of its package first. So nobody can verify a product while another admin replaces it (`SupplierMappingRaceTest`).
 - `suppliers` has no key and no setting. The two rows come with the migration.
 - `admin_audit_logs` keeps who changed what. Rows are only added, in the transaction of the change.
+- `inventory_alerts` is the durable alert for the admin panel. `open_key` is unique while the alert is `OPEN` or `ACKNOWLEDGED` (one active alert per problem; null after `RESOLVED`), so two processes that see the same problem at the same time open one alert (`AlertOutboxRaceTest`). Repeats update `last_seen_at`; a reminder delivery is created at most once per cooldown. Each alert writes a `PENDING` delivery in the same transaction. `notification_deliveries` is the Telegram outbox: a job sends each row; a failure records the attempt, the safe error and `next_attempt_at`, and the one-minute `alerts:sweep` queues due rows again. No database lock is open during the Telegram call. `suppliers.health` keeps the last health so that a change opens an alert.
+- `alerts:check-stuck-orders` runs every minute in the scheduler. It opens an `order_stuck` alert for `paid` or `processing` orders that wait longer than `INVENTORY_STUCK_ORDER_MINUTES` and resolves the alert when the order leaves those statuses.
 - `supplier_products` keeps the last status of each product. A failed check sets `API_ERROR` and keeps the last good quantity, cost and `observed_at`. `supplier_sync_runs` has one row for each request to a supplier. `active_key` is unique: while a run is queued or running, the database allows no second one for the same supplier and scope. `stock_observations` has one row per change only (and a quantity sample of LimbLox at most every 10 minutes), kept 90 days. Runs are kept 7 days.
 - **One queue worker:** `SyncSupplierStockJob` runs on `low` with one request of at most 10 seconds and one try. The scheduler only queues jobs. The four price lists of Topix come one per minute, so its shared 20-per-minute budget stays with order polling, which gets 12 of them (`inventory.topix_reserved_questions`).
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
@@ -580,6 +590,8 @@ SupplierInterface
 SERVICE_MODE=mock                # mock | live; mock does not start with a real driver. Empty = mock, except in production
 INVENTORY_SYNC_ENABLED=false     # scheduler checks the stock of Topix and LimbLox
 INVENTORY_GUARD=off              # off | log | enforce; customer out-of-stock guard before the QR and before sending
+INVENTORY_ALERT_COOLDOWN_MINUTES=60 # open alerts remind at most this often
+INVENTORY_STUCK_ORDER_MINUTES=25    # paid order waiting longer opens an order_stuck alert
 APP_NAME=TopUpKH
 APP_ENV=local
 APP_KEY=
@@ -836,7 +848,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
 **Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
 **Phase 3 addition:** `pin_codes`, `fulfillment_attempts`
-**Smart inventory:** `suppliers`, `supplier_products`, `package_supplier_mappings`, `admin_audit_logs`, `supplier_sync_runs`, `stock_observations`
+**Smart inventory:** `suppliers`, `supplier_products`, `package_supplier_mappings`, `admin_audit_logs`, `supplier_sync_runs`, `stock_observations`, `inventory_alerts`, `notification_deliveries`
 
 ---
 
@@ -886,6 +898,11 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `GET` | `/api/admin/inventory/trends` | Data for the charts: pool, latency, failed checks |
 | `GET` | `/api/admin/suppliers/{code}/runs` | Results of a check that an admin has started |
 | `POST` | `/api/admin/suppliers/{code}/refresh` | Start a check of one supplier now |
+| `GET` | `/api/admin/alerts` | Durable alerts, with filters and pages |
+| `GET` | `/api/admin/alerts/summary` | Counts for the badge: open, acknowledged, critical open |
+| `GET` | `/api/admin/alerts/{id}` | One alert with its Telegram deliveries |
+| `PATCH` | `/api/admin/alerts/{id}/acknowledge` | Acknowledge an open alert |
+| `PATCH` | `/api/admin/alerts/{id}/resolve` | Resolve an alert with a note (audited) |
 
 ### Admin pages (React)
 | Page | Purpose |
@@ -900,6 +917,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `/admin/suppliers` | What Topix and LimbLox can tell us, and the check of the mappings |
 | `/admin/inventory` | Stock Monitoring: supplier health, the shared pool of LimbLox, charts and the stock of every package |
 | `/admin/inventory/history` | Stock History: every change of a status, price or quantity |
+| `/admin/alerts` | Alerts: open, acknowledged and resolved alerts, with Telegram delivery state. The menu shows the open count |
 
 - Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
 - When the API answers 401, the frontend deletes the token and shows the login page.

@@ -83,7 +83,10 @@ No component contains Khmer words of its own.
 | code of a gift card | `PIN`, because this is its technical name |
 | value of a gift card | `តម្លៃកាត` |
 | stock | `ស្តុក` |
-| groups of the menu | `ការលក់` (Commerce), `ស្តុក` (Inventory), `ហិរញ្ញវត្ថុ` (Finance) |
+| groups of the menu | `ទូទៅ` (Overview), `ការលក់` (Commerce), `ស្តុក` (Inventory), `ហិរញ្ញវត្ថុ` (Finance) |
+| alerts: status | `កំពុងបើក`, `បានទទួលស្គាល់`, `ដោះស្រាយរួច`, `បានបិទ` |
+| alerts: severity | `ធ្ងន់ធ្ងរបំផុត`, `ខ្ពស់`, `មធ្យម`, `ទាប` |
+| Telegram delivery of an alert: pending, delivered, failed | `កំពុងរង់ចាំផ្ញើ`, `បានផ្ញើរួច`, `ផ្ញើមិនបាន` |
 | product of a supplier | `ទំនិញ` |
 | mapping: unverified, verified, disabled | `មិនទាន់ផ្ទៀងផ្ទាត់`, `បានផ្ទៀងផ្ទាត់`, `បានបិទ` |
 | stock that all customers of LimbLox share | `ស្តុករួម`. Never write it as a number of packages |

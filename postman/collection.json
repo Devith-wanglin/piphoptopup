@@ -1545,6 +1545,86 @@
               }
             },
             {
+              "name": "Alert Summary",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('counts', () => pm.expect(pm.response.json().data).to.have.keys('open', 'acknowledged', 'critical_open'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/admin/alerts/summary",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "alerts",
+                    "summary"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "List Alerts",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('only open alerts', () => pm.response.json().data.forEach((a) => pm.expect(a.status).to.eql('OPEN')));",
+                      "pm.test('has pages', () => pm.expect(pm.response.json().meta).to.have.keys('current_page', 'per_page', 'total', 'last_page'));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "GET",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  }
+                ],
+                "url": {
+                  "raw": "{{base_url}}/admin/alerts?status=OPEN&per_page=5",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "admin",
+                    "alerts"
+                  ],
+                  "query": [
+                    {
+                      "key": "status",
+                      "value": "OPEN"
+                    },
+                    {
+                      "key": "per_page",
+                      "value": "5"
+                    }
+                  ]
+                }
+              }
+            },
+            {
               "name": "Logout",
               "event": [
                 {
