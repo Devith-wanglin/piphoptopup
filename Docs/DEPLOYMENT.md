@@ -14,6 +14,8 @@
 | `docker/php/Dockerfile.prod`, `entrypoint.prod.sh`, `production.ini`, `production-fpm.conf` | Laravel image for `php`, `queue` and `scheduler` |
 | `.env.production.example` | Every setting, without secrets |
 
+**Inventory System operations:** the safe rollout order, daily checks, incident recovery and architecture invariants are in [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOOK.md). The short version is in Section 11 below.
+
 ---
 
 ## 1. What You Need
@@ -343,6 +345,23 @@ dc run --rm php php artisan migrate --force
 dc up -d
 curl -s https://topupkh.com/healthz
 ```
+
+**Inventory System flags and safe rollout order (Phases 3–7)**
+
+The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOOK.md). Start every deployment with the safe defaults: `INVENTORY_SYNC_ENABLED=false`, `INVENTORY_GUARD=off`, `INVENTORY_ROUTING_ENABLED=false`, `INVENTORY_ALERT_COOLDOWN_MINUTES=60`, `INVENTORY_STUCK_ORDER_MINUTES=25`. Turn the features on one at a time, in this order, and verify each step before the next.
+
+1. **Deploy migrations with safe defaults.** Run `dc run --rm php php artisan migrate --force`. On a database from before 29 December 2026, also run `dc exec php php artisan inventory:map-packages` once. Check `.env.production` has the three flags at safe values and run `dc up -d`.
+2. **Verify supplier mappings.** Log in at `https://<domain>/admin/suppliers` (`អ្នកផ្គត់ផ្គង់`). Every package on sale needs a verified mapping (`បានផ្ទៀងផ្ទាត់`) to the right Topix or LimbLox product/SKU, and its stock data should be fresh. Fix unverified or disabled mappings first; they block packages when the guard is enforced.
+3. **Enable stock sync and verify monitoring and alerts.** Set `INVENTORY_SYNC_ENABLED=true` in `.env.production` and run `dc up -d`. Check `/admin/inventory` (`ពិនិត្យស្តុក`) shows fresh supplier health and data (Topix checks every 30 minutes, fresh for 90; LimbLox every minute, fresh for 5), `/admin/inventory/history` (`ប្រវត្តិស្តុក`) has observations, and `/admin/alerts` (`ការជូនដំណឹង`) works. Verify the scheduler with `dc exec php php artisan schedule:list` (look for `inventory:dispatch-due`, `alerts:sweep`, `alerts:check-stuck-orders`, `payments:poll-pending`, `topix:poll-pending`) and the single queue worker with `dc ps` and `dc logs queue`. Check the outbox and stuck orders at once with `dc exec php php artisan alerts:sweep` and `dc exec php php artisan alerts:check-stuck-orders`. A failed Telegram message stays in `notification_deliveries` as `FAILED` and is retried.
+4. **Roll out the customer guard.** Keep `INVENTORY_SYNC_ENABLED=true`. Set `INVENTORY_GUARD=log`, run `dc up -d`, and inspect `dc exec php grep inventory.guard storage/logs/laravel-$(date -u +%F).log` for `stage`, `action: would_block` and `reason`. Nothing is blocked in `log` mode. When the log looks right, set `INVENTORY_GUARD=enforce` and run `dc up -d`. A package missing from a fresh Topix price list answers 409 `OUT_OF_STOCK`; stale or failed data and unverified or disabled mappings answer 503 `SUPPLIER_CHECK_UNAVAILABLE`. Roll back immediately with `INVENTORY_GUARD=off` and `dc up -d`.
+5. **Owner and 2FA, then routing (D5).** Keep `INVENTORY_ROUTING_ENABLED=false` until all of these are done:
+   1. `dc exec php php artisan admin:owner <owner-email>`
+   2. `dc exec php php artisan admin:two-factor-setup <owner-email>` — add the printed secret or `otpauth://` URI to an authenticator app. The secret is shown once; never paste it into chat or logs.
+   3. `dc exec php php artisan admin:two-factor-confirm <owner-email> <6-digit-code>`
+   4. Sign out of `/admin` and sign in again as the owner with the code in the `លេខកូដ 2FA (បើបានបើក)` field. While the flag is still off, the routing panel answers 403 `ROUTING_DISABLED`; that is expected.
+   5. Set `INVENTORY_ROUTING_ENABLED=true` in `.env.production` and run `dc up -d`. Open `/admin/orders/{id}` (`ការបញ្ជាទិញ`) for an eligible paid order and check the manual routing panel (`ជ្រើសរើសអ្នកផ្គត់ផ្គង់ដោយដៃ`) loads without a 403. Roll back with `INVENTORY_ROUTING_ENABLED=false` and `dc up -d`. There is no automatic failover: an order goes to one supplier only, and a `reconciliation_required` decision must be checked with the supplier portal before any manual action.
+- **CI:** `.github/workflows/backend.yml` runs the SQLite suite, migrations, `/healthz` and Pint, and the MySQL 8 + Redis concurrency suite (stock sync, sellability, alert outbox, Action Center, supplier mapping and routing race tests) so those tests no longer run only by hand.
+
 - After an update from a version before 29 December 2026, run `dc exec php php artisan inventory:map-packages` once. It links the packages to the products of Topix and LimbLox for `/admin/suppliers`. It asks no supplier and changes nothing for customers.
 - Stock Monitoring (Phase 3) needs the migrations of 28 December 2026 and `INVENTORY_SYNC_ENABLED=true` in `.env.production` for automatic checks. Without it, the admin presses "ពិនិត្យឥឡូវនេះ" by hand. The scheduler only queues jobs on `low`; the one queue worker takes them after paid orders and alerts.
 - Customer out-of-stock protection (Phase 4) is off until `INVENTORY_GUARD` changes:
