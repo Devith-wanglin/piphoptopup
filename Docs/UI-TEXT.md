@@ -81,6 +81,8 @@ No component contains Khmer words of its own.
 | code of a gift card | `PIN`, because this is its technical name |
 | value of a gift card | `តម្លៃកាត` |
 | stock | `ស្តុក` |
+| groups of the menu | `ការលក់` (Commerce), `ស្តុក` (Inventory), `ហិរញ្ញវត្ថុ` (Finance) |
+| to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |
 | a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
 | to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
 | to mark as ... | `កំណត់ថា...` |

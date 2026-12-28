@@ -24,6 +24,9 @@
     --border: 214 32% 91%;
     --input: 213 27% 84%;
     --ring: 243 75% 59%;
+    /* Bars and lines of the charts in the admin panel. Color-blind people can tell them apart. */
+    --chart-1: 243 75% 59%;
+    --chart-2: 175 84% 32%;
   }
 
   /* The storefront. An element with the class "dark" gives everything inside it these colors and turns on the `dark:`

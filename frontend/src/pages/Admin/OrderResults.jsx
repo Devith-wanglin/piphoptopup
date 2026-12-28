@@ -2,15 +2,18 @@ import { useCallback } from 'react';
 import { Navigate } from 'react-router-dom';
 import { listOrders } from '../../api/admin/orders';
 import Button from '../../components/Button';
+import EmptyState from '../../components/EmptyState';
 import FetchStatus from '../../components/FetchStatus';
 import Pagination from '../../components/Pagination';
+import StaleNotice from '../../components/StaleNotice';
 import useFetch from '../../hooks/useFetch';
 import kmAdmin from '../../locales/kmAdmin';
+import { formatKhTime } from '../../utils/format';
 import OrderTable from './OrderTable';
 
 export default function OrderResults({ query, onPageChange }) {
   const load = useCallback(() => listOrders(Object.fromEntries(new URLSearchParams(query))), [query]);
-  const { data, error, isLoading, reload } = useFetch(load);
+  const { data, error, isLoading, loadedAt, reload, refresh } = useFetch(load);
 
   if (!data) {
     return <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />;
@@ -28,14 +31,20 @@ export default function OrderResults({ query, onPageChange }) {
 
   return (
     <>
+      {error && <StaleNotice error={error} loadedAt={loadedAt} isLoading={isLoading} onRetry={refresh} />}
       <div className="flex items-center justify-between gap-3">
-        <p className="text-sm text-slate-600">{kmAdmin.orders.count(total)}</p>
-        <Button size="small" variant="secondary" onClick={reload}>
-          {kmAdmin.common.refresh}
-        </Button>
+        <div role="status" className="text-sm text-slate-600">
+          <p>{kmAdmin.orders.count(total)}</p>
+          <p>{kmAdmin.common.loadedAt(formatKhTime(loadedAt))}</p>
+        </div>
+        <div className="shrink-0">
+          <Button size="small" variant="secondary" isLoading={isLoading} onClick={refresh}>
+            {kmAdmin.common.refresh}
+          </Button>
+        </div>
       </div>
       {total === 0 ? (
-        <p className="py-6 text-center text-slate-600">{kmAdmin.orders.none}</p>
+        <EmptyState>{kmAdmin.orders.none}</EmptyState>
       ) : (
         <OrderTable orders={data.data} query={query} />
       )}

@@ -1,5 +1,6 @@
-import { useCallback } from 'react';
+import { lazy, Suspense, useCallback } from 'react';
 import { getDailyReport } from '../../api/admin/reports';
+import EmptyState from '../../components/EmptyState';
 import FetchStatus from '../../components/FetchStatus';
 import Table from '../../components/Table';
 import useFetch from '../../hooks/useFetch';
@@ -9,6 +10,9 @@ import { formatCode } from '../../utils/codes';
 import { formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import StatTile from './StatTile';
+
+// Loaded on demand, because Recharts is larger than the rest of the admin panel.
+const GameChart = lazy(() => import('./GameChart'));
 
 export default function DailyReport({ date }) {
   const load = useCallback(() => getDailyReport(date), [date]);
@@ -29,8 +33,14 @@ export default function DailyReport({ date }) {
         <StatTile label={kmAdmin.common.profit} value={formatUsd(report.profit_usd)} />
         <StatTile label={kmAdmin.report.completedOrders} value={report.orders_completed} />
       </dl>
+      {/* One game has nothing to compare with. */}
+      {games.length > 1 && (
+        <Suspense fallback={<div className="h-72" />}>
+          <GameChart games={games} />
+        </Suspense>
+      )}
       {games.length === 0 ? (
-        <p className="text-slate-600">{kmAdmin.report.noneCompleted}</p>
+        <EmptyState>{kmAdmin.report.noneCompleted}</EmptyState>
       ) : (
         <Table
           label={kmAdmin.report.completedByGame}

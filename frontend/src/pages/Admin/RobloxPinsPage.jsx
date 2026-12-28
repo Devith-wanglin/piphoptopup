@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { listPins } from '../../api/admin/pins';
 import Alert from '../../components/Alert';
+import EmptyState from '../../components/EmptyState';
 import FetchStatus from '../../components/FetchStatus';
 import Field from '../../components/Field';
 import Pagination from '../../components/Pagination';
@@ -80,7 +81,7 @@ export default function RobloxPinsPage() {
             </div>
           </div>
           {data.data.length === 0 ? (
-            <p className="py-6 text-center text-slate-600">{kmAdmin.pins.none}</p>
+            <EmptyState>{kmAdmin.pins.none}</EmptyState>
           ) : (
             <PinTable pins={data.data} />
           )}

@@ -1,9 +1,11 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
+// The report loads this file on demand. Loading it here keeps the test of the chart from waiting for it.
+import './GameChart';
 
 const REPORT = {
   date: '2025-01-01',
@@ -38,6 +40,8 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('daily report', () => {
@@ -66,6 +70,28 @@ describe('daily report', () => {
       '$1,234.50',
       '-$65.50',
     ]);
+  });
+
+  it('compares the games in a chart when there are two', async () => {
+    // jsdom has no layout, and a chart without a size draws nothing.
+    vi.spyOn(Element.prototype, 'clientWidth', 'get').mockReturnValue(600);
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(256);
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    const byGame = { ...REPORT.by_game, freefire: { orders: 2, revenue_usd: '10.00', profit_usd: '1.50' } };
+    openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: { ...REPORT, by_game: byGame } })] });
+    await screen.findByRole('table', { name: kmAdmin.report.completedByGame });
+
+    await waitFor(() => expect(document.querySelectorAll('.recharts-bar-rectangle')).toHaveLength(4));
+    const ticks = [...document.querySelectorAll('.recharts-cartesian-axis-tick-value')].map((tick) => tick.textContent);
+    expect(ticks).toContain('$0');
+    expect(ticks.some((tick) => tick.startsWith('-$'))).toBe(true);
+  });
+
+  it('draws no chart for one game', async () => {
+    openAdmin('/admin/reports', { 'GET /reports/daily': [ok({ data: REPORT })] });
+    await screen.findByRole('table', { name: kmAdmin.report.completedByGame });
+
+    expect(document.querySelector('[class*=recharts]')).toBeNull();
   });
 
   it('loads another day', async () => {

@@ -1,12 +1,16 @@
 import { fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { ORDER, orderList } from '../../testing/adminData';
-import { OFFLINE, ok } from '../../testing/fakeApi';
+import { fail, OFFLINE, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
 
 const COMPLETED = { ...ORDER, id: 8, order_number: 'TKH-20250101-0008', status: 'completed', profit_usd: '-0.11' };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('orders', () => {
   it('lists the orders', async () => {
@@ -123,5 +127,32 @@ describe('orders', () => {
 
     await user.click(screen.getByRole('button', { name: km.common.tryAgain }));
     await screen.findByText(kmAdmin.orders.count(1));
+  });
+
+  it('keeps the list when a refresh fails, and says how old it is', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2025-01-01T12:00:00Z') });
+    const { user } = openAdmin('/admin/orders', { 'GET /orders': [orderList([ORDER]), OFFLINE, orderList([COMPLETED])] });
+    await screen.findByText(kmAdmin.common.loadedAt('2025-01-01 19:00'));
+
+    vi.setSystemTime(new Date('2025-01-01T12:30:00Z'));
+    await user.click(screen.getByRole('button', { name: kmAdmin.common.refresh }));
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toContain(kmAdmin.common.staleData('2025-01-01 19:00'));
+    screen.getByText(ORDER.order_number);
+
+    await user.click(within(notice).getByRole('button', { name: km.common.tryAgain }));
+    await screen.findByText(COMPLETED.order_number);
+    screen.getByText(kmAdmin.common.loadedAt('2025-01-01 19:30'));
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(ORDER.order_number)).toBeNull();
+  });
+
+  it('hides the list from an account that has lost its access', async () => {
+    const { user } = openAdmin('/admin/orders', { 'GET /orders': [orderList([ORDER]), fail(403, 'FORBIDDEN')] });
+    await user.click(await screen.findByRole('button', { name: kmAdmin.common.refresh }));
+
+    expect((await screen.findByRole('alert')).textContent).toBe(km.errors.FORBIDDEN);
+    expect(screen.queryByText(ORDER.order_number)).toBeNull();
+    expect(screen.queryByRole('button', { name: km.common.tryAgain })).toBeNull();
   });
 });

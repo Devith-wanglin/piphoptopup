@@ -48,6 +48,7 @@ export default {
       keyframes: {
         rise: { from: { opacity: '0', transform: 'translateY(0.75rem)' } },
         pop: { from: { opacity: '0', transform: 'scale(0.5)' } },
+        'slide-in': { from: { transform: 'translateX(-100%)' } },
         sheen: { from: { transform: 'translateX(-100%)' }, '35%, to': { transform: 'translateX(100%)' } },
         burst: {
           from: { opacity: '1', transform: 'scale(0.4)' },
@@ -57,6 +58,7 @@ export default {
       animation: {
         rise: 'rise 0.4s ease-out both',
         pop: 'pop 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both',
+        'slide-in': 'slide-in 0.2s ease-out',
         sheen: 'sheen 4.5s ease-in-out infinite',
         burst: 'burst 1.1s cubic-bezier(0.16, 1, 0.3, 1) both',
       },

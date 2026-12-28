@@ -5,6 +5,10 @@
 const kmAdmin = {
   nav: {
     label: 'ម៉ឺនុយ',
+    open: 'បើកម៉ឺនុយ',
+    commerce: 'ការលក់',
+    inventory: 'ស្តុក',
+    finance: 'ហិរញ្ញវត្ថុ',
     orders: 'ការបញ្ជាទិញ',
     packages: 'កញ្ចប់',
     reports: 'របាយការណ៍',
@@ -25,6 +29,8 @@ const kmAdmin = {
     profit: 'ប្រាក់ចំណេញ',
     revenue: 'ចំណូល',
     refresh: 'ផ្ទុកឡើងវិញ',
+    loadedAt: (time) => `ទិន្នន័យនៅម៉ោង ${time} (ម៉ោងកម្ពុជា)`,
+    staleData: (time) => `ទិន្នន័យខាងក្រោមជាទិន្នន័យចាស់ នៅម៉ោង ${time} (ម៉ោងកម្ពុជា)។`,
     save: 'រក្សាទុក',
     cancel: 'បោះបង់',
     pages: 'ទំព័រ',
