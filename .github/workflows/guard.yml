@@ -1,5 +1,5 @@
-# Fails when a tracked file has conflict markers, when a secret is in the repository, or when the development setup opens
-# a port to the network.
+# Fails when a tracked file has conflict markers, when a secret is in the repository, or when the development setup could
+# reach a real payment, supplier or Telegram service.
 name: Guard
 
 on:
@@ -41,36 +41,12 @@ jobs:
             exit 1
           fi
 
-      # MySQL and Redis of the development setup have weak or no passwords. Only Vite may be open to the network, for phones.
-      - name: Find open development ports
-        run: |
-          open=$(docker compose -f docker/docker-compose.yml config --format json \
-            | jq -r '.services | to_entries[] | .key as $name | .value.ports[]? | select(.host_ip != "127.0.0.1") | "\($name):\(.published)"')
-          if [ "$open" != "node:5173" ]; then
-            echo "Open to the network: $open"
-            echo "::error::In docker/docker-compose.yml, only node:5173 may be published without 127.0.0.1."
-            exit 1
-          fi
+      # Mock mode by default, no way to the internet, no open ports, and live mode only by choice. It also breaks each rule
+      # once and fails when it does not notice that.
+      - name: Check the development setup
+        run: php docker/check-compose.php
 
       - name: Find secrets
         run: |
-          shapes=(
-            -e '-----BEGIN [A-Z ]*PRIVATE KEY'
-            -e 'base64:[A-Za-z0-9+/]{43}='                       # APP_KEY of Laravel
-            -e 'eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.'  # JWT, for example BAKONG_TOKEN
-            -e '[0-9]{8,10}:[A-Za-z0-9_-]{35}'                   # Telegram bot token
-            -e 'gh[pousr]_[A-Za-z0-9]{36}'                       # GitHub token
-            -e 'github_pat_[A-Za-z0-9_]{22}'
-            -e 'AKIA[0-9A-Z]{16}'                                # AWS access key
-          )
-          found=$(git grep -nIE "${shapes[@]}") || [ $? -eq 1 ]
-
-          # The keys of the suppliers have no known shape. The example files must leave all keys empty.
-          filled=$(git grep -nIE '^[A-Z0-9_]*(TOKEN|SECRET|SECRET_KEY|API_KEY|APP_KEY|ACCESS_KEY|KEY_ID)=[^[:space:]]' -- '*.example') || [ $? -eq 1 ]
-
-          if [ -n "$found$filled" ]; then
-            # File and line only, so that the secret is not copied into the log.
-            printf '%s\n' "$found" "$filled" | cut -d: -f1,2
-            echo "::error::The lines above look like secrets. See Docs/CONTRIBUTING.md, \"When guard fails\"."
-            exit 1
-          fi
+          bash .github/scripts/find-secrets-test.sh
+          bash .github/scripts/find-secrets.sh
