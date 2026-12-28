@@ -74,20 +74,20 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 
 ## 3. Docker Containers
 
-This is the development setup (`docker-compose.yml`). For production, see "Production deploy" in Section 11.
+This is the development setup (`docker-compose.yml`), which runs in mock mode. For real services on a development computer, see "Live mode" in Section 11. For production, see "Production deploy" there.
 
 | Service | Image | Port | Volume | Purpose |
 |---|---|---|---|---|
-| `nginx` | nginx:1.25-alpine | 80 | `./docker/nginx/default.conf` | Laravel API. It does not serve the React pages in development |
+| `nginx` | nginx:1.25-alpine | 80, 5173 | `./docker/nginx/mock.conf` | Port 80: Laravel API. Port 5173: forwards to `node` |
 | `php` | php:8.4-fpm | - | `./backend` | Laravel app |
-| `mysql` | mysql:8.0 | 3306 | `mysql_data` | Database |
-| `redis` | redis:7-alpine | 6379 | `redis_data` | Queue + cache |
-| `node` | node:20-alpine | 5173 | `./frontend` | React dev server, forwards `/api` to `nginx` |
+| `mysql` | mysql:8.0 | - | `mock_mysql_data` | Database `topupkh_mock` |
+| `redis` | redis:7-alpine | - | `mock_redis_data` | Queue + cache |
+| `node` | node:20-alpine | - | `./frontend` | React dev server, forwards `/api` to `nginx` |
 | `queue` | php:8.4-fpm | - | `./backend` | `queue:work` runner |
 | `scheduler` | php:8.4-fpm | - | `./backend` | Scheduler: asks Bakong about payments and Topix about open orders, both every 10 seconds |
 
-**Network:** all services on one Docker bridge network `app_net`.
-**Persistent volumes:** `mysql_data`, `redis_data` (backed up in production).
+**Networks:** `app` is internal, so nothing in it can reach the internet. Only `nginx` is also in `edge`, to publish the ports on 127.0.0.1. It removes its default route before it starts, so it has no way out either. `setup` has internet, only for the two install services.
+**Persistent volumes:** `mock_mysql_data`, `mock_redis_data`. Live mode and production have their own volumes.
 
 ---
 
@@ -237,7 +237,9 @@ project/
 │   │   ├── entrypoint.prod.sh        # Production: caches the settings at the start
 │   │   ├── production.ini            # Production: PHP settings
 │   │   └── production-fpm.conf       # Production: number of PHP processes
-│   ├── docker-compose.yml            # Development
+│   ├── docker-compose.yml            # Development in mock mode, no real services
+│   ├── docker-compose.live.yml       # Development computer with real services and real money
+│   ├── check-compose.php             # CI: fails when mock mode could reach a real service
 │   └── docker-compose.prod.yml       # Production
 │
 ├── .env.production.example           # Every production setting, without secrets
@@ -498,7 +500,7 @@ PaymentInterface
 
 **Payment driver:** `BakongService` picks the driver of a new order from `BAKONG_DRIVER` (`mock`, `real` or `anajakpay`, default `mock`). An open order stays with the gateway that made its QR (`BakongService::driverOf()`). `MockBakongDriver` returns a deterministic `MOCK-KHQR|<order_number>|<amount_khr>|KHR` string that cannot be paid. `RealBakongDriver` builds the KHQR itself and asks the Bakong Open API. `AnajakPayDriver` gets the KHQR from AnajakPay.
 
-**Mock payment check:** `MockBakongDriver::verifyTransaction()` reports every pending or failed mock order as paid with the correct amount. Set `BAKONG_MOCK_PAID=false` to report none. Production refuses the mock check, because it would confirm unpaid orders.
+**Mock payment check:** `MockBakongDriver::verifyTransaction()` reports every pending or failed mock order as paid with the correct amount. With `BAKONG_MOCK_PAID=false`, the default, it reports none. Production refuses the mock check, because it would confirm unpaid orders.
 
 **Why:** adding a new gateway in Phase 2+ = write one class, register in `config/services.php`, update `.env`. No changes to order flow.
 
@@ -551,6 +553,7 @@ SupplierInterface
 
 ```env
 # App
+SERVICE_MODE=mock                # mock | live; mock does not start with a real driver. Empty = mock, except in production
 APP_NAME=TopUpKH
 APP_ENV=local
 APP_KEY=
@@ -573,7 +576,7 @@ QUEUE_CONNECTION=redis
 
 # Bakong Payment
 BAKONG_DRIVER=mock               # mock | real | anajakpay; a mock QR cannot be paid
-BAKONG_MOCK_PAID=true            # mock only: true = polling reports every unpaid order as paid
+BAKONG_MOCK_PAID=false           # mock only: true = polling reports every unpaid order as paid
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
@@ -631,18 +634,18 @@ VITE_SUPPORT_URL=                # link to customer support, for example https:/
 ```bash
 cd docker
 
-# Start all 7 containers, including the queue worker and the scheduler
-docker compose up -d
+# Install dependencies. Only these two containers have internet. Again after a change in composer.json or package.json.
+docker compose run --rm composer-install
+docker compose run --rm npm-install
 
-# Install dependencies
-docker compose exec php composer install
-docker compose exec node npm install
+# Start all 7 containers in mock mode, including the queue worker and the scheduler
+docker compose up -d
 
 # Migrate + seed
 docker compose exec php php artisan migrate
 docker compose exec php php artisan db:seed
 
-# Queue worker and scheduler already run in their own containers. After a code or .env change:
+# Queue worker and scheduler already run in their own containers. After a code change:
 docker compose restart queue scheduler
 
 # See the payment polling
@@ -667,6 +670,36 @@ docker compose exec node npm run build
 docker compose exec -e BAKONG_MOCK_PAID=true php php artisan payments:poll-pending
 ```
 
+### Mock mode and live mode
+
+`docker compose up -d` always starts mock mode. It does not read `backend/.env`: the containers see `backend/.env.example` instead, and the settings in `docker-compose.yml` outrank that file too. Mock mode has these protections, and each one works without the others:
+
+1. **Settings:** all drivers are mocks, and there are no keys.
+2. **App:** `App\Support\ServiceMode` stops the app when a setting is not a mock, and Laravel refuses every request to another server.
+3. **Network:** the containers cannot reach the internet. A container with code of the app does not start when it has a default route, and `nginx` does not start when it cannot remove its own.
+4. **CI:** `docker/check-compose.php` fails when someone changes 1 or 3.
+
+Known limits of the network protection:
+
+- `nginx` starts as root with `NET_ADMIN`, `SETUID` and `SETGID`, because only that can remove the route. It then runs as the user `nginx` without any capability. It has no key and no code of the app.
+- `nginx` can still ask the DNS server for names on the internet, but it cannot connect to them.
+- On Linux, `nginx` can reach services of the computer itself that listen on all addresses.
+- After a change of the networks in `docker-compose.yml`, run `docker compose up -d --force-recreate`. Otherwise the old `mysql` and `redis` containers lose their names in the new network.
+
+Gift cards are not sold in mock mode, because cards in Robux always come from the real Topix. The player lookups give invented names.
+
+**Live mode takes real payments and spends real money at the suppliers.** It uses `backend/.env`, the containers `topup_*` and the volumes from before mock mode existed. It needs its own file and `SERVICE_MODE=live`, for every command. Both modes use the ports 80 and 5173, so stop one before you start the other.
+
+```bash
+docker compose stop
+SERVICE_MODE=live docker compose -f docker-compose.live.yml up -d
+SERVICE_MODE=live docker compose -f docker-compose.live.yml stop
+```
+
+- In PowerShell, run `$env:SERVICE_MODE = 'live'` first, and `Remove-Item Env:SERVICE_MODE` when you are done.
+- `php artisan` outside Docker reads `backend/.env`. With real drivers it only starts when that file has `SERVICE_MODE=live`. Do not add it there without a reason.
+- Never run tests against live mode.
+
 ### shadcn/ui components
 ```bash
 # In frontend/. Copies the source of a component to src/components/ui/
@@ -676,7 +709,7 @@ npx shadcn@latest add dialog
 - The colors are CSS variables in `src/index.css`. Sizes and corners are in the variants of each component.
 - The checkout uses these components. The admin panel still uses the older ones in `src/components/`. Only its game selector is from shadcn/ui.
 - `components.json` also knows the registries `@react-bits`, `@motion-primitives` and `@pinui`. Their code is made for Tailwind 4 and often needs a lot of JavaScript. Read it first, then copy only what the page needs.
-- After a new package in `package.json` or a change in `tailwind.config.js`, run `docker compose restart node`. It installs the packages and reads the settings again.
+- After a new package in `package.json`, run `docker compose run --rm npm-install`. After that, and after a change in `tailwind.config.js`, run `docker compose restart node`, which reads the settings again.
 
 ### Dark storefront, light admin panel
 - The outer element of `CheckoutPage.jsx` has the class `dark`. Inside it, the CSS variables have the values of `.dark` in `src/index.css`, and `dark:` classes work. The admin panel has no such element, so it stays light.
