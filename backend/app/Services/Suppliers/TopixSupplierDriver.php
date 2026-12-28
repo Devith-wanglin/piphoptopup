@@ -84,6 +84,11 @@ class TopixSupplierDriver implements SupplierInterface
             'fulfillment_request_ref' => config('services.topix.prefix').'-'.$order->idempotencyKey(),
         ]);
 
+        // Another worker got the order accepted in the meantime, so only the report is missing.
+        if ($order->fulfillment_ref !== null) {
+            return TopixOrderStatus::Pending->value;
+        }
+
         try {
             $answer = $this->topix->submitTopup(
                 $product['game'],
@@ -96,13 +101,19 @@ class TopixSupplierDriver implements SupplierInterface
         } catch (PermanentSupplierException $e) {
             // Topix has refused the order, so nobody has it. After a try without an answer, that is not certain.
             if ($isFirstTry) {
-                $order->update(['fulfillment_supplier' => null]);
+                $this->client->releaseClaim(TopixService::SUPPLIER, $order);
+            } else {
+                $this->client->keepClaim(TopixService::SUPPLIER, $order);
             }
+
+            throw $e;
+        } catch (SupplierException $e) {
+            $this->client->keepClaim(TopixService::SUPPLIER, $order);
 
             throw $e;
         }
 
-        $order->update(['fulfillment_ref' => $answer['order_id']]);
+        $this->client->saveAccepted(TopixService::SUPPLIER, $order, $answer['order_id']);
         Log::info('topix.order.accepted', ['order_number' => $order->order_number, ...$answer]);
 
         return $answer['order_status'];

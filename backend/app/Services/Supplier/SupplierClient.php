@@ -5,15 +5,18 @@ declare(strict_types=1);
 namespace App\Services\Supplier;
 
 use App\Enums\AdminAlert;
+use App\Enums\OrderStatus;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
+use App\Services\Orders\FulfillmentService;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -144,25 +147,103 @@ class SupplierClient
      * Save that this supplier gets the order. This has to happen before the request: while `fulfillment_supplier` is
      * set, the supplier has the order or may have it.
      *
-     * @param  array<string, string>  $columns  saved together with the claim
+     * The status is checked again under the row lock, because an admin may have settled the order since this worker has
+     * read it. The lock ends before the request. Afterwards $order has the saved values: when it has a
+     * `fulfillment_ref`, another worker got the order accepted, so ask for its status and do not send it.
+     *
+     * A repeat marks the order as unclear until it is settled: the refusal of the first request then no longer proves that
+     * nobody has the order, see releaseClaim().
+     *
+     * @param  array<string, string>  $columns  saved together with the claim. A saved `fulfillment_request_ref` stays,
+     *                                          because the supplier would deliver a second order for a new one
      * @return bool whether this is the first try
      *
      * @throws PermanentSupplierException when sending the order now could deliver it twice
      */
     public function claim(string $supplier, Order $order, array $columns = []): bool
     {
-        $isFirstTry = Order::whereKey($order->id)
-            ->whereNull('fulfillment_supplier')
-            ->update(['fulfillment_supplier' => $supplier, ...$columns]) === 1;
+        $isFirstTry = DB::transaction(function () use ($supplier, $order, $columns): bool {
+            $fresh = Order::with('package')->whereKey($order->id)->lockForUpdate()->firstOrFail();
+
+            if (! in_array($fresh->status, [OrderStatus::Paid, OrderStatus::Processing], true) && ! $this->isLateGiftCard($supplier, $order, $fresh)) {
+                throw new PermanentSupplierException(
+                    "UNKNOWN: order {$fresh->order_number} is already {$fresh->status->value}, so it is not sent to {$supplier}.",
+                );
+            }
+            // Topix says that it has this order, so this is not a first try. The answer brings the claim back.
+            if ($fresh->status === OrderStatus::ManualReview && $fresh->fulfillment_supplier === null) {
+                return false;
+            }
+            if ($fresh->fulfillment_supplier === null) {
+                if ($fresh->fulfillment_request_ref !== null) {
+                    unset($columns['fulfillment_request_ref']);
+                }
+
+                return $fresh->update(['fulfillment_supplier' => $supplier, ...$columns]);
+            }
+            if ($fresh->fulfillment_supplier !== $supplier || $supplier === self::SMILE_ONE) {
+                throw new PermanentSupplierException(
+                    "UNKNOWN: this order was already sent to {$fresh->fulfillment_supplier}, so it is not sent again.",
+                );
+            }
+            $fresh->update(['failure_reason' => FulfillmentService::REASON_DELIVERY_UNCLEAR]);
+
+            return false;
+        });
         $order->refresh();
 
-        if (! $isFirstTry && ($order->fulfillment_supplier !== $supplier || $supplier === self::SMILE_ONE)) {
+        return $isFirstTry;
+    }
+
+    /**
+     * The supplier has clearly refused the first try, so nobody has the order. When another worker has sent it again in
+     * the meantime, the claim stays, whatever that worker was told: without it, an admin would deliver the order again.
+     */
+    public function releaseClaim(string $supplier, Order $order): void
+    {
+        Order::whereKey($order->id)
+            ->where('fulfillment_supplier', $supplier)
+            ->whereNull('fulfillment_ref')
+            ->whereNull('failure_reason')
+            ->update(['fulfillment_supplier' => null]);
+        $order->refresh();
+    }
+
+    /**
+     * The supplier says that it could not deliver the order it had accepted. Another delivery that was saved in the
+     * meantime stays.
+     */
+    public function releaseFailed(string $supplier, Order $order): void
+    {
+        Order::whereKey($order->id)
+            ->where('fulfillment_supplier', $supplier)
+            ->where('fulfillment_ref', $order->fulfillment_ref)
+            ->update(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
+        $order->refresh();
+    }
+
+    /**
+     * The supplier has accepted the order. Its name is saved again with the reference, because the refusal of another
+     * worker may have removed the claim while this request was open.
+     *
+     * @throws PermanentSupplierException when the order already has another delivery
+     */
+    public function saveAccepted(string $supplier, Order $order, string $reference): void
+    {
+        if (! $this->saveOutcome($supplier, $order, $reference)) {
             throw new PermanentSupplierException(
-                "UNKNOWN: this order was already sent to {$order->fulfillment_supplier}, so it is not sent again.",
+                "UNKNOWN: {$supplier} accepted order {$order->order_number} as {$reference}, but it already has another delivery.",
             );
         }
+    }
 
-        return $isFirstTry;
+    /**
+     * Nobody knows whether the supplier has the order. The claim comes back if the refusal of another worker has
+     * removed it while this request was open.
+     */
+    public function keepClaim(string $supplier, Order $order): void
+    {
+        $this->saveOutcome($supplier, $order, null);
     }
 
     /**
@@ -174,7 +255,7 @@ class SupplierClient
      *   refuses the first try, nobody has the order, and `fulfillment_supplier` is removed again.
      * - A supplier without them gets the order only once, whatever the answer is.
      * - `fulfillment_ref` is saved as soon as the supplier has accepted the order. From then on, ask about that order
-     *   instead of calling this again.
+     *   instead of calling this again. When another worker has just saved it, this sends nothing and the job asks later.
      *
      * @param  array<string, mixed>  $data
      * @param  Closure(array<mixed>): mixed  $referenceIn  returns the order number of the supplier, or null when the
@@ -188,7 +269,12 @@ class SupplierClient
         $this->assertConfigured($supplier);
 
         $isRepeatable = isset(self::KEY_HEADERS[$supplier]);
+        $isRefused = false;
         $isFirstTry = $this->claim($supplier, $order);
+
+        if ($order->fulfillment_ref !== null) {
+            throw new DeliveryPendingException("{$supplier} already has the order as {$order->fulfillment_ref}.");
+        }
 
         try {
             $response = $this->send(
@@ -203,7 +289,7 @@ class SupplierClient
             $isRefused = $response->clientError() && $response->json('code') !== self::KEY_USED_BEFORE_CODE;
 
             if ($isRepeatable && $isFirstTry && $isRefused) {
-                $order->update(['fulfillment_supplier' => null]);
+                $this->releaseClaim($supplier, $order);
             }
 
             $answer = $this->read($supplier, $response);
@@ -214,14 +300,19 @@ class SupplierClient
                     "UNKNOWN: {$supplier} did not confirm the order ({$this->errorText($supplier, $answer)}).",
                 );
             }
-            $order->update(['fulfillment_ref' => (string) $reference]);
-
-            return $answer;
         } catch (SupplierException $e) {
+            if (! $isRefused) {
+                $this->keepClaim($supplier, $order);
+            }
+
             throw $isRepeatable || $e instanceof PermanentSupplierException
                 ? $e
                 : new PermanentSupplierException($e->getMessage(), previous: $e);
         }
+
+        $this->saveAccepted($supplier, $order, (string) $reference);
+
+        return $answer;
     }
 
     /**
@@ -257,6 +348,78 @@ class SupplierClient
         ));
 
         return Str::limit(str_replace((string) config("services.{$supplier}.api_key"), '***', $text), 200);
+    }
+
+    /**
+     * The webhook of Topix can report a gift card after the order went to an admin, and before we have its number at
+     * Topix. The same reference is then sent again to get that number: Topix orders nothing for a known reference. A card
+     * that Topix had refused at first has no supplier any more, but it still has the reference that Topix got.
+     *
+     * A worker that has read the order before the review does not count, because the admin may be delivering it by hand.
+     */
+    private function isLateGiftCard(string $supplier, Order $order, Order $fresh): bool
+    {
+        $isOfTopix = $fresh->fulfillment_supplier === self::TOPIX
+            || ($fresh->fulfillment_supplier === null && $fresh->fulfillment_request_ref !== null);
+
+        return $supplier === self::TOPIX
+            && $isOfTopix
+            && $order->status === OrderStatus::ManualReview
+            && $fresh->status === OrderStatus::ManualReview
+            && $fresh->package->isGiftCard();
+    }
+
+    /**
+     * Never replaces another supplier or another reference. The admin hears about it when the order may be delivered
+     * twice: it has another delivery, or somebody was already told that no supplier has it.
+     *
+     * @param  string|null  $reference  null when the answer was not clear
+     * @return bool false when the order already has another delivery
+     */
+    private function saveOutcome(string $supplier, Order $order, ?string $reference): bool
+    {
+        [$isSaved, $needsAdmin] = DB::transaction(function () use ($supplier, $order, $reference): array {
+            $fresh = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
+            // A report that arrives before our answer saves our own reference, because it does not have the real one.
+            $known = $fresh->fulfillment_ref === $fresh->fulfillment_request_ref ? null : $fresh->fulfillment_ref;
+
+            // Already saved, for example by another worker.
+            if ($reference !== null && $known === $reference) {
+                return [true, false];
+            }
+            if (! in_array($fresh->fulfillment_supplier, [null, $supplier], true) || ($reference !== null && $known !== null)) {
+                return [false, true];
+            }
+
+            $isSettled = in_array($fresh->status, [OrderStatus::Completed, OrderStatus::Failed], true);
+            $needsAdmin = $fresh->fulfillment_supplier === null
+                ? $isSettled || $fresh->status === OrderStatus::ManualReview
+                // An admin has settled an unclear order before the supplier accepted it.
+                : $isSettled && $reference !== null && $fresh->failure_reason === FulfillmentService::REASON_DELIVERY_UNCLEAR;
+            $fresh->fulfillment_supplier = $supplier;
+            $fresh->fulfillment_ref = $reference ?? $fresh->fulfillment_ref;
+
+            if ($needsAdmin && $fresh->status === OrderStatus::ManualReview) {
+                $fresh->failure_reason = FulfillmentService::REASON_DELIVERY_UNCLEAR;
+            }
+            $fresh->save();
+
+            return [true, $needsAdmin];
+        });
+        $order->refresh();
+
+        if ($needsAdmin) {
+            $details = [
+                'order_number' => $order->order_number,
+                'reason' => 'This order was settled or has another delivery, but the supplier has it or may have it.',
+                'supplier' => $supplier,
+                'supplier_ref' => $reference ?? $order->fulfillment_request_ref,
+            ];
+            Log::critical('supplier.late_acceptance', $details);
+            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, $details);
+        }
+
+        return $isSaved;
     }
 
     /**

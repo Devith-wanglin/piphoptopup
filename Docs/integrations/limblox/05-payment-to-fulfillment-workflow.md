@@ -9,7 +9,7 @@ Date: 27 December 2026. Repository: `main` at `c402004`. Limblox documentation r
 The label of each point is in the section that explains it.
 
 - **The payment part does not change.** The customer pays by KHQR, and the existing code confirms the payment and starts the job (sections 2 and 3).
-- **The job asks Limblox for the status again after 60 seconds, and at most seven times in 20 minutes.** The status comes only from `GET /orders/{id}` (sections 4 and 6).
+- **The job asks Limblox for the status again after 60 seconds, and at most seven times in 20 minutes.** After that it saves the order for review and asks one last time, because a webhook during the last try was dropped. The status comes only from `GET /orders/{id}` (sections 4 and 6).
 - **A delivered order is completed.** A refused order goes to manual review with the reason `supplier_failed`. An unclear order goes to manual review with the reason `delivery_unclear` (sections 4 and 5).
 - **Nobody orders twice.** Each order has one idempotency key, and every repeat sends the same key and the same body (sections 3 and 5).
 - **Each of the 15 failure cases of the owner's specification has a rule** (section 8).

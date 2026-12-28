@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Suppliers;
 
 use App\Enums\AdminAlert;
-use App\Enums\OrderStatus;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\PermanentSupplierException;
@@ -149,8 +148,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             // Limblox has refused the order, or the key is wrong. After an earlier try without an answer, nobody knows
             // whether that request has arrived, so the claim stays and the order goes to an admin as unclear.
             if ($isFirstTry) {
-                $this->removeClaim($order);
+                $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
             }
+
+            throw $e;
+        } catch (SupplierException $e) {
+            $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
 
             throw $e;
         }
@@ -159,7 +162,7 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
 
         if (is_string($id) && $id !== '') {
             $reference = is_string($answer['order']['reference'] ?? null) ? $answer['order']['reference'] : null;
-            $order->update(['fulfillment_ref' => $id]);
+            $this->client->saveAccepted(LimbloxService::SUPPLIER, $order, $id);
             Log::info('limblox.order.accepted', [
                 'order_number' => $order->order_number,
                 'limblox_order' => $id,
@@ -171,6 +174,11 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         $tag = is_string($answer['_tag'] ?? null) ? $answer['_tag'] : null;
+
+        // Limblox has the order, or may have it.
+        if ($tag === null || $tag === 'IdempotencyConflict' || in_array($tag, self::PENDING_TAGS, true)) {
+            $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
+        }
 
         if (in_array($tag, self::PENDING_TAGS, true)) {
             throw new DeliveryPendingException("Limblox answered {$tag}; the same request is sent again with the same key.");
@@ -190,17 +198,15 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         // Nothing was placed: InvalidInput, InsufficientBalance, RecipientNotFound, OrderNotFound, ResourceConflict,
         // PriceAboveMaxRate, NoEligibleRoute, OrderRefused, or an answer that nobody knows.
         if ($isFirstTry) {
-            $this->removeClaim($order);
+            $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
         }
 
         throw new PermanentSupplierException('UNKNOWN: Limblox refused the order ('.$this->describe($answer).').');
     }
 
     /**
-     * Claim the order and save its key, both under the row lock. Afterwards $order has the saved values: two workers may
-     * have read the order before either of them had saved a key, and only the saved key may be sent.
-     *
-     * The status is checked again here. An admin may have settled the order since this worker has read it.
+     * Claim the order together with its key. The row is locked first, because two workers may have read the order before
+     * either of them had saved a key, and only the saved key may be sent.
      *
      * @return bool whether this is the first try
      *
@@ -209,30 +215,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     private function reserve(Order $order): bool
     {
         return DB::transaction(function () use ($order): bool {
-            $fresh = Order::whereKey($order->id)->lockForUpdate()->firstOrFail();
-
-            if (! in_array($fresh->status, [OrderStatus::Paid, OrderStatus::Processing], true)) {
-                throw new PermanentSupplierException(
-                    "UNKNOWN: order {$order->order_number} is already {$fresh->status->value}, so it is not sent to Limblox.",
-                );
-            }
+            $key = Order::whereKey($order->id)->lockForUpdate()->value('fulfillment_request_ref');
 
             return $this->client->claim(LimbloxService::SUPPLIER, $order, [
-                'fulfillment_request_ref' => $fresh->fulfillment_request_ref ?? (string) Str::uuid(),
+                'fulfillment_request_ref' => $key ?? (string) Str::uuid(),
             ]);
         });
-    }
-
-    /**
-     * Limblox has refused the order. When it has accepted a repeat from another worker, the claim stays.
-     */
-    private function removeClaim(Order $order): void
-    {
-        Order::whereKey($order->id)
-            ->where('fulfillment_supplier', LimbloxService::SUPPLIER)
-            ->whereNull('fulfillment_ref')
-            ->update(['fulfillment_supplier' => null]);
-        $order->refresh();
     }
 
     /**

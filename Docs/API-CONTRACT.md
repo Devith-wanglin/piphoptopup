@@ -840,7 +840,7 @@ v1 = hex(HMAC-SHA256("<t>.<raw body>", TOPIX_WEBHOOK_SECRET))
 **Backend does (strict order):**
 1. Check the signature → missing, wrong or too old → **401** `WEBHOOK_INVALID_SIGNATURE`. Nothing is read or changed.
 2. Validate the body → **400** `VALIDATION_FAILED`.
-3. Find the order by its reference → **404** `ORDER_NOT_FOUND`.
+3. Find the order by its reference → **404** `ORDER_NOT_FOUND`, also when the order belongs to another supplier. An order without a supplier is accepted, because Topix may deliver an order that it has refused at first.
 4. Lock the order and handle the case below. Return **200** `{ "ok": true }`.
 
 | `order_status` | Our order is | What happens |

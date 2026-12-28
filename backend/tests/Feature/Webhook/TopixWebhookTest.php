@@ -169,6 +169,61 @@ class TopixWebhookTest extends TestCase
     }
 
     /**
+     * The supplier name is removed when Topix has refused the order at first.
+     */
+    #[DataProvider('emptySuppliers')]
+    public function test_the_admin_also_hears_about_a_failed_order_without_a_supplier(?string $supplier): void
+    {
+        $this->order->update(['status' => OrderStatus::Failed, 'failure_reason' => 'supplier_failed', 'fulfillment_supplier' => $supplier]);
+
+        $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+
+        $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
+        Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear);
+    }
+
+    /**
+     * @return array<string, array{string|null}>
+     */
+    public static function emptySuppliers(): array
+    {
+        return ['not set' => [null], 'empty' => ['']];
+    }
+
+    #[DataProvider('reportsAboutOtherSuppliers')]
+    public function test_topix_cannot_settle_an_order_of_another_supplier(string $supplier, string $status): void
+    {
+        $this->order->update(['fulfillment_supplier' => $supplier]);
+
+        $this->sendTopixWebhook($this->payload($status))
+            ->assertStatus(404)
+            ->assertJsonPath('error.code', 'ORDER_NOT_FOUND');
+
+        $this->assertNothingChanged();
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function reportsAboutOtherSuppliers(): array
+    {
+        return [
+            'Limblox, delivered' => ['limblox', 'successful'],
+            'Limblox, failed' => ['limblox', 'error'],
+            'The Nexus, delivered' => ['nexus', 'successful'],
+        ];
+    }
+
+    public function test_an_order_of_limblox_with_an_invalid_signature_is_401(): void
+    {
+        $this->order->update(['fulfillment_supplier' => 'limblox']);
+
+        $this->sendTopixWebhook($this->payload('successful'), 't=1,v1=wrong')->assertStatus(401);
+
+        $this->assertNothingChanged();
+    }
+
+    /**
      * @param  Closure(string): string  $signature
      */
     #[DataProvider('invalidSignatures')]

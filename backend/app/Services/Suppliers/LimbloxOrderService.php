@@ -81,10 +81,24 @@ class LimbloxOrderService
     }
 
     /**
+     * Asks once more about an order that was just saved as unclear. Never sends an order.
+     *
+     * @return bool whether Limblox has given a final result
+     */
+    public function settleAfterLastTry(Order $order): bool
+    {
+        return $order->fulfillment_supplier === LimbloxService::SUPPLIER
+            && $order->fulfillment_ref !== null
+            && $this->settleUnclear($order, $order->fulfillment_ref, event: null);
+    }
+
+    /**
      * An order that waited for an admin because nobody knew whether Limblox had delivered it. A late result arrives by
      * itself now, so the admin only has to settle the money with the customer.
+     *
+     * @return bool whether Limblox has given a final result
      */
-    private function settleUnclear(Order $order, string $id, ?string $event): void
+    private function settleUnclear(Order $order, string $id, ?string $event): bool
     {
         try {
             $answer = $this->limblox->order($id);
@@ -96,7 +110,7 @@ class LimbloxOrderService
                 'error' => $e->getMessage(),
             ]);
 
-            return;
+            return false;
         }
 
         $status = is_string($answer['status'] ?? null) ? $answer['status'] : 'unknown';
@@ -117,5 +131,7 @@ class LimbloxOrderService
             'limblox_order' => $id,
             'status' => $status,
         ]);
+
+        return in_array($status, ['completed', 'failed'], true);
     }
 }

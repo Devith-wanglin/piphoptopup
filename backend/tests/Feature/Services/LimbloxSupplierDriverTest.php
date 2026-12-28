@@ -15,7 +15,9 @@ use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Orders\FulfillmentService;
 use App\Services\Suppliers\LimbloxSupplierDriver;
+use Closure;
 use Database\Seeders\DatabaseSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -28,6 +30,7 @@ use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\FakesLimblox;
 use Tests\Support\FakesTopix;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsTwoWorkers;
 use Tests\TestCase;
 
 /**
@@ -36,7 +39,7 @@ use Tests\TestCase;
  */
 class LimbloxSupplierDriverTest extends TestCase
 {
-    use CreatesRobloxOrders, FakesLimblox, FakesTopix, RefreshDatabase, RunsDeliveries;
+    use CreatesRobloxOrders, FakesLimblox, FakesTopix, RefreshDatabase, RunsDeliveries, RunsTwoWorkers;
 
     private const string SMART_ORDER = '/orders/smart';
 
@@ -137,6 +140,8 @@ class LimbloxSupplierDriverTest extends TestCase
         $this->assertSame($posts[0]->header('Idempotency-Key'), $posts[2]->header('Idempotency-Key'));
         $this->assertManualReview($order, 'delivery_unclear', 'limblox');
         $this->assertNull($order->fulfillment_ref);
+        // Without the number of the order, there is nothing to ask about.
+        $this->assertSame([], Http::recorded(fn (Request $request): bool => $request->method() === 'GET')->all());
         $this->assertSame(
             [FulfillmentAttemptStatus::Failed, FulfillmentAttemptStatus::Failed, FulfillmentAttemptStatus::Failed],
             $order->fulfillmentAttempts()->orderBy('id')->pluck('status')->all(),
@@ -301,7 +306,8 @@ class LimbloxSupplierDriverTest extends TestCase
     }
 
     /**
-     * Limblox is still sending, or staff is checking. The job asks for 20 minutes, then an admin takes over.
+     * Limblox is still sending, or staff is checking. The job asks 7 times in 20 minutes, and once more after the order
+     * is saved for an admin.
      */
     #[DataProvider('unexpectedStatuses')]
     public function test_an_order_that_does_not_finish_waits_for_an_admin(string $status): void
@@ -315,7 +321,8 @@ class LimbloxSupplierDriverTest extends TestCase
         $this->assertSame(1200, $this->deliver($order));
 
         $this->assertManualReview($order, 'delivery_unclear', 'limblox', self::LIMBLOX_ORDER_ID);
-        $this->assertCount(7, $this->requestsTo(self::ORDER));
+        $this->assertCount(8, $this->requestsTo(self::ORDER));
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
         $this->assertSame([], $this->requestsTo(self::SMART_ORDER)[0]->header('Origin'));
     }
 
@@ -331,6 +338,95 @@ class LimbloxSupplierDriverTest extends TestCase
             'under paid' => ['under_paid'],
             'a status that we do not know' => ['something_new'],
         ];
+    }
+
+    /**
+     * The job of a webhook is dropped while another job of the order is running. When that one was the last try, only the
+     * last question after it can find the result.
+     */
+    public function test_a_webhook_during_the_last_try_is_not_lost(): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeLastQuestion($order, Http::response($this->limbloxOrder('completed')), duringLastTry: function (): void {
+            config(['queue.default' => 'sync']);
+            $this->sendLimbloxWebhook(['data' => ['order' => ['id' => self::LIMBLOX_ORDER_ID, 'status' => 'completed']]])->assertStatus(200);
+            config(['queue.default' => 'database']);
+        });
+
+        $this->deliver($order);
+
+        $this->assertSame([OrderStatus::Completed, self::LIMBLOX_REFERENCE], [$order->status, $order->supplier_ref]);
+        $this->assertSame('0.58', $order->fulfillmentAttempts()->where('status', FulfillmentAttemptStatus::Success)->sole()->cost_usd);
+        $this->assertCount(8, $this->requestsTo(self::ORDER));
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame('✅ [TopUpKH] DELIVERED', $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole())[0]);
+    }
+
+    public function test_a_failure_that_the_last_question_finds_is_not_unclear(): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeLastQuestion($order, Http::response($this->limbloxOrder('failed', ['failureReason' => 'instant_transfer_not_delivered'])));
+
+        $this->deliver($order);
+
+        $this->assertSame([OrderStatus::ManualReview, 'supplier_failed'], [$order->status, $order->failure_reason]);
+        $this->assertStringContainsString('instant_transfer_not_delivered', $order->fulfillmentAttempts()->latest('id')->first()->error_message);
+        $this->assertCount(8, $this->requestsTo(self::ORDER));
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        $message = $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
+        $this->assertSame('supplier_failed', $message['Reason']);
+    }
+
+    #[DataProvider('unclearLastAnswers')]
+    public function test_without_a_result_in_the_last_answer_the_order_waits_for_an_admin(PromiseInterface|callable $answer): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeLastQuestion($order, $answer);
+
+        $this->deliver($order);
+
+        $this->assertManualReview($order, 'delivery_unclear', 'limblox', self::LIMBLOX_ORDER_ID);
+        $this->assertCount(8, $this->requestsTo(self::ORDER));
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+    }
+
+    /**
+     * @return array<string, array{PromiseInterface|callable}>
+     */
+    public static function unclearLastAnswers(): array
+    {
+        return [
+            'timeout' => [Factory::failedConnection('cURL error 28: Operation timed out')],
+            'server error' => [Factory::response('', 503)],
+            'not readable' => [Factory::response('<html>')],
+            'invalid key' => [Factory::response(['_tag' => 'Unauthorized'], 401)],
+            'a status that we do not know' => [Factory::response(['status' => 'something_new'])],
+        ];
+    }
+
+    /**
+     * The order is saved as unclear before the last question, so the webhook settles it without a job.
+     */
+    public function test_a_webhook_during_the_last_question_completes_the_order_once(): void
+    {
+        $order = $this->paidOrder();
+        $isNested = false;
+        $this->fakeLastQuestion($order, function () use (&$isNested): PromiseInterface {
+            if ($isNested) {
+                return Http::response($this->limbloxOrder('completed'));
+            }
+            $isNested = true;
+            $this->sendLimbloxWebhook(['data' => ['order' => ['id' => self::LIMBLOX_ORDER_ID, 'status' => 'completed']]])->assertStatus(200);
+
+            return Http::response($this->limbloxOrder('completed'));
+        });
+
+        $this->deliver($order);
+
+        $this->assertSame(OrderStatus::Completed, $order->status);
+        $this->assertSame(1, $order->fulfillmentAttempts()->where('status', FulfillmentAttemptStatus::Success)->count());
+        $this->assertCount(1, $this->requestsTo(self::SMART_ORDER));
+        Bus::assertDispatchedTimes(SendOrderTelegramNotificationJob::class, 1);
     }
 
     public function test_a_failed_delivery_goes_to_an_admin_with_the_reason_and_the_refund(): void
@@ -511,6 +607,68 @@ class LimbloxSupplierDriverTest extends TestCase
     }
 
     /**
+     * The first request is refused while the same one of a second worker is accepted. The webhook finds an order only by
+     * its supplier, and settles it only while the delivery is unclear.
+     */
+    public function test_an_order_that_is_accepted_after_a_refusal_is_completed_by_the_webhook(): void
+    {
+        $this->fakeLimblox([self::SMART_ORDER => $this->openRequest()]);
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $work = fn () => $this->app->make(LimbloxSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        $this->answerInTurn(
+            $work,
+            $this->limbloxError('OrderRefused', 422),
+            $work,
+            $this->limbloxAccepted(),
+            function () use ($order): void {
+                $this->app->make(FulfillmentService::class)->markSupplierFailed($order);
+                // The admin must not read that nobody has the order, because the repeat is still open.
+                $this->assertManualReview($order->refresh(), 'delivery_unclear', 'limblox');
+            },
+        );
+
+        $order->refresh();
+        $this->assertSame(['limblox', self::LIMBLOX_ORDER_ID], [$order->fulfillment_supplier, $order->fulfillment_ref]);
+        $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$order->status, $order->failure_reason]);
+
+        $this->sendLimbloxWebhook(['data' => ['order' => ['id' => self::LIMBLOX_ORDER_ID, 'status' => 'completed']]])->assertStatus(200);
+
+        $this->assertSame(OrderStatus::Completed, $order->fresh()->status);
+        $keys = array_map(fn (Request $request): string => $request->header('Idempotency-Key')[0], $this->requestsTo(self::SMART_ORDER));
+        $this->assertSame([$order->fulfillment_request_ref], array_values(array_unique($keys)));
+    }
+
+    public function test_a_refusal_keeps_the_claim_after_an_unclear_repeat(): void
+    {
+        $this->fakeLimblox([self::SMART_ORDER => $this->openRequest()]);
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $work = fn () => $this->app->make(LimbloxSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        [, $refusal] = $this->answerInTurn(
+            $work,
+            Factory::failedConnection(),
+            $work,
+            $this->limbloxError('OrderRefused', 422),
+            firstEndsLast: true,
+        );
+        $this->app->make(FulfillmentService::class)->markSupplierFailed($order, $refusal);
+
+        $this->assertManualReview($order->refresh(), 'delivery_unclear', 'limblox');
+    }
+
+    public function test_a_repeat_without_an_answer_brings_the_claim_back(): void
+    {
+        $this->fakeLimblox([self::SMART_ORDER => $this->openRequest()]);
+        $order = $this->paidOrder(['status' => OrderStatus::Processing]);
+        $work = fn () => $this->app->make(LimbloxSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        $this->answerInTurn($work, $this->limbloxError('OrderRefused', 422), $work, Factory::failedConnection());
+
+        $this->assertSame('limblox', $order->fresh()->fulfillment_supplier);
+    }
+
+    /**
      * The worker died after the claim. Nobody knows whether the request was sent, so the saved key is used again.
      */
     public function test_after_a_crash_the_saved_key_is_sent_again(): void
@@ -539,6 +697,31 @@ class LimbloxSupplierDriverTest extends TestCase
 
         $this->assertSame([], $this->requestsTo(self::SMART_ORDER));
         $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$order->status, $order->failure_reason]);
+    }
+
+    /**
+     * Limblox does not finish the order during the 7 tries of the job, and gives this answer to every later question.
+     */
+    private function fakeLastQuestion(Order $order, PromiseInterface|callable $answer, ?Closure $duringLastTry = null): void
+    {
+        $questions = 0;
+        $this->fakeLimblox([self::ORDER => function (Request $request) use ($order, $answer, $duringLastTry, &$questions): PromiseInterface {
+            $questions++;
+
+            if ($questions === 7 && $duringLastTry !== null) {
+                $duringLastTry();
+            }
+            if ($questions <= 7) {
+                return Http::response($this->limbloxOrder('awaiting_payment'));
+            }
+            if ($questions === 8) {
+                $saved = $order->fresh();
+                $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$saved->status, $saved->failure_reason]);
+                Bus::assertNotDispatched(SendOrderTelegramNotificationJob::class);
+            }
+
+            return is_callable($answer) ? $answer($request) : $answer;
+        }]);
     }
 
     /**

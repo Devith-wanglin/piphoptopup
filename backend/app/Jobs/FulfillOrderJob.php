@@ -9,6 +9,7 @@ use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
+use App\Services\Suppliers\LimbloxOrderService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 use Illuminate\Queue\Middleware\WithoutOverlapping;
@@ -84,6 +85,11 @@ class FulfillOrderJob implements ShouldQueue
      */
     public function failed(?Throwable $exception): void
     {
-        app(FulfillmentService::class)->markSupplierFailed($this->order, $exception);
+        app(FulfillmentService::class)->markSupplierFailed(
+            $this->order,
+            $exception,
+            // A webhook that came during the last try was dropped with its job, see middleware().
+            app(LimbloxOrderService::class)->settleAfterLastTry(...),
+        );
     }
 }
