@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Admin\AlertController as AdminAlertController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
 use App\Http\Controllers\Admin\InventoryController as AdminInventoryController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
@@ -59,6 +60,11 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/roblox/pins', [AdminRobloxPinController::class, 'index']);
         Route::post('/roblox/pins', [AdminRobloxPinController::class, 'store']);
         Route::get('/reports/daily', [AdminReportController::class, 'daily']);
+        Route::get('/alerts', [AdminAlertController::class, 'index']);
+        Route::get('/alerts/summary', [AdminAlertController::class, 'summary']);
+        Route::get('/alerts/{id}', [AdminAlertController::class, 'show']);
+        Route::patch('/alerts/{id}/acknowledge', [AdminAlertController::class, 'acknowledge']);
+        Route::patch('/alerts/{id}/resolve', [AdminAlertController::class, 'resolve']);
         Route::get('/suppliers', [AdminSupplierController::class, 'index']);
         Route::get('/inventory/mappings', [AdminSupplierController::class, 'mappings']);
         Route::patch('/inventory/mappings/{id}', [AdminSupplierController::class, 'updateMapping']);
