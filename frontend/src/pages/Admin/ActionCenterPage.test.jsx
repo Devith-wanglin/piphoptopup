@@ -203,6 +203,8 @@ describe('action center detail', () => {
     expect(within(dialog).getByRole('link', { name: 'instant_transfer' }).getAttribute('href')).toBe('/admin/inventory?q=instant_transfer');
 
     const timeline = within(dialog).getByRole('list', { name: TEXTS.labels.timeline });
+    expect(timeline.parentElement.className).toContain('max-h-[60vh]');
+    expect(timeline.parentElement.className).toContain('overflow-y-auto');
     const entries = within(timeline).getAllByRole('listitem');
     expect(entries).toHaveLength(3);
     expect(entries[0].textContent).toContain(TEXTS.timelineKinds.opened);
@@ -226,6 +228,29 @@ describe('action center detail', () => {
     expect(value(kmAdmin.alerts.context.order_status)).toBe(kmAdmin.codes.manual_review);
     expect(within(dialog).getByRole('link', { name: 'TKH-20250101-0007' }).getAttribute('href')).toBe('/admin/orders/7');
     expect(within(dialog).queryByRole('button', { name: TEXTS.acknowledge })).toBeNull();
+  });
+
+  it('opens manual supplier routing for an order issue only when asked', async () => {
+    const routing = ok({
+      data: {
+        enabled: true,
+        order: { id: 7, order_number: 'TKH-20250101-0007', status: 'manual_review', package_name: '56 Diamonds', primary_sku: 'MLBB-DIA-56', game: 'mlbb', amount_usd: '0.99', preferred_supplier: 'topix' },
+        eligibility: { eligible: false, code: 'already_sent_or_bound', reasons: ['already_sent_or_bound'], message: null },
+        active_decision: null,
+        candidates: [],
+      },
+    });
+    const { user, requestsTo } = open({
+      'GET /action-center/issues/order-7': [ok({ data: ORDER_DETAIL })],
+      'GET /orders/7/routing-candidates': [routing],
+    });
+    const dialog = await openDetail(user, ORDER_ISSUE);
+    expect(requestsTo('GET /orders/7/routing-candidates')).toHaveLength(0);
+
+    await user.click(within(dialog).getByRole('button', { name: kmAdmin.routing.open }));
+
+    await within(dialog).findByText('ការបញ្ជាទិញនេះបានផ្ញើ ឬភ្ជាប់ទៅអ្នកផ្គត់ផ្គង់រួចហើយ។');
+    expect(requestsTo('GET /orders/7/routing-candidates')).toHaveLength(1);
   });
 
   it('explains an error of the detail by its code and can try again', async () => {

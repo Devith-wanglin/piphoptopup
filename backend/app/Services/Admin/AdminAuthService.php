@@ -13,6 +13,8 @@ use SensitiveParameter;
 
 class AdminAuthService
 {
+    public function __construct(private readonly TwoFactorService $twoFactor) {}
+
     public const int MIN_PASSWORD_LENGTH = 12;
 
     // bcrypt ignores everything after this many bytes. A Khmer character has 3 bytes.
@@ -26,7 +28,7 @@ class AdminAuthService
      *
      * @throws InvalidCredentialsException
      */
-    public function login(string $email, #[SensitiveParameter] string $password): array
+    public function login(string $email, #[SensitiveParameter] string $password, #[SensitiveParameter] ?string $twoFactorCode = null): array
     {
         $guard = Auth::guard('web');
 
@@ -37,7 +39,19 @@ class AdminAuthService
 
         /** @var User $admin */
         $admin = $guard->getLastAttempted();
-        $token = $admin->createToken('admin-panel', ['*'], now()->addHours(self::TOKEN_LIFETIME_HOURS));
+
+        // An owner whose 2FA is active can only get a token together with a current code.
+        if ($admin->two_factor_confirmed_at !== null
+            && ($twoFactorCode === null || ! $this->twoFactor->verifyForUser($admin, $twoFactorCode))) {
+            throw new InvalidCredentialsException;
+        }
+
+        // The routing gate looks for `owner:2fa`. A plain admin token never carries it, also not an old one of the owner.
+        $abilities = ['admin'];
+        if ($admin->is_owner && $admin->two_factor_confirmed_at !== null) {
+            $abilities[] = 'owner:2fa';
+        }
+        $token = $admin->createToken('admin-panel', $abilities, now()->addHours(self::TOKEN_LIFETIME_HOURS));
 
         return [
             'user' => $admin->only(['id', 'name', 'email', 'role']),

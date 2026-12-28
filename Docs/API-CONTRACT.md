@@ -75,6 +75,14 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ALERT_STATE_INVALID` | 409 | admin: the alert is already resolved or suppressed, so it cannot be acknowledged or resolved again (see 5.12) |
 | `ISSUE_NOT_FOUND` | 404 | admin: this issue does not exist in the Action Center, or the order is no longer actionable (see 5.13) |
 | `ISSUE_STATE_INVALID` | 409 | admin: the issue is already resolved or suppressed, so it cannot be acknowledged or resolved again (see 5.13) |
+| `ROUTING_DISABLED` | 403 | admin: manual supplier routing is off (`INVENTORY_ROUTING_ENABLED=false`, see 5.14) |
+| `ROUTING_OWNER_ONLY` | 403 | admin: only the owner account may see routing candidates or approve a routing decision (see 5.14) |
+| `ROUTING_2FA_REQUIRED` | 403 | admin: the owner is signed in without a verified 2FA code, or 2FA is not confirmed yet (see 5.14) |
+| `ORDER_NOT_ROUTABLE` | 409 | admin: the order was already sent or bound to a supplier, is not paid, has an attempt, a payment mismatch or unclear delivery, or has finished routing (see 5.14) |
+| `ROUTING_DECISION_EXISTS` | 409 | admin: an active routing decision already exists for this order (see 5.14) |
+| `ROUTING_CANDIDATE_INVALID` | 422 | admin: the chosen mapping is not a verified mapping of this package and supplier, or is the preferred supplier (see 5.14) |
+| `ROUTING_CONSENT_REQUIRED` | 422 | admin: routing a `robux_viaid:*` order to Topix needs a non-empty `customer_consent_note` (D4, see 5.14) |
+| `ROUTING_REVALIDATION_FAILED` | 409 | admin: the chosen supplier could not be revalidated right before submission; no supplier order was sent (see 5.14) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
@@ -99,7 +107,8 @@ Every line has its own counter, so a customer who waits for a payment does not u
 - `POST /api/webhooks/topix`, `POST /api/webhooks/limblox` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
-- The two admin limits have their own counters, so customers behind the same IP address never lock an admin out.
+- `GET /admin/orders/{id}/routing-candidates`: `30 requests / minute / IP` (own counter). `POST /admin/orders/{id}/routing-decisions`: `10 requests / minute / IP` (own counter).
+- The admin limits have their own counters, so customers behind the same IP address never lock an admin out.
 - 429 response includes `Retry-After` header.
 - `GET /healthz` and `GET /up` have no limit.
 
@@ -1031,8 +1040,9 @@ POST /admin/login
 ```
 **Request**
 ```json
-{ "email": "admin@topupkh.com", "password": "secret" }
+{ "email": "admin@topupkh.com", "password": "secret", "two_factor_code": "123456" }
 ```
+`two_factor_code` is optional for ordinary admins. An owner whose 2FA is confirmed must send the current 6-digit code; a missing or wrong code answers the same 401 as a wrong password. The token of an owner with verified 2FA carries the `owner:2fa` ability, which 5.14 needs. A token made before 2FA was confirmed never gets it.
 **Success 200**
 ```json
 {
@@ -1049,6 +1059,8 @@ POST /admin/login
 A wrong password, an unknown email and a user who is not an admin all get this same answer.
 The first admin comes from `AdminUserSeeder` (see `ARCHITECTURE.md` Section 11). No endpoint creates admins or changes a password.
 **Other errors:** 400 `VALIDATION_FAILED`, 429 `RATE_LIMITED`.
+
+Owner and 2FA setup is done on the server with the console (D5): `php artisan admin:owner <email>`, then `php artisan admin:two-factor-setup <email>` and `php artisan admin:two-factor-confirm <email> <code>`. The owner and confirm commands end every open login of that admin.
 
 ```
 POST /admin/logout
@@ -1760,6 +1772,56 @@ PATCH /admin/action-center/issues/{issue}/resolve
 - Every acknowledgement and resolution of an order issue writes `admin_issue_notes` (with `action` `acknowledged` or `resolved` and safe metadata) and `admin_audit_logs` (`issue.acknowledged`, `issue.resolved`). For an alert it is `alert.acknowledged` and `alert.resolved`.
 - **No order, transaction or supplier field changes** by any Action Center action. The response never contains a key or a token.
 
+### 5.14 Manual-first Supplier Routing
+Owner-only, manual approval before any alternative supplier order is sent (decisions D3, D4 and D5; spec section 11). **No automatic failover and never two supplier orders.** Both endpoints need the feature flag `INVENTORY_ROUTING_ENABLED=true` (default `false`) and the `owner.routing` middleware: the signed-in admin must be the owner (`users.is_owner`), must have confirmed 2FA (`users.two_factor_confirmed_at`), and the token must carry `owner:2fa` (5.1). Otherwise the answer is 403 `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY` or `ROUTING_2FA_REQUIRED`. Every decision and its result are written to `admin_audit_logs` (`routing.approved`, `routing.outcome`, and `routing.revalidation_failed` when no order was sent); evidence never contains a supplier key or token.
+
+**D3 — which orders may be routed**
+Only paid orders in `processing` or `manual_review` that were never submitted or bound to a supplier: `boundSupplier()` is null, there is no `fulfillment_supplier`, `fulfillment_request_ref`, `fulfillment_ref`, `supplier_ref` or `fulfillment_method`, no row in `fulfillment_attempts`, no unsettled `payment_mismatch_flag`, no `delivery_unclear`, and no active routing decision. Refused, timed-out or ambiguous supplier attempts keep their reference or attempt and are never eligible again.
+
+**Candidates**
+Only `package_supplier_mappings` with state `verified` for an active Topix or LimbLox supplier are compared, using saved data only. A candidate is eligible when it is not the preferred supplier, the supplier health is `HEALTHY`, its stock data is fresh and available for this package (Topix listed; LimbLox fresh pool enough for `pool_units` and `max_per_order`), both the cost and margin are known, and `cost <= amount_usd` (USD). Evidence includes health, availability and freshness, cost and currency, expected margin, verified mapping, and delivery constraints. A Robux order to Topix says `notice_code: up_to_7_days` and `requires_customer_consent: true`; Limblox says `5_60_seconds`. Balance and live recipient/price checks run at approval, outside the database transaction.
+
+```
+GET /admin/orders/{id}/routing-candidates
+```
+**Success 200:** `{ "data": { "enabled": true, "order": { "id", "order_number", "status", "package_name", "primary_sku", "game", "amount_usd", "preferred_supplier" }, "eligibility": { "eligible", "code", "reasons", "message" }, "active_decision": Decision|null, "candidates": [ Candidate ] } }`.
+`eligibility.reasons` may have `not_paid`, `status_not_eligible`, `already_sent_or_bound`, `attempt_exists`, `payment_mismatch`, `delivery_unclear`, `routing_exists`, `package_missing`. A candidate has `mapping_id`, `supplier: { code, name }`, `supplier_sku`, `region`, `is_preferred`, `eligible`, `ineligible_reasons`, `health`, `availability: { status, quantity, max_per_order, observed_at, is_fresh, fresh_minutes }`, `cost_usd`, `currency`, `expected_margin_usd`, `delivery: { notice_code, requires_customer_consent }`, `mapping: { verified_at, pool_units }`. `ineligible_reasons` may have `preferred_supplier`, `health_unknown`, `health_degraded`, `health_unavailable`, `stock_stale`, `api_error`, `out_of_stock`, `pool_too_small`, `cost_unknown`, `margin_negative`. An order that is not eligible still answers 200 with its reasons.
+**Errors:** 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`/`ROUTING_DISABLED`/`ROUTING_OWNER_ONLY`/`ROUTING_2FA_REQUIRED`, 404 `ORDER_NOT_FOUND`.
+
+```
+POST /admin/orders/{id}/routing-decisions
+```
+**Request**
+```json
+{
+  "supplier": "topix",
+  "package_supplier_mapping_id": 3,
+  "confirmed": true,
+  "customer_consent_note": "Customer agreed: Topix can take up to 7 days."
+}
+```
+- `supplier`: `topix` or `limblox`; `package_supplier_mapping_id`: the verified mapping of this package and supplier; `confirmed`: must be true (required for every approval).
+- **D4:** for a `robux_viaid:*` order routed to Topix, `customer_consent_note` is required, non-empty and at most 1000 characters (Topix can take up to 7 days; Limblox is 5–60 seconds). Optional otherwise.
+**Success 201:** `{ "data": Decision }`.
+```json
+{
+  "id": 1, "order_id": 7, "order_number": "TKH-20251229-0007",
+  "status": "submitted", "outcome_code": "accepted",
+  "supplier": "topix", "supplier_name": "Topix", "supplier_sku": "robux_viaid:100",
+  "cost_usd": "0.9000", "currency": "USD", "expected_margin_usd": "0.30",
+  "customer_consent_note": "Customer agreed: Topix can take up to 7 days.",
+  "approved_by": "Admin", "approved_at": "2026-12-29T12:00:00Z",
+  "evidence": { "preferred_supplier": "limblox", "chosen": {}, "candidates": [], "eligibility": {}, "revalidated_at": "...", "live_revalidation": {} }
+}
+```
+`status` is `approved`, `submitted`, `reconciliation_required`, `refused` or `failed`. `outcome_code` is `accepted`, `pending`, `reconciliation_required`, `refused` or `failed`. Only one active decision per order is allowed by the database (unique `active_order_id`), also when two approvals arrive at the same time.
+- The mapping and supplier are revalidated live **outside** the database transaction before the order is locked and the decision saved. The approved supplier is then submitted once through the existing supplier driver (`SupplierClient::claim` + idempotency). A manual_review order is set to `processing` (its old reason is kept in the audit row).
+- Accepted by Topix: `submitted`/`accepted`; Topix reports the result later (`topix:poll-pending` or webhook). Accepted by Limblox (order number saved): `submitted`/`pending`, and `FulfillOrderJob` asks for its status; later workers keep the routed supplier from the decision.
+- **Ambiguous timeout after a claim** (or a pending answer without an order number): `reconciliation_required`, the order goes to `manual_review` with `delivery_unclear`, the admin is alerted, and nothing is retried automatically. A new approval answers 409 `ROUTING_DECISION_EXISTS`; the order stays bound to that supplier. Reconcile with the supplier or its webhook before any manual action.
+- A clear refusal: `refused` (order `manual_review`, `failure_reason: supplier_failed`; the saved request reference stays, so the order cannot be routed again). A failure before any claim: `failed` with a failed attempt row.
+**Errors:** 400 `VALIDATION_FAILED`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN`/`ROUTING_DISABLED`/`ROUTING_OWNER_ONLY`/`ROUTING_2FA_REQUIRED`, 404 `ORDER_NOT_FOUND`, 409 `ORDER_NOT_ROUTABLE`/`ROUTING_DECISION_EXISTS`/`ROUTING_REVALIDATION_FAILED`, 422 `ROUTING_CANDIDATE_INVALID`/`ROUTING_CONSENT_REQUIRED`.
+**Admin UI:** `/admin/orders/{id}` (orders in `processing` or `manual_review`) and the order issue in the Action Center show the Khmer manual routing panel; an explicit confirmation dialog is required, with the D4 note field for Robux to Topix.
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1888,6 +1950,7 @@ Environment variables per collection:
 | `INVENTORY_GUARD` | `off` (default), `log`, `enforce` | Customer out-of-stock protection (7.1): `off` does nothing, `log` only writes `inventory.guard` to the log, `enforce` blocks before the QR is created and before an order is sent to a supplier |
 | `INVENTORY_ALERT_COOLDOWN_MINUTES` | a number, default `60` | An open alert that is seen again sends no new Telegram message before these minutes have passed |
 | `INVENTORY_STUCK_ORDER_MINUTES` | a number, default `25` | A `paid` or `processing` order that waits longer opens an `order_stuck` alert |
+| `INVENTORY_ROUTING_ENABLED` | `true`, `false` (default) | Manual-first supplier routing (5.14). Keep `false` until the owner has confirmed 2FA in production; the API answers 403 `ROUTING_DISABLED` while it is off |
 | `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
@@ -2134,6 +2197,7 @@ sequenceDiagram
 | v1.11 | 2026-12-28 | 3 | Customer out-of-stock protection (`INVENTORY_GUARD`, 7.1). New error codes `OUT_OF_STOCK` (409) and `SUPPLIER_CHECK_UNAVAILABLE` (503), and `failure_reason` `supplier_check_unavailable`. A Limblox quote with `no_stock` answers 409 `OUT_OF_STOCK`; a failed quote or price list answers 503 `SUPPLIER_CHECK_UNAVAILABLE` instead of `DELIVERY_UNAVAILABLE` |
 | v1.12 | 2026-12-28 | 3 | Durable alerts for stock, supplier health, stock checks, stuck orders and Telegram delivery, in the admin API (5.12), with the error codes `ALERT_NOT_FOUND` (404) and `ALERT_STATE_INVALID` (409), and the settings `INVENTORY_ALERT_COOLDOWN_MINUTES` and `INVENTORY_STUCK_ORDER_MINUTES`. Nothing changes for customers |
 | v1.13 | 2026-12-28 | 3 | Action Center for the admin panel (5.13): one feed of active alerts and actionable orders, with internal notes and a timeline, with the error codes `ISSUE_NOT_FOUND` (404) and `ISSUE_STATE_INVALID` (409). Nothing changes for customers |
+| v1.14 | 2026-12-29 | 3 | Manual-first supplier routing (5.14): owner-only, 2FA-gated `GET /admin/orders/{id}/routing-candidates` and `POST /admin/orders/{id}/routing-decisions`, with the error codes `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY`, `ROUTING_2FA_REQUIRED`, `ORDER_NOT_ROUTABLE`, `ROUTING_DECISION_EXISTS`, `ROUTING_CANDIDATE_INVALID`, `ROUTING_CONSENT_REQUIRED` and `ROUTING_REVALIDATION_FAILED`. Optional `two_factor_code` on `POST /admin/login`. New setting `INVENTORY_ROUTING_ENABLED` (default `false`). Nothing changes for customers |
 
 ---
 

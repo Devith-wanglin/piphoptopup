@@ -14,6 +14,7 @@ use App\Exceptions\PinOutOfStockException;
 use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
+use App\Models\SupplierRoutingDecision;
 use App\Services\Inventory\SellabilityGuard;
 use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
@@ -43,6 +44,29 @@ class FulfillmentService
         private readonly AlertQueue $alerts,
         private readonly SellabilityGuard $sellability,
     ) {}
+
+    /**
+     * Submit an order that an owner routed by hand. The chosen supplier was already revalidated right before this call.
+     * The order must already be processing (set when the routing decision was saved).
+     *
+     * @throws SupplierException
+     * @throws Throwable when a message cannot be queued, so the caller can report the order as unclear
+     */
+    public function fulfillRouted(Order $order, string $supplier): void
+    {
+        $started = $this->start($order);
+
+        if ($started === null) {
+            Log::info('order.fulfill.skipped', ['order_number' => $order->order_number]);
+            $order->refresh();
+
+            return;
+        }
+
+        // No SellabilityGuard: it checks the preferred supplier from the settings, and this order was revalidated for
+        // the chosen supplier just before. The driver checks the chosen supplier again before it sends.
+        $this->complete($started, $this->deliver($started, routedSupplier: $supplier));
+    }
 
     /**
      * Deliver a paid order. Safe to run again: an order that is not paid or processing is never delivered. But when it waits
@@ -280,11 +304,16 @@ class FulfillmentService
      *
      * @throws SupplierException
      */
-    private function deliver(Order $order, bool $byHand = false): array
+    private function deliver(Order $order, bool $byHand = false, ?string $routedSupplier = null): array
     {
+        // A routed order keeps the supplier of its decision, also when the worker asks for the status later.
+        $supplier = $routedSupplier ?? $this->routedSupplier($order);
+
         try {
             $result = match (true) {
-                ! $order->package->isGiftCard() => $this->supplier->fulfill($order),
+                ! $order->package->isGiftCard() => $supplier !== null
+                    ? $this->supplier->fulfillWithSupplier($order, $supplier)
+                    : $this->supplier->fulfill($order),
                 $byHand => $this->robloxPins->fulfillFromStock($order),
                 default => $this->robloxPins->fulfill($order),
             };
@@ -327,6 +356,21 @@ class FulfillmentService
                     : $this->supplier->supplierNameFor($order->package)),
             'fulfillment_ref' => $order->fulfillment_ref ?? $result['supplier_ref'],
         ];
+    }
+
+    /**
+     * The supplier of an active routing decision, or null for an ordinary order.
+     */
+    private function routedSupplier(Order $order): ?string
+    {
+        $code = SupplierRoutingDecision::with('supplier')
+            ->where('order_id', $order->id)
+            ->whereNotNull('active_order_id')
+            ->first()
+            ?->supplier
+            ?->code;
+
+        return is_string($code) && $code !== '' ? $code : null;
     }
 
     private function recordFailure(Order $order, string $error): void

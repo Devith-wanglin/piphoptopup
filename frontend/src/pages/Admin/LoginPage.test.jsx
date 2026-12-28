@@ -48,6 +48,23 @@ describe('login', () => {
     expect(localStorage).toHaveLength(0);
   });
 
+  it('sends the 2FA code when the owner types one', async () => {
+    const { user, requestsTo } = openAdmin(
+      '/admin/packages',
+      { 'POST /login': [LOGIN], 'GET /packages': [PACKAGES] },
+      { isLoggedIn: false },
+    );
+    await user.type(await screen.findByLabelText(kmAdmin.login.email), 'owner@topupkh.com');
+    await user.type(screen.getByLabelText(kmAdmin.login.password), 'password');
+    await user.type(screen.getByLabelText(kmAdmin.login.twoFactorLabel), '123456');
+    await user.click(screen.getByRole('button', { name: kmAdmin.login.submit }));
+
+    await screen.findByRole('heading', { name: kmAdmin.nav.packages });
+    expect(requestsTo('POST /login')[0]).toMatchObject({
+      body: { email: 'owner@topupkh.com', password: 'password', two_factor_code: '123456' },
+    });
+  });
+
   it('asks for a new login when the token has expired', async () => {
     const { requestsTo } = openAdmin('/admin/orders', { 'GET /orders': [fail(401, 'UNAUTHENTICATED')] });
 

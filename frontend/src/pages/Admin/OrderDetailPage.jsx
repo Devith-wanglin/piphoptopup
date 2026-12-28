@@ -16,6 +16,7 @@ import AttemptTable from './AttemptTable';
 import PaymentMismatch from './PaymentMismatch';
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
+import SupplierRoutingPanel from './SupplierRoutingPanel';
 import TransactionTable from './TransactionTable';
 
 export default function OrderDetailPage() {
@@ -58,6 +59,9 @@ export default function OrderDetailPage() {
           )}
           {order.payment_mismatch_notes && (
             <PaymentMismatch order={order} onResolved={() => showResult(kmAdmin.mismatch.settled)} />
+          )}
+          {['processing', 'manual_review'].includes(order.status) && (
+            <SupplierRoutingPanel orderId={order.id} onChanged={showResult} />
           )}
           <div className="grid items-start gap-4 md:grid-cols-2">
             <Card>

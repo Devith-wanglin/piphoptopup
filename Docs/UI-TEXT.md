@@ -87,6 +87,9 @@ No component contains Khmer words of its own.
 | alerts: status | `កំពុងបើក`, `បានទទួលស្គាល់`, `ដោះស្រាយរួច`, `បានបិទ` |
 | alerts: severity | `ធ្ងន់ធ្ងរបំផុត`, `ខ្ពស់`, `មធ្យម`, `ទាប` |
 | Action Center in the menu | `មជ្ឈមណ្ឌលសកម្មភាព` |
+| manual supplier routing, preferred supplier, candidates | `ជ្រើសរើសអ្នកផ្គត់ផ្គង់ដោយដៃ`, `អ្នកផ្គត់ផ្គង់ដើម`, `អ្នកផ្គត់ផ្គង់ដែលអាចជ្រើសរើស` |
+| routing outcome: reconciled, refused, accepted | `ត្រូវពិនិត្យជាមួយអ្នកផ្គត់ផ្គង់`, `អ្នកផ្គត់ផ្គង់បដិសេធ`, `អ្នកផ្គត់ផ្គង់បានទទួលការបញ្ជាទិញ` |
+| consent note of the customer | `កំណត់ចំណាំការយល់ព្រមរបស់អតិថិជន` |
 | issue of an order: manual review, payment mismatch, unresolved delivery | `ការបញ្ជាទិញត្រូវការពិនិត្យដោយដៃ`, `បញ្ហាការបង់ប្រាក់`, `ការផ្ញើមិនទាន់បញ្ចប់` |
 | Telegram delivery of an alert: pending, delivered, failed | `កំពុងរង់ចាំផ្ញើ`, `បានផ្ញើរួច`, `ផ្ញើមិនបាន` |
 | product of a supplier | `ទំនិញ` |
