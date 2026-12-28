@@ -62,6 +62,7 @@ trait FakesLimblox
         $answers = [
             '/balance' => Http::response($this->limbloxBalance()),
             '/instant/quote' => Http::response($this->limbloxQuote()),
+            '/instant/stock' => Http::response($this->limbloxStock()),
             '/orders/smart' => $this->limbloxAccepted(),
             ...$answers,
             '/orders/*' => $wildcard,
@@ -120,6 +121,29 @@ trait FakesLimblox
             'dailySpendCapUsd' => '100.00',
             'dailySpentUsd' => number_format(100 - (float) $remaining, 2, '.', ''),
             'dailyRemainingUsd' => $remaining,
+        ];
+    }
+
+    /**
+     * The example of the documentation.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    private function limbloxStock(array $changes = []): array
+    {
+        return [
+            'asOf' => '2026-12-05T18:00:00.000Z',
+            'route' => 'instant_transfer',
+            'totalAvailableRobux' => 14500,
+            'minOrderRobux' => 10,
+            'maxSingleOrderRobux' => 5000,
+            'lowestRateUsdPer1k' => '5.80',
+            'levels' => [
+                ['rate' => '5.80', 'availableRobux' => 9000, 'maxSingleOrderRobux' => 5000],
+                ['rate' => '6.00', 'availableRobux' => 5500, 'maxSingleOrderRobux' => 3000],
+            ],
+            ...$changes,
         ];
     }
 
