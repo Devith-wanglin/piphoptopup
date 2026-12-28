@@ -350,6 +350,7 @@ curl -s https://topupkh.com/healthz
   2. Verify the mappings of the packages on sale in `/admin/suppliers`. An unverified mapping blocks the package when the guard is enforced.
   3. Set `INVENTORY_GUARD=log`, run `dc up -d`, and look for `inventory.guard` in the log (`stage`, `action: would_block`, `reason`). Nothing is blocked in this mode.
   4. When the log looks right, set `INVENTORY_GUARD=enforce` and run `dc up -d`. To roll back, set `off` and run `dc up -d` again.
+- Durable alerts (Phase 5) need the migrations of 28 December 2026. The scheduler runs `alerts:sweep` and `alerts:check-stuck-orders` every minute; the existing one queue worker sends the Telegram messages on `default`. Nothing else is needed. `INVENTORY_ALERT_COOLDOWN_MINUTES` (default 60) and `INVENTORY_STUCK_ORDER_MINUTES` (default 25) change the reminder time and the stuck-order limit. A failed Telegram message stays in `notification_deliveries` as `FAILED` and is tried again until it is delivered.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
 

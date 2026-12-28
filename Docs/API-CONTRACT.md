@@ -71,6 +71,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `MAPPING_OUTDATED` | 409 | admin: the SKU of the package is not the one that the admin has checked (see 5.10) |
 | `SUPPLIER_NOT_FOUND` | 404 | admin: no supplier with this code (see 5.11) |
 | `SYNC_IN_PROGRESS` | 409 | admin: the stock of this supplier is being checked already (see 5.11) |
+| `ALERT_NOT_FOUND` | 404 | admin: this alert does not exist (see 5.12) |
+| `ALERT_STATE_INVALID` | 409 | admin: the alert is already resolved or suppressed, so it cannot be acknowledged or resolved again (see 5.12) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
@@ -1601,6 +1603,78 @@ POST /admin/suppliers/{code}/refresh
 - A run that was queued or running for more than 5 minutes is given up (`interrupted`) and can no longer change anything.
 - **The scheduler** dispatches these jobs when `INVENTORY_SYNC_ENABLED=true`: one price list of Topix per minute, each every 30 minutes; the LimbLox pool every minute. After a failure the wait doubles (Topix from 5 to 30 minutes, LimbLox from 1 to 15), and a rejected key is tried once an hour. The scheduler only queues jobs.
 
+### 5.12 Alerts
+Durable alerts for the admin panel and Telegram. **The database alert is the source of truth:** Telegram is a second channel, and a failed or lost Telegram message never removes the alert. Resolving an alert never changes an order, a payment or a supplier delivery.
+
+| Type | Severity | Opened when |
+|---|---|---|
+| `low_stock` | `MEDIUM` | A fresh pool of LimbLox is at or below 5,000 Robux |
+| `out_of_stock` | `HIGH` | A fresh pool of LimbLox cannot fill any order, or a product of Topix is missing from a fresh price list |
+| `stock_restored` | `LOW` | The product or the pool that had an open stock alert is available again |
+| `supplier_degraded` | `HIGH` | One price list of Topix fails, or fewer than 3 LimbLox checks fail in a row |
+| `supplier_unavailable` | `CRITICAL` | 3 failed checks in a row, or a rejected key |
+| `supplier_recovered` | `LOW` | A supplier that was degraded or unavailable works again |
+| `sync_failure` | `MEDIUM` | A stock check of one price list fails. Resolves itself when the same price list succeeds |
+| `order_stuck` | `CRITICAL` | An order is `paid` or `processing` longer than `INVENTORY_STUCK_ORDER_MINUTES` (default 25). Resolves itself when the order leaves those statuses |
+
+Statuses: `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `SUPPRESSED` (reserved). **One active alert per problem at a time** (`open_key`, unique in the database): repeated unchanged observations update the same alert (`last_seen_at`), and a reminder is sent at most once per `INVENTORY_ALERT_COOLDOWN_MINUTES` (default 60). Information alerts (`stock_restored`, `supplier_recovered`) are not reminded. The stock alert of a product stays open during a failed check (`API_ERROR`); it is not turned into anything else.
+
+**Telegram deliveries** (`notification_deliveries`): written together with the alert in one transaction with status `PENDING`, then sent by `DeliverAlertNotificationJob` on the `default` queue (one of the existing single queue worker's queues). Status is `PENDING`, `DELIVERED` or `FAILED`; `attempts`, `last_attempt_at`, `delivered_at`, `last_error` and `next_attempt_at` are kept. A failed message is not lost: the scheduler runs `alerts:sweep` every minute, which queues again every row that is due (a `429` waits `retry_after` seconds; other failures wait 1, 2, 4 ... minutes, at most 60). No database lock is open during the Telegram request, and the bot token is never stored in `last_error`.
+
+```
+GET /admin/alerts?status=&severity=&type=&supplier=&package_id=&q=&from=&to=&page=1&per_page=20
+```
+**Success 200:** `{ "data": [ Alert ], "meta": { "current_page", "per_page", "total", "last_page" } }`, newest first. `q` matches the name or SKU of the package, or the order number. `from` and `to` are days in Cambodia and compare with `detected_at`.
+```json
+{
+  "id": 12,
+  "type": "out_of_stock",
+  "severity": "HIGH",
+  "status": "OPEN",
+  "supplier": "limblox",
+  "package": { "id": 40, "name": "100 Robux", "game": "roblox", "primary_sku": "robux_viaid:100" },
+  "supplier_product": { "id": 3, "product_code": "instant_transfer", "is_shared_pool": true },
+  "order": { "id": 5, "order_number": "TKH-20250101-0007", "status": "processing" },
+  "context": { "supplier": "limblox", "product_code": "instant_transfer", "status": "OUT_OF_STOCK", "reason": "shared_pool", "quantity": 0, "is_shared_pool": true },
+  "detected_at": "2026-12-28T12:00:00Z",
+  "last_seen_at": "2026-12-28T12:01:00Z",
+  "acknowledged_at": null,
+  "acknowledged_by": null,
+  "resolved_at": null,
+  "resolved_by": null,
+  "resolution_note": null,
+  "delivery": { "status": "DELIVERED", "attempts": 1, "next_attempt_at": null, "last_attempt_at": "2026-12-28T12:00:02Z", "delivered_at": "2026-12-28T12:00:02Z" }
+}
+```
+- Relations may be `null`: a shared pool alert has no package; an order alert has an order and a package.
+- `context` only has safe facts. The shape depends on the type: stock alerts have `status`, `previous_status`, `reason`, `quantity`, `is_shared_pool`; supplier health alerts have `health`, `previous_health`, `last_error`; `sync_failure` has `scope`, `error_category`, `consecutive_failures`; `order_stuck` has `order_number`, `order_status`, `paid_at`, `age_minutes`, `supplier`.
+- `delivery` is the newest Telegram delivery, or `null`.
+
+```
+GET /admin/alerts/summary
+```
+**Success 200:** `{ "data": { "open": 2, "acknowledged": 1, "critical_open": 1 } }`. `open` is the count of `OPEN` alerts (not yet acknowledged), `critical_open` of `OPEN` alerts with severity `CRITICAL`.
+
+```
+GET /admin/alerts/{id}
+```
+**Success 200:** the alert as in the list, plus `deliveries`: every delivery, newest first, with `id`, `channel` (`telegram`), `status`, `attempts`, `next_attempt_at`, `last_attempt_at`, `delivered_at`, `last_error`, `created_at`.
+**Errors:** 404 `ALERT_NOT_FOUND`.
+
+```
+PATCH /admin/alerts/{id}/acknowledge
+```
+No body. **Success 200:** the alert as in the detail, with status `ACKNOWLEDGED`, `acknowledged_at` and `acknowledged_by`. Acknowledging again returns the same alert. **Errors:** 404 `ALERT_NOT_FOUND`, 409 `ALERT_STATE_INVALID` when the alert is resolved or suppressed.
+
+```
+PATCH /admin/alerts/{id}/resolve
+```
+**Request** `{ "note": "Stock is back in the price list." }`: `note` is required, at most 500 characters.
+**Success 200:** the alert as in the detail, with status `RESOLVED`, `resolved_at`, `resolved_by` and `resolution_note`. The alert no longer holds its `open_key`, so a new problem of the same kind opens a new alert.
+**Errors:** 400 `VALIDATION_FAILED`, 404 `ALERT_NOT_FOUND`, 409 `ALERT_STATE_INVALID`.
+- Every acknowledgement and resolution writes a row to `admin_audit_logs` (`alert.acknowledged`, `alert.resolved`, with the admin and the values before and after). Automatic openings and resolutions by the system write `alert.auto_resolved` with no admin.
+- Neither action changes an order, a payment or a supplier delivery.
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1647,6 +1721,8 @@ TopUpKH/
 │       ├── Stock History
 │       ├── Stock Trends
 │       ├── Refresh Stock (limblox)
+│       ├── Alert Summary
+│       ├── List Alerts
 │       ├── List Mappings (unverified)
 │       ├── Logout
 │       └── List Orders (after logout)
@@ -1723,6 +1799,8 @@ Environment variables per collection:
 | `ROBLOX_STOCK_GROUP_URL` | a link with `https://`, or empty | The Telegram or Facebook group where customers read when Robux are back in stock (2.1) |
 | `INVENTORY_SYNC_ENABLED` | `true`, `false` (default) | Whether the scheduler checks the stock of the suppliers. The button in the admin panel works without it. In mock mode it invents numbers and asks nobody |
 | `INVENTORY_GUARD` | `off` (default), `log`, `enforce` | Customer out-of-stock protection (7.1): `off` does nothing, `log` only writes `inventory.guard` to the log, `enforce` blocks before the QR is created and before an order is sent to a supplier |
+| `INVENTORY_ALERT_COOLDOWN_MINUTES` | a number, default `60` | An open alert that is seen again sends no new Telegram message before these minutes have passed |
+| `INVENTORY_STUCK_ORDER_MINUTES` | a number, default `25` | A `paid` or `processing` order that waits longer opens an `order_stuck` alert |
 | `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
@@ -1967,6 +2045,7 @@ sequenceDiagram
 | v1.9 | 2026-12-28 | 3 | Suppliers and mappings in the admin API (5.10), with the error codes `MAPPING_NOT_FOUND` and `MAPPING_OUTDATED`. The app respects `Retry-After` and `retryAfterMs` of the suppliers (7.1). Nothing changes for customers |
 | v1.10 | 2026-12-28 | 3 | Stock Monitoring and History in the admin API (5.11), with the error codes `SUPPLIER_NOT_FOUND` and `SYNC_IN_PROGRESS`, and the setting `INVENTORY_SYNC_ENABLED`. Nothing changes for customers |
 | v1.11 | 2026-12-28 | 3 | Customer out-of-stock protection (`INVENTORY_GUARD`, 7.1). New error codes `OUT_OF_STOCK` (409) and `SUPPLIER_CHECK_UNAVAILABLE` (503), and `failure_reason` `supplier_check_unavailable`. A Limblox quote with `no_stock` answers 409 `OUT_OF_STOCK`; a failed quote or price list answers 503 `SUPPLIER_CHECK_UNAVAILABLE` instead of `DELIVERY_UNAVAILABLE` |
+| v1.12 | 2026-12-28 | 3 | Durable alerts for stock, supplier health, stock checks, stuck orders and Telegram delivery, in the admin API (5.12), with the error codes `ALERT_NOT_FOUND` (404) and `ALERT_STATE_INVALID` (409), and the settings `INVENTORY_ALERT_COOLDOWN_MINUTES` and `INVENTORY_STUCK_ORDER_MINUTES`. Nothing changes for customers |
 
 ---
 
@@ -1993,6 +2072,7 @@ sequenceDiagram
 | **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |
 | **Section 5.10** | អ្នកផ្គត់ផ្គង់ និងទំនិញដែលត្រូវនឹងកញ្ចប់នីមួយៗ |
 | **Section 5.11** | ពិនិត្យស្តុក ប្រវត្តិស្តុក និងការពិនិត្យដោយដៃ |
+| **Section 5.12** | ការជូនដំណឹងដែលរក្សាទុក ការផ្ញើតាម Telegram និងការទទួលស្គាល់ ឬដោះស្រាយ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |

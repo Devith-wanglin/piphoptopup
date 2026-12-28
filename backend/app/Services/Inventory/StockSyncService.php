@@ -14,6 +14,7 @@ use App\Models\StockObservation;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
+use App\Services\Alerts\InventoryAlertService;
 use App\Services\Suppliers\LimbloxService;
 use Carbon\CarbonImmutable;
 use Closure;
@@ -69,7 +70,10 @@ class StockSyncService
      */
     private const int ATTEMPTS = 3;
 
-    public function __construct(private readonly SupplierStockReader $reader) {}
+    public function __construct(
+        private readonly SupplierStockReader $reader,
+        private readonly InventoryAlertService $alerts,
+    ) {}
 
     /**
      * For the scheduler. Queues at most one question per supplier, so that the four lists of Topix do not come at once.
@@ -260,10 +264,11 @@ class StockSyncService
      */
     private function save(SupplierSyncRun $run, int $latency, int $seen, Closure $stateOf, CarbonImmutable $observedAt): void
     {
-        $isSuspicious = DB::transaction(function () use ($run, $latency, $seen, $stateOf, $observedAt): bool {
+        $transitions = [];
+        $isSuspicious = DB::transaction(function () use ($run, $latency, $seen, $stateOf, $observedAt, &$transitions): ?bool {
             // It took so long that another run may have newer data.
             if (! $this->isStillMine($run)) {
-                return false;
+                return null;
             }
 
             $products = $this->productsOf($run);
@@ -279,6 +284,7 @@ class StockSyncService
             foreach ($products as $product) {
                 [$status, $reason, $numbers] = $states[$product->id];
                 $previous = $product->stock_status;
+                $previousReason = $product->stock_reason;
                 $product->fill(['stock_status' => $status, 'stock_reason' => $reason, ...$numbers]);
                 $kind = $this->kindOfChange($product, $observedAt);
 
@@ -291,6 +297,10 @@ class StockSyncService
                 } else {
                     $unchanged[] = $product->id;
                 }
+
+                $transitions[] = [
+                    'product' => $product, 'previous' => $previous, 'previous_reason' => $previousReason, 'status' => $status, 'reason' => $reason,
+                ];
             }
 
             SupplierProduct::whereKey($unchanged)->update(['observed_at' => $observedAt, 'attempted_at' => now()]);
@@ -301,10 +311,18 @@ class StockSyncService
             return false;
         }, self::ATTEMPTS);
 
+        if ($isSuspicious === null) {
+            return;
+        }
         if ($isSuspicious) {
             Log::warning('inventory.suspicious_list', ['supplier' => $run->supplier->code, 'scope' => $run->scope, 'products' => $seen]);
             $this->saveFailure($run, $latency, 'suspicious_list', "The list has only {$seen} products, and most of ours are missing.", $seen);
+
+            return;
         }
+
+        $this->alerts->recordStockTransitions($transitions);
+        $this->alerts->recordRunSucceeded($run->supplier, $run->scope);
     }
 
     /**
@@ -312,9 +330,9 @@ class StockSyncService
      */
     private function saveFailure(SupplierSyncRun $run, int $latency, string $category, string $message, ?int $seen = null): void
     {
-        DB::transaction(function () use ($run, $latency, $category, $message, $seen): void {
+        $isRecorded = DB::transaction(function () use ($run, $latency, $category, $message, $seen): bool {
             if (! $this->isStillMine($run)) {
-                return;
+                return false;
             }
 
             $changed = 0;
@@ -336,7 +354,13 @@ class StockSyncService
                 'products_seen' => $seen,
                 'products_changed' => $changed,
             ]);
+
+            return true;
         }, self::ATTEMPTS);
+
+        if ($isRecorded) {
+            $this->alerts->recordRunFailed($run->supplier, $run->scope, $category);
+        }
     }
 
     private function isStillMine(SupplierSyncRun $run): bool
