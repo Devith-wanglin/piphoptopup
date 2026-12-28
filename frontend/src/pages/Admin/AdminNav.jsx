@@ -1,0 +1,76 @@
+import { ChartColumnIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon } from 'lucide-react';
+import { useState } from 'react';
+import { NavLink } from 'react-router-dom';
+import { cn } from '@/lib/utils';
+import { logout } from '../../api/admin/auth';
+import useAdminSession from '../../hooks/useAdminSession';
+import kmAdmin from '../../locales/kmAdmin';
+import { clearAdminSession } from '../../utils/adminSession';
+
+// Only pages that work. The other groups of Docs/SMART_INVENTORY_SYSTEM_SPEC.md, Section 12, follow with their pages.
+const GROUPS = [
+  {
+    label: kmAdmin.nav.commerce,
+    links: [
+      { to: '/admin/orders', label: kmAdmin.nav.orders, Icon: ReceiptTextIcon },
+      { to: '/admin/packages', label: kmAdmin.nav.packages, Icon: PackageIcon },
+    ],
+  },
+  { label: kmAdmin.nav.inventory, links: [{ to: '/admin/roblox/pins', label: 'Roblox PIN', Icon: TicketIcon }] },
+  { label: kmAdmin.nav.finance, links: [{ to: '/admin/reports', label: kmAdmin.nav.reports, Icon: ChartColumnIcon }] },
+];
+
+const ITEM_CLASS =
+  'flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 [&>svg]:size-5 [&>svg]:shrink-0';
+
+/**
+ * The menu and the account, for the sidebar of large screens and the sheet of small ones.
+ */
+export default function AdminNav({ onNavigate }) {
+  const session = useAdminSession();
+  const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  const handleLogout = async () => {
+    setIsLoggingOut(true);
+    // When the server cannot be reached, this device still forgets the token, and the token expires by itself.
+    await logout().catch(() => {});
+    clearAdminSession();
+  };
+
+  return (
+    <>
+      <nav aria-label={kmAdmin.nav.label} className="flex flex-1 flex-col gap-5 overflow-y-auto p-3">
+        {GROUPS.map(({ label, links }) => (
+          <div key={label}>
+            <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{label}</p>
+            <ul aria-label={label} className="flex flex-col gap-1">
+              {links.map(({ to, label: linkLabel, Icon }) => (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    onClick={onNavigate}
+                    className={({ isActive }) =>
+                      cn(ITEM_CLASS, isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground')
+                    }
+                  >
+                    <Icon aria-hidden="true" />
+                    {linkLabel}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-border p-3">
+        <p className="truncate px-3 pb-1 text-sm text-muted-foreground" title={session?.user.email}>
+          {session?.user.email}
+        </p>
+        <button type="button" disabled={isLoggingOut} onClick={handleLogout} className={ITEM_CLASS}>
+          <LogOutIcon aria-hidden="true" />
+          {kmAdmin.nav.logOut}
+        </button>
+      </div>
+    </>
+  );
+}

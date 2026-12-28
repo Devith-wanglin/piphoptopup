@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { listPackages } from '../../api/admin/packages';
 import Alert from '../../components/Alert';
 import Button from '../../components/Button';
+import EmptyState from '../../components/EmptyState';
 import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
 import kmAdmin from '../../locales/kmAdmin';
@@ -41,7 +42,7 @@ export default function GamePackages({ gameSlug }) {
       {data && gameSlug === 'roblox' && (
         <RobuxSale isPaused={data.game.robux_paused} packages={data.data} onSaved={handleSaved} />
       )}
-      {data?.data.length === 0 && <p className="py-6 text-center text-slate-600">{kmAdmin.packages.none}</p>}
+      {data?.data.length === 0 && <EmptyState>{kmAdmin.packages.none}</EmptyState>}
       {data?.data.length > 0 && (
         <PackageTable packages={data.data} isRobuxPaused={data.game.robux_paused} onEdit={handleOpen} />
       )}
