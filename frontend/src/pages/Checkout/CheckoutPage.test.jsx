@@ -293,6 +293,23 @@ describe('player and package', () => {
     screen.getByTitle(km.payment.qr);
   });
 
+  // The server decides whether a package can be sold. The customer reads our Khmer text, never the English message
+  // and never the name of the supplier.
+  it.each([
+    ['out of stock', fail(409, 'OUT_OF_STOCK'), km.errors.OUT_OF_STOCK],
+    ['stock cannot be checked', fail(503, 'SUPPLIER_CHECK_UNAVAILABLE'), km.errors.SUPPLIER_CHECK_UNAVAILABLE],
+  ])('says in Khmer when it is %s, without naming the supplier', async (_, answer, message) => {
+    answers['POST /orders'] = [answer];
+    await choosePackage();
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+
+    const alert = screen.getByRole('alert').textContent;
+    expect(alert).toBe(message);
+    expect(alert).not.toMatch(/[A-Za-z]/);
+    expect(screen.queryByTitle(km.payment.qr)).toBeNull();
+  });
+
   it('loads the packages again when the chosen one is gone', async () => {
     answers['POST /orders'] = [fail(404, 'PACKAGE_NOT_FOUND')];
     answers['GET /packages'] = [ok(PACKAGES), ok({ packages: [PACKAGES.packages[1]] })];
