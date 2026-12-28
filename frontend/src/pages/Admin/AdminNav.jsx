@@ -1,4 +1,4 @@
-import { ChartColumnIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
+import { ActivityIcon, ChartColumnIcon, HistoryIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -19,6 +19,8 @@ const GROUPS = [
   {
     label: kmAdmin.nav.inventory,
     links: [
+      { to: '/admin/inventory', label: kmAdmin.nav.stock, Icon: ActivityIcon },
+      { to: '/admin/inventory/history', label: kmAdmin.nav.stockHistory, Icon: HistoryIcon },
       { to: '/admin/roblox/pins', label: 'Roblox PIN', Icon: TicketIcon },
       { to: '/admin/suppliers', label: kmAdmin.nav.suppliers, Icon: TruckIcon },
     ],
@@ -54,6 +56,8 @@ export default function AdminNav({ onNavigate }) {
                 <li key={to}>
                   <NavLink
                     to={to}
+                    // The history is a page of its own, although its address starts like the one of the stock.
+                    end={to === '/admin/inventory'}
                     onClick={onNavigate}
                     className={({ isActive }) =>
                       cn(ITEM_CLASS, isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground')
