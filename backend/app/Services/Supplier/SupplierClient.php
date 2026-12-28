@@ -81,6 +81,11 @@ class SupplierClient
     private const int TOO_MANY_REQUESTS = 429;
 
     /**
+     * A wrong value from a supplier must not stop our questions for hours, and with them the sale.
+     */
+    private const int MAX_WAIT_SECONDS = 300;
+
+    /**
      * Error codes of The Nexus that come with status 409 or 422, but do not mean what the status says.
      */
     private const array OUT_OF_STOCK_CODES = ['insufficient_stock', 'out_of_stock'];
@@ -133,7 +138,57 @@ class SupplierClient
      */
     public function get(string $supplier, string $path, array $query = []): array
     {
-        return $this->read($supplier, $this->send($supplier, 'GET', $path, $query));
+        return $this->paced($supplier, fn (): array => $this->read($supplier, $this->send($supplier, 'GET', $path, $query)));
+    }
+
+    /**
+     * Ask a question, unless the supplier has told us to wait. Then nothing is sent until that time is over.
+     *
+     * Never use it for an order. A question that was not sent changes nothing, but an order that was claimed and not sent
+     * would look like an order that the supplier may have.
+     *
+     * @param  Closure(): array<mixed>  $question
+     * @return array<mixed>
+     *
+     * @throws SupplierException
+     */
+    public function paced(string $supplier, Closure $question): array
+    {
+        $key = "supplier.retry_at.{$supplier}";
+        $wait = (int) Cache::get($key) - now()->timestamp;
+
+        if ($wait > 0) {
+            throw new SupplierException("UNKNOWN: {$supplier} asked us to wait {$wait} more seconds.", retryAfterSeconds: $wait);
+        }
+
+        try {
+            return $question();
+        } catch (SupplierException $e) {
+            if ($e->retryAfterSeconds !== null) {
+                Cache::put($key, now()->timestamp + $e->retryAfterSeconds, $e->retryAfterSeconds);
+                Log::warning('supplier.retry_after', ['supplier' => $supplier, 'seconds' => $e->retryAfterSeconds]);
+            }
+
+            throw $e;
+        }
+    }
+
+    /**
+     * How long an answer asks us to wait. Topix sends the header Retry-After, as seconds or as a date. Limblox sends
+     * `retryAfterMs` in the JSON.
+     *
+     * @param  array<mixed>  $answer
+     */
+    public static function retryAfter(array $answer, string $header = ''): ?int
+    {
+        $seconds = match (true) {
+            is_numeric($header) => (float) $header,
+            $header !== '' && ($time = strtotime($header)) !== false => $time - now()->timestamp,
+            is_numeric($answer['retryAfterMs'] ?? null) => $answer['retryAfterMs'] / 1000,
+            default => 0,
+        };
+
+        return $seconds > 0 ? (int) ceil(min($seconds, self::MAX_WAIT_SECONDS)) : null;
     }
 
     /**
@@ -359,7 +414,7 @@ class SupplierClient
         try {
             return $question();
         } catch (SupplierException $e) {
-            throw new DeliveryPendingException($e->getMessage(), previous: $e);
+            throw new DeliveryPendingException($e->getMessage(), previous: $e, retryAfterSeconds: $e->retryAfterSeconds);
         }
     }
 
@@ -561,7 +616,10 @@ class SupplierClient
             throw new PermanentSupplierException("UNKNOWN: {$problem}.");
         }
 
-        throw new SupplierException("UNKNOWN: {$problem}.");
+        throw new SupplierException(
+            "UNKNOWN: {$problem}.",
+            retryAfterSeconds: self::retryAfter(is_array($answer) ? $answer : [], $response->header('Retry-After')),
+        );
     }
 
     /**

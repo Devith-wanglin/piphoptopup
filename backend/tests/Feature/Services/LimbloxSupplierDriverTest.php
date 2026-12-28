@@ -191,6 +191,21 @@ class LimbloxSupplierDriverTest extends TestCase
     }
 
     /**
+     * The usual wait before the second try is 60 seconds, and 60 more before the status is read.
+     */
+    public function test_the_job_waits_longer_when_limblox_asks_for_it(): void
+    {
+        $this->fakeLimblox([self::SMART_ORDER => Http::sequence([
+            $this->limbloxError('RateLimited', 429, ['retryAfterMs' => 150_000]),
+            $this->limbloxAccepted(),
+        ])]);
+        $order = $this->paidOrder();
+
+        $this->assertSame(150 + 60, $this->deliver($order));
+        $this->assertSame(OrderStatus::Completed, $order->status);
+    }
+
+    /**
      * @return array<string, array{string, int}>
      */
     public static function pendingTags(): array

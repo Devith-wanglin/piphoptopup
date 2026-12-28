@@ -82,6 +82,9 @@ No component contains Khmer words of its own.
 | value of a gift card | `តម្លៃកាត` |
 | stock | `ស្តុក` |
 | groups of the menu | `ការលក់` (Commerce), `ស្តុក` (Inventory), `ហិរញ្ញវត្ថុ` (Finance) |
+| product of a supplier | `ទំនិញ` |
+| mapping: unverified, verified, disabled | `មិនទាន់ផ្ទៀងផ្ទាត់`, `បានផ្ទៀងផ្ទាត់`, `បានបិទ` |
+| stock that all customers of LimbLox share | `ស្តុករួម`. Never write it as a number of packages |
 | to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |
 | a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
 | to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
@@ -133,7 +136,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.
 - Technical field names in the admin panel: SKU, Primary SKU, Backup SKU, PIN, ID, Gateway and Payload.
-- What the server writes down for admins: error messages of suppliers and notes about payment problems.
+- What the server writes down for admins: error messages of suppliers, notes about payment problems, and how we know what a supplier can do. This last one has `lang="en"`.
 - The line under the title of the three stages of an order (Section 4). Its element has `lang="en"`, so that screen readers pronounce it correctly.
 
 ---

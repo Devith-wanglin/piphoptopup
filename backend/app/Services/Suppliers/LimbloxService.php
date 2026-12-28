@@ -19,6 +19,11 @@ class LimbloxService
 {
     public const string SUPPLIER = 'limblox';
 
+    /**
+     * The only product here: one stock of Robux for all customers of Limblox, from which every amount is taken.
+     */
+    public const string INSTANT_POOL = 'instant_transfer';
+
     private const int BALANCE_CACHE_SECONDS = 60;
 
     /**
@@ -49,6 +54,42 @@ class LimbloxService
         }
 
         return ['balanceUsd' => (string) $balance, 'dailyRemainingUsd' => (string) $remaining];
+    }
+
+    /**
+     * What Limblox can send by Instant Transfer now. Everybody who buys at Limblox shares this stock and nothing of it is
+     * reserved for us, so it is never the number of packages that we can sell.
+     *
+     * @return array{total_robux: int, min_order_robux: int, max_order_robux: int, lowest_rate_usd_per_1k: string|null, as_of: string}
+     *
+     * @throws SupplierException
+     */
+    public function instantStock(): array
+    {
+        $answer = $this->client->get(self::SUPPLIER, '/instant/stock');
+        $amounts = array_map(
+            fn (string $field): mixed => $answer[$field] ?? null,
+            ['totalAvailableRobux', 'minOrderRobux', 'maxSingleOrderRobux'],
+        );
+        $rate = $answer['lowestRateUsdPer1k'] ?? null;
+        $time = $answer['asOf'] ?? null;
+        $isUsable = ($answer['route'] ?? null) === self::INSTANT_POOL
+            && array_filter($amounts, fn (mixed $amount): bool => ! is_int($amount) || $amount < 0) === []
+            && ($rate === null || is_numeric($rate))
+            && is_string($time) && strtotime($time) !== false;
+
+        if (! $isUsable) {
+            // An answer that we cannot read must never look like an empty stock.
+            throw new SupplierException("UNKNOWN: limblox did not return a stock ({$this->client->errorText(self::SUPPLIER, $answer)}).");
+        }
+
+        return [
+            'total_robux' => $amounts[0],
+            'min_order_robux' => $amounts[1],
+            'max_order_robux' => $amounts[2],
+            'lowest_rate_usd_per_1k' => $rate === null ? null : (string) $rate,
+            'as_of' => $time,
+        ];
     }
 
     /**

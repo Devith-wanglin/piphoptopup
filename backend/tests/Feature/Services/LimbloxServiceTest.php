@@ -6,10 +6,12 @@ namespace Tests\Feature\Services;
 
 use App\Enums\AdminAlert;
 use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Services\Suppliers\LimbloxService;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\FakesLimblox;
 use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
@@ -33,11 +35,12 @@ class LimbloxServiceTest extends TestCase
 
         $service->balance();
         $service->instantQuote(100, '156');
+        $service->instantStock();
         $service->placeSmartOrder(['robloxUserId' => '156', 'robux' => 100, 'allowedRoutes' => ['instant']], self::KEY);
         $service->order(self::LIMBLOX_ORDER_ID);
 
         $recorded = Http::recorded();
-        $this->assertCount(4, $recorded);
+        $this->assertCount(5, $recorded);
 
         foreach ($recorded as [$request]) {
             $this->assertSame(['Bearer '.self::LIMBLOX_KEY], $request->header('Authorization'));
@@ -71,6 +74,61 @@ class LimbloxServiceTest extends TestCase
         [$request] = $this->requestsTo('/instant/quote');
         parse_str((string) parse_url($request->url(), PHP_URL_QUERY), $query);
         $this->assertSame(['robux' => '100', 'robloxUserId' => '156'], $query);
+    }
+
+    public function test_the_stock_is_the_pool_of_all_customers(): void
+    {
+        $this->fakeLimblox();
+
+        $this->assertSame([
+            'total_robux' => 14500,
+            'min_order_robux' => 10,
+            'max_order_robux' => 5000,
+            'lowest_rate_usd_per_1k' => '5.80',
+            'as_of' => '2026-12-05T18:00:00.000Z',
+        ], $this->app->make(LimbloxService::class)->instantStock());
+        $this->assertSame('GET', $this->requestsTo('/instant/stock')[0]->method());
+    }
+
+    public function test_an_empty_stock_is_an_answer(): void
+    {
+        $this->fakeLimblox(['/instant/stock' => Http::response($this->limbloxStock([
+            'totalAvailableRobux' => 0, 'maxSingleOrderRobux' => 0, 'lowestRateUsdPer1k' => null, 'levels' => [],
+        ]))]);
+
+        $stock = $this->app->make(LimbloxService::class)->instantStock();
+
+        $this->assertSame([0, 0, null], [$stock['total_robux'], $stock['max_order_robux'], $stock['lowest_rate_usd_per_1k']]);
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     */
+    #[DataProvider('unusableStocks')]
+    public function test_an_answer_that_is_not_readable_is_never_an_empty_stock(array $changes): void
+    {
+        $this->fakeLimblox(['/instant/stock' => Http::response($this->limbloxStock($changes))]);
+
+        $this->expectException(SupplierException::class);
+        $this->expectExceptionMessage('limblox did not return a stock');
+        $this->app->make(LimbloxService::class)->instantStock();
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>}>
+     */
+    public static function unusableStocks(): array
+    {
+        return [
+            'no total' => [['totalAvailableRobux' => null]],
+            'the total is a text' => [['totalAvailableRobux' => 'many']],
+            'a negative total' => [['totalAvailableRobux' => -1]],
+            'no largest order' => [['maxSingleOrderRobux' => null]],
+            'another route' => [['route' => 'group_payout']],
+            'no time' => [['asOf' => null]],
+            'a wrong time' => [['asOf' => 'yesterday-ish']],
+            'a wrong rate' => [['lowestRateUsdPer1k' => 'cheap']],
+        ];
     }
 
     public function test_the_smart_order_has_the_idempotency_key_and_the_body(): void

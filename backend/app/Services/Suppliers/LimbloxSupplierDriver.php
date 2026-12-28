@@ -188,7 +188,10 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         if (in_array($tag, self::PENDING_TAGS, true)) {
-            throw new DeliveryPendingException("Limblox answered {$tag}; the same request is sent again with the same key.");
+            throw new DeliveryPendingException(
+                "Limblox answered {$tag}; the same request is sent again with the same key.",
+                retryAfterSeconds: SupplierClient::retryAfter($answer),
+            );
         }
 
         if ($tag === 'IdempotencyConflict') {

@@ -8,6 +8,7 @@ use App\Exceptions\GameNotFoundException;
 use App\Exceptions\PackageNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
+use App\Services\Inventory\SupplierMappingService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Suppliers\TopixCatalog;
 use Illuminate\Support\Facades\DB;
@@ -15,7 +16,10 @@ use Illuminate\Support\Facades\Log;
 
 class AdminPackageService
 {
-    public function __construct(private readonly ExchangeRateService $exchangeRate) {}
+    public function __construct(
+        private readonly ExchangeRateService $exchangeRate,
+        private readonly SupplierMappingService $mappings,
+    ) {}
 
     /**
      * List all packages of a game, inactive ones included. Only Roblox has `robux_paused`.
@@ -83,13 +87,17 @@ class AdminPackageService
     public function create(array $data): array
     {
         $game = Game::find($data['game_id']) ?? throw new GameNotFoundException;
-        $package = $game->packages()->create([
-            'is_active' => true,
-            ...$this->toColumns($data),
-            'delivery_type' => $this->deliveryType($game, $data['primary_sku']),
-        ]);
 
-        return $this->present($package);
+        return DB::transaction(function () use ($game, $data): array {
+            $package = $game->packages()->create([
+                'is_active' => true,
+                ...$this->toColumns($data),
+                'delivery_type' => $this->deliveryType($game, $data['primary_sku']),
+            ]);
+            $this->mappings->syncPackage($package);
+
+            return $this->present($package);
+        }, SupplierMappingService::ATTEMPTS);
     }
 
     /**
@@ -102,12 +110,15 @@ class AdminPackageService
      */
     public function update(string $id, array $data): array
     {
-        $package = Package::with('game')->find($id) ?? throw new PackageNotFoundException;
-        $package->fill($this->toColumns($data));
-        $package->delivery_type = $this->deliveryType($package->game, $package->primary_sku);
-        $package->save();
+        return DB::transaction(function () use ($id, $data): array {
+            $package = Package::with('game')->lockForUpdate()->find($id) ?? throw new PackageNotFoundException;
+            $package->fill($this->toColumns($data));
+            $package->delivery_type = $this->deliveryType($package->game, $package->primary_sku);
+            $package->save();
+            $this->mappings->syncPackage($package);
 
-        return $this->present($package);
+            return $this->present($package);
+        }, SupplierMappingService::ATTEMPTS);
     }
 
     /**

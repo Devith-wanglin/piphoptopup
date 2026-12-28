@@ -1,4 +1,4 @@
-import { ChartColumnIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon } from 'lucide-react';
+import { ChartColumnIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -16,7 +16,13 @@ const GROUPS = [
       { to: '/admin/packages', label: kmAdmin.nav.packages, Icon: PackageIcon },
     ],
   },
-  { label: kmAdmin.nav.inventory, links: [{ to: '/admin/roblox/pins', label: 'Roblox PIN', Icon: TicketIcon }] },
+  {
+    label: kmAdmin.nav.inventory,
+    links: [
+      { to: '/admin/roblox/pins', label: 'Roblox PIN', Icon: TicketIcon },
+      { to: '/admin/suppliers', label: kmAdmin.nav.suppliers, Icon: TruckIcon },
+    ],
+  },
   { label: kmAdmin.nav.finance, links: [{ to: '/admin/reports', label: kmAdmin.nav.reports, Icon: ChartColumnIcon }] },
 ];
 

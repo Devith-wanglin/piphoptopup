@@ -7,6 +7,7 @@ use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\RobloxPinController as AdminRobloxPinController;
+use App\Http\Controllers\Admin\SupplierController as AdminSupplierController;
 use App\Http\Controllers\Api\AnajakPayWebhookController;
 use App\Http\Controllers\Api\FreeFireController;
 use App\Http\Controllers\Api\GameController;
@@ -57,5 +58,8 @@ Route::prefix('admin')->group(function (): void {
         Route::get('/roblox/pins', [AdminRobloxPinController::class, 'index']);
         Route::post('/roblox/pins', [AdminRobloxPinController::class, 'store']);
         Route::get('/reports/daily', [AdminReportController::class, 'daily']);
+        Route::get('/suppliers', [AdminSupplierController::class, 'index']);
+        Route::get('/inventory/mappings', [AdminSupplierController::class, 'mappings']);
+        Route::patch('/inventory/mappings/{id}', [AdminSupplierController::class, 'updateMapping']);
     });
 });
