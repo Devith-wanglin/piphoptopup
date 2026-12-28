@@ -12,6 +12,7 @@ const kmAdmin = {
     orders: 'ការបញ្ជាទិញ',
     packages: 'កញ្ចប់',
     reports: 'របាយការណ៍',
+    suppliers: 'អ្នកផ្គត់ផ្គង់',
     logOut: 'ចាកចេញ',
   },
 
@@ -214,6 +215,56 @@ const kmAdmin = {
     noneCompleted: 'គ្មានការបញ្ជាទិញជោគជ័យក្នុងថ្ងៃនោះទេ។',
     created: 'បញ្ជាទិញក្នុងថ្ងៃនោះ',
     failed: 'មិនជោគជ័យ ឬមិនបានបង់ប្រាក់',
+  },
+
+  // What a supplier can tell us, and which of its products a package is.
+  suppliers: {
+    capabilities: 'អ្វីដែលប្រព័ន្ធរបស់អ្នកផ្គត់ផ្គង់អាចប្រាប់យើង',
+    capability: {
+      authentication: 'ការចូលប្រើដោយ key',
+      balance: 'សមតុល្យគណនី',
+      catalogue: 'បញ្ជីទំនិញ',
+      stock_quantity: 'ចំនួនស្តុក',
+      availability: 'ប្រាប់ថានៅមានលក់',
+      pricing: 'តម្លៃ',
+      order_submission: 'ការផ្ញើការបញ្ជាទិញ',
+      order_status: 'ស្ថានភាពការបញ្ជាទិញ',
+      webhooks: 'ដំណឹងស្វ័យប្រវត្តិ (Webhook)',
+      rate_limits: 'ចំនួនសំណួរក្នុងមួយនាទី',
+      errors: 'សារកំហុស',
+      sandbox: 'កន្លែងសាកល្បង (Sandbox)',
+    },
+    // How well we know it.
+    evidence: {
+      verified: 'បានបញ្ជាក់',
+      not_supported: 'មិនមាន',
+      unknown: 'មិនដឹងច្បាស់',
+      not_tested: 'មិនទាន់សាកល្បង',
+    },
+    mappings: 'កញ្ចប់ និងទំនិញរបស់អ្នកផ្គត់ផ្គង់',
+    mappingsHint:
+      'ប្រព័ន្ធភ្ជាប់កញ្ចប់នីមួយៗតាម SKU។ សូមពិនិត្យថាទំនិញត្រូវនឹងកញ្ចប់ រួចកំណត់ថាបានផ្ទៀងផ្ទាត់។ ការកំណត់នេះមិនប្ដូរអ្វីដែលអតិថិជនអាចទិញបានទេ។',
+    product: 'ទំនិញ',
+    amount: 'ចំនួនក្នុងមួយការលក់',
+    pool: (robux) => `ស្តុករួម៖ ${robux} Robux ក្នុងមួយការលក់`,
+    poolHint:
+      'អតិថិជនទាំងអស់របស់ LimbLox ប្រើស្តុករួមតែមួយ។ ចំនួនក្នុងស្តុកនោះមិនមែនជាចំនួនកញ្ចប់ដែលយើងអាចលក់បានទេ។',
+    states: {
+      unverified: 'មិនទាន់ផ្ទៀងផ្ទាត់',
+      verified: 'បានផ្ទៀងផ្ទាត់',
+      disabled: 'បានបិទ',
+    },
+    duplicate: 'មានកញ្ចប់ផ្សេងដែលដូចគ្នា',
+    none: 'មិនមានកញ្ចប់តាមការស្វែងរកនេះទេ។ កញ្ចប់ដែល SKU មិនមែនជារបស់ Topix ឬ LimbLox មិនបង្ហាញនៅទីនេះទេ។',
+    check: 'ពិនិត្យ',
+    checkTitle: 'ពិនិត្យទំនិញរបស់អ្នកផ្គត់ផ្គង់',
+    region: 'តំបន់ (បើមាន)',
+    note: 'កំណត់ចំណាំ (បើមាន)',
+    // By `error.code`.
+    errors: {
+      MAPPING_OUTDATED: 'SKU របស់កញ្ចប់នេះបានប្ដូរហើយ។ សូមបិទផ្ទាំងនេះ រួចផ្ទុកទំព័រឡើងវិញ ហើយពិនិត្យម្ដងទៀត។',
+      MAPPING_NOT_FOUND: 'កញ្ចប់នេះលែងមានទំនិញរបស់អ្នកផ្គត់ផ្គង់នេះហើយ។ សូមផ្ទុកទំព័រឡើងវិញ។',
+    },
   },
 
   pins: {

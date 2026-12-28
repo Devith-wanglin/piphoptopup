@@ -16,11 +16,11 @@ describe('admin menu', () => {
     openAdmin('/admin/orders', ANSWERS);
     const menu = await screen.findByRole('navigation', { name: kmAdmin.nav.label });
 
-    const { commerce, inventory, finance, orders, packages, reports } = kmAdmin.nav;
+    const { commerce, inventory, finance, orders, packages, reports, suppliers } = kmAdmin.nav;
     const links = (group) => within(within(menu).getByRole('list', { name: group })).getAllByRole('link');
     expect([commerce, inventory, finance].map((group) => links(group).map((link) => link.textContent))).toEqual([
       [orders, packages],
-      ['Roblox PIN'],
+      ['Roblox PIN', suppliers],
       [reports],
     ]);
     expect(within(menu).getByRole('link', { current: 'page' }).textContent).toBe(orders);
