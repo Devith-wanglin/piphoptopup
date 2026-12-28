@@ -710,9 +710,22 @@ npx shadcn@latest add dialog
 ```
 - Keep `"style": "new-york"` in `components.json`. It is the style for Tailwind 3. The newer styles need Tailwind 4 and break the build.
 - The colors are CSS variables in `src/index.css`. Sizes and corners are in the variants of each component.
-- The checkout uses these components. The admin panel still uses the older ones in `src/components/`. Only its game selector is from shadcn/ui.
+- The checkout uses these components. In the admin panel, the menu, the game selector, the empty states and the charts use them. The rest still uses the older ones in `src/components/`. Use shadcn/ui for new admin pages.
+- `sheet`, `empty` and `chart` are shorter than in the registry: they only have the parts that a page uses. The colors of the charts are `--chart-1` and `--chart-2` in `src/index.css`.
+- Load a chart on demand (`lazy`), as `DailyReport.jsx` does. Recharts is larger than the rest of the admin panel. A chart always needs the same numbers in a table, for screen readers.
+- `react-is` in `package.json` is only there for Recharts. Keep it at the version of `react`.
 - `components.json` also knows the registries `@react-bits`, `@motion-primitives` and `@pinui`. Their code is made for Tailwind 4 and often needs a lot of JavaScript. Read it first, then copy only what the page needs.
 - After a new package in `package.json`, run `docker compose run --rm npm-install`. After that, and after a change in `tailwind.config.js`, run `docker compose restart node`, which reads the settings again.
+
+### States of an admin page
+| State | Use |
+|---|---|
+| Loading, error, no permission (403) | `FetchStatus` |
+| Nothing to list | `EmptyState` |
+| Old data, because a refresh failed | `StaleNotice`, with `refresh` and `loadedAt` of `useFetch` |
+
+- `reload` of `useFetch` clears the data first. Use it after a change, and where an admin decides about money. `refresh` keeps the data on the screen, also when it fails.
+- The menu (`AdminNav.jsx`) only has pages that work.
 
 ### Dark storefront, light admin panel
 - The outer element of `CheckoutPage.jsx` has the class `dark`. Inside it, the CSS variables have the values of `.dark` in `src/index.css`, and `dark:` classes work. The admin panel has no such element, so it stays light.
