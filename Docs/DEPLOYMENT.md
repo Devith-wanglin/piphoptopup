@@ -343,6 +343,7 @@ dc run --rm php php artisan migrate --force
 dc up -d
 curl -s https://topupkh.com/healthz
 ```
+- After an update from a version before 29 December 2026, run `dc exec php php artisan inventory:map-packages` once. It links the packages to the products of Topix and LimbLox for `/admin/suppliers`. It asks no supplier and changes nothing for customers.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
 

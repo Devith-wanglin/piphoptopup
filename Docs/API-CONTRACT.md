@@ -65,6 +65,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
 | `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
 | `RATE_LIMITED` | 429 | too many requests |
+| `MAPPING_NOT_FOUND` | 404 | admin: this mapping does not exist, or not any more (see 5.10) |
+| `MAPPING_OUTDATED` | 409 | admin: the SKU of the package is not the one that the admin has checked (see 5.10) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
@@ -1400,6 +1402,78 @@ PATCH /admin/roblox/robux
 - The start does not change them either, so a package that an admin has switched off stays off. But when **all** packages with a `robux_viaid:` SKU are inactive, there is nothing to sell, and so `false` switches all of them on. This also works when nobody has paused the sale.
 - The application log keeps every change with the ID of the admin (`admin.robux.paused`).
 
+### 5.10 Suppliers and Mappings
+A mapping says which product of a supplier a package is. The app makes it from `primary_sku`, and never from the display name. **It only describes:** what customers can buy and who delivers it does not depend on a mapping.
+
+```
+GET /admin/suppliers
+```
+**Success 200** (one entry for each supplier, shortened)
+```json
+{
+  "data": [
+    {
+      "code": "limblox",
+      "name": "LimbLox",
+      "capabilities": [
+        { "name": "stock_quantity", "status": "verified", "evidence": "GET /instant/stock, a pool that all customers share. Documentation only, no real answer yet" }
+      ],
+      "mappings": [
+        { "state": "unverified", "total": 17 },
+        { "state": "verified", "total": 0 },
+        { "state": "disabled", "total": 0 }
+      ]
+    }
+  ]
+}
+```
+- `capabilities` always has the same 12 names. `status` is `verified`, `not_supported`, `unknown` or `not_tested`. The list is part of the code (`SupplierCapabilities`), and no request asks a supplier.
+
+```
+GET /admin/inventory/mappings?supplier=limblox&state=unverified&game=roblox&page=1&per_page=20
+```
+All filters are optional. `per_page` is 1 to 100.
+**Success 200**
+```json
+{
+  "data": [
+    {
+      "id": 5,
+      "supplier": "limblox",
+      "package": { "id": 40, "name": "100 Robux", "game": "roblox", "primary_sku": "robux_viaid:100", "delivery_type": "api_direct", "is_active": true },
+      "product_code": "instant_transfer",
+      "is_shared_pool": true,
+      "pool_units": 100,
+      "state": "unverified",
+      "has_duplicate": false,
+      "region": null,
+      "note": null,
+      "verified_by": null,
+      "verified_at": null
+    }
+  ],
+  "meta": { "current_page": 1, "per_page": 20, "total": 1, "last_page": 1 }
+}
+```
+- `product_code` is the product as the supplier writes it. At Topix, it is the game and the denomination: `mlbb:86`, `roblox:1000 Robux`.
+- **LimbLox has one stock of Robux for all of its customers.** So all packages have the same product, `is_shared_pool` is `true`, and `pool_units` is how many Robux one sale takes from the pool. For other products it is `null`.
+- `has_duplicate`: another package on sale is the same product in the same amount.
+- Gift cards in USD and SKUs that neither Topix nor LimbLox knows have no mapping.
+
+```
+PATCH /admin/inventory/mappings/{id}
+```
+**Request**
+```json
+{ "state": "verified", "primary_sku": "robux_viaid:100", "region": "Global", "note": "Checked in the price list" }
+```
+- `state` is `unverified`, `verified` or `disabled`. `primary_sku` is the SKU that the admin has seen. `region` (50 characters) and `note` (500) are optional, and a missing one is removed.
+- **Success 200:** `{ "data": { ... } }` with the mapping as in the list.
+- **Errors:** 400 `VALIDATION_FAILED`, 404 `MAPPING_NOT_FOUND`, 409 `MAPPING_OUTDATED` when the package has another SKU by now. Then nothing changes.
+- A new SKU (5.5) makes the mapping `unverified` again and removes its region and note, because the admin has checked another product. A SKU without a supplier removes the mapping.
+- `admin_audit_logs` keeps every change with the admin, and the values before and after it. A mapping that is new and unverified is not a change.
+- `php artisan inventory:map-packages` makes the mappings of packages from before v1.9, and after a change of a SKU in the database. It can run at any time and keeps what an admin has decided.
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1440,6 +1514,8 @@ TopUpKH/
 │       ├── Create Package
 │       ├── Edit Package
 │       ├── Daily Report
+│       ├── List Suppliers
+│       ├── List Mappings (unverified)
 │       ├── Logout
 │       └── List Orders (after logout)
 ├── Phase 2 - Free Fire/
@@ -1552,8 +1628,9 @@ Environment variables per collection:
 - `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Instant Transfer failures are refunded to our Limblox balance automatically, never to the customer. An admin delivers in another way or pays the customer back.
 - `payout_uncertain`, `awaiting_eligibility`, `expired`, `under_paid` and unknown statuses: the job keeps asking, then the order goes to `manual_review` as `delivery_unclear`. Never place a replacement order. An admin checks the order at Limblox first.
 - `409 OrderInProgress` and `429 RateLimited` make the job wait and send the same request with the same key. No answer, `5xx`: the same request again with the same key, three tries in all, then `manual_review` as `delivery_unclear`. `409 IdempotencyConflict`, `409 ResourceConflict` and every `_tag` that we do not know are always `delivery_unclear`. `408`, `425` and every other `4xx` that is not named here count as no answer, whatever their `_tag` says. A clear refusal (`400 InvalidInput`, `402 InsufficientBalance`, `404 RecipientNotFound`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, `404 OrderNotFound`, `404 ResourceNotFound`) goes to `manual_review` as `supplier_failed` on the first try; after an earlier try without an answer it stays `delivery_unclear`. `401` and `403` are such a refusal with any answer, also one that is not readable, and they also alert the admin.
+- `GET /instant/stock` says how many Robux LimbLox can send now (`LimbloxService::instantStock()`). This is the pool of all its customers and not reserved for us. **Nothing in the app calls it yet**, and no real answer has been seen.
 - Limblox refuses every request with an `Origin` header (`403`). The shared client adds that header only for Topix.
-- To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`.
+- To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. The same line with `/instant/stock` shows the stock.
 
 **Topix**
 - **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). To try the whole checkout without money, set `SUPPLIER_DRIVER=mock`. For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
@@ -1563,6 +1640,11 @@ Environment variables per collection:
 - The reference of an order is `TOPIX_PREFIX`, the `order_number` and a part of the hash of the `public_token`. It is saved before the request and never changes. Topix accepts every reference only once: for a second try it answers 409 with the order that it already has. The app believes this only when `/track_order` shows our `reference` for that order. Otherwise the order goes to `manual_review` as `delivery_unclear`.
 - **The app sends an order to Topix only once.** Nobody has confirmed that Topix recognizes every repeat. No answer, an unreadable answer, `408`, `425`, `429`, `5xx` or a crash of the worker: the order goes to `manual_review` as `delivery_unclear`, and only a webhook of Topix or an admin settles it. A refusal (`supplier_failed`) is `400`, `402` or `404` with a readable JSON answer, and `401` or `403` with any answer, also one that is not readable. `401` and `403` also alert the admin. An order that Topix has refused is not sent again either.
 - Topix allows 20 requests per minute for balance, games, fields, servers, prices and order status together. Player checks and orders do not count. Above the limit, new orders can answer 503 for a moment.
+
+**When a supplier asks us to wait**
+- Topix sends the header `Retry-After` (seconds or a date), and Limblox sends `retryAfterMs` in the JSON. The app then asks this supplier nothing until the time is over, at most 5 minutes. A new order that needs such a question answers 503 `DELIVERY_UNAVAILABLE`, as it does after the 429 itself.
+- Orders and the player check of Topix never wait for this: they have limits of their own, and an order that was claimed but not sent would look like one that the supplier may have.
+- A delivery job that has to ask again waits at least as long as the supplier wants.
 
 **SKUs**
 
@@ -1739,6 +1821,7 @@ sequenceDiagram
 | v1.7 | 2026-12-27 | 3 | Limblox as the supplier of Robux Send (`ROBLOX_SUPPLIER_DRIVER`, 7.1), with `POST /api/webhooks/limblox` (4.5). New error code `ACCOUNT_RECEIVE_LIMIT` (422). `delivery_time` of Robux Send is `5-60 seconds` when Limblox delivers it. New settings `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` |
 | v1.8 | 2026-12-28 | 3 | Remove `POST /webhook/bakong` with `BAKONG_WEBHOOK_SECRET` (4.1), and the deprecated `GET /api/orders/{order_number}` (2.4). Payments of Bakong are found by polling, and guests read an order by its `public_token` |
 | v1.8.1 | 2026-12-28 | 3 | No new field. `note` is required to settle an order with `delivery_unclear` (5.4). An order is sent to Topix only once (7.1). The Limblox webhook also finds an order by its `externalId`, and answers 500 when the order cannot be read (4.5). A webhook gets a 2xx only when its alert is in the queue (4.3, 4.5). An order never moves to another supplier (7.1) |
+| v1.9 | 2026-12-28 | 3 | Suppliers and mappings in the admin API (5.10), with the error codes `MAPPING_NOT_FOUND` and `MAPPING_OUTDATED`. The app respects `Retry-After` and `retryAfterMs` of the suppliers (7.1). Nothing changes for customers |
 
 ---
 
@@ -1763,6 +1846,7 @@ sequenceDiagram
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |
+| **Section 5.10** | អ្នកផ្គត់ផ្គង់ និងទំនិញដែលត្រូវនឹងកញ្ចប់នីមួយៗ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |

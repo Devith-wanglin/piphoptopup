@@ -100,7 +100,8 @@ project/
 │   │   ├── Console/Commands/
 │   │   │   ├── PollPendingPaymentsCommand.php  # payments:poll-pending
 │   │   │   ├── PollPendingTopixOrdersCommand.php # topix:poll-pending
-│   │   │   └── CheckTopixCommand.php           # topix:check, only asks questions
+│   │   │   ├── CheckTopixCommand.php           # topix:check, only asks questions
+│   │   │   └── MapPackagesCommand.php          # inventory:map-packages, links packages to the products of the suppliers
 │   │   ├── Http/
 │   │   │   ├── Controllers/
 │   │   │   │   ├── Api/              # Public API (lookup, orders)
@@ -175,6 +176,9 @@ project/
 │   │   │   │   ├── LimbloxSupplierDriver.php # Checks Robux Send before the payment, and buys by Instant Transfer
 │   │   │   │   ├── LimbloxOrderService.php  # Handles POST /api/webhooks/limblox as a hint, then reads GET /orders/{id}
 │   │   │   │   └── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
+│   │   │   ├── Inventory/
+│   │   │   │   ├── SupplierCapabilities.php # What each supplier can tell us, with the evidence
+│   │   │   │   └── SupplierMappingService.php # Links packages to the products of the suppliers
 │   │   │   └── Supplier/
 │   │   │       ├── SmileOneService.php      # Delivery through SUPPLIER_DRIVER, and ROBLOX_SUPPLIER_DRIVER for Robux Send
 │   │   │       ├── MockSmileOneDriver.php   # Fake delivery for development and tests
@@ -338,6 +342,8 @@ packages (1) ──< (N) orders
 orders (1) ────< (N) transactions
 orders (1) ────< (N) fulfillment_attempts
 orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus void ones]
+suppliers (1) ─< (N) supplier_products
+packages (1) ──< (N) package_supplier_mappings >── (1) supplier_products   [one for each supplier]
 ```
 
 **Key design decisions:**
@@ -347,6 +353,10 @@ orders (1) ────< (N) pin_codes         [Roblox: one that counts, plus vo
 - `orders.fulfillment_supplier` is also the lock against double deliveries. A real supplier is saved there before it gets the order. While it is set, nobody else may deliver this order (see Section 9).
 - `orders.fulfillment_request_ref` is the reference that we give to an order at Topix, and for Limblox the UUID v4 `Idempotency-Key`. It is saved together with `fulfillment_supplier` before the request. Every retry sends the same one, and the Topix webhook finds the order by it. The Limblox webhook finds the order by `fulfillment_ref` (the Limblox order ID).
 - `orders.roblox_user_id` is the numeric Roblox user ID of a Robux Send order, saved from our own Roblox lookup when the order is created. Limblox delivers by this number, and never by the username.
+- `package_supplier_mappings` says which product of Topix or LimbLox a package is. `SupplierMappingService` makes it from `packages.primary_sku`, which stays the source for deliveries. New mappings are `unverified`. LimbLox has one product, `instant_transfer`, because all customers share one stock of Robux, and `pool_units` is the amount of one sale.
+- Every change of a mapping locks the row of its package first. So nobody can verify a product while another admin replaces it (`SupplierMappingRaceTest`).
+- `suppliers` has no key and no setting. The two rows come with the migration.
+- `admin_audit_logs` keeps who changed what. Rows are only added, in the transaction of the change.
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age: 18 for Robux Send, 16 for a gift card. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
@@ -813,6 +823,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 **Base tables (Phase 1):** `users`, `games`, `packages`, `orders`, `transactions`
 **Support tables (Phase 1):** `order_sequences` (daily order number counter), `personal_access_tokens` (admin tokens)
 **Phase 3 addition:** `pin_codes`, `fulfillment_attempts`
+**Smart inventory:** `suppliers`, `supplier_products`, `package_supplier_mappings`, `admin_audit_logs`
 
 ---
 
@@ -853,6 +864,9 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
 | `GET` | `/api/admin/roblox/pins` | List Roblox PINs with masked codes, and the stock per value |
 | `POST` | `/api/admin/roblox/pins` | Add Roblox PINs |
+| `GET` | `/api/admin/suppliers` | What each supplier can tell us, and how many mappings it has |
+| `GET` | `/api/admin/inventory/mappings` | List and filter the products of the suppliers that our packages are |
+| `PATCH` | `/api/admin/inventory/mappings/{id}` | Verify or disable a mapping |
 
 ### Admin pages (React)
 | Page | Purpose |
@@ -864,6 +878,7 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `/admin/packages` | List, create and edit the packages of one game, for example `?game=freefire`. Roblox also has the switch that pauses the sale of Robux |
 | `/admin/reports` | Daily profit report |
 | `/admin/roblox/pins` | Stock of Roblox PINs, low stock warning, form to add codes |
+| `/admin/suppliers` | What Topix and LimbLox can tell us, and the check of the mappings |
 
 - Without a token, every admin page leads to `/admin/login`. After the login, the admin gets the page they asked for.
 - When the API answers 401, the frontend deletes the token and shows the login page.
