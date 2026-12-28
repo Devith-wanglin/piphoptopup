@@ -1,5 +1,6 @@
 import { MenuIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { getAlertSummary } from '../../api/admin/alerts';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
@@ -14,10 +15,33 @@ export default function AdminLayout() {
   const session = useAdminSession();
   const location = useLocation();
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [alertCount, setAlertCount] = useState(0);
 
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (!session) {
+      return undefined;
+    }
+    let isCurrent = true;
+    const loadSummary = () =>
+      getAlertSummary()
+        .then((summary) => {
+          if (isCurrent) {
+            setAlertCount(Number(summary?.open) || 0);
+          }
+        })
+        .catch(() => {});
+    loadSummary();
+    const timer = setInterval(loadSummary, 30000);
+
+    return () => {
+      isCurrent = false;
+      clearInterval(timer);
+    };
+  }, [location.pathname, session]);
 
   if (!session) {
     return <Navigate to="/admin/login" replace state={{ from: location }} />;
@@ -27,7 +51,7 @@ export default function AdminLayout() {
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-card lg:flex">
         <p className="px-6 pt-5 text-lg font-bold">TopUpKH Admin</p>
-        <AdminNav />
+        <AdminNav alertCount={alertCount} />
       </div>
       <div>
         <header className="sticky top-0 z-10 flex items-center gap-2 border-b border-border bg-card px-2 py-1.5 lg:hidden">
@@ -40,7 +64,7 @@ export default function AdminLayout() {
             {/* The title says enough, so there is no description. */}
             <SheetContent aria-describedby={undefined}>
               <SheetTitle className="px-6 pt-4">TopUpKH Admin</SheetTitle>
-              <AdminNav onNavigate={() => setIsMenuOpen(false)} />
+              <AdminNav onNavigate={() => setIsMenuOpen(false)} alertCount={alertCount} />
             </SheetContent>
           </Sheet>
           <p className="text-lg font-bold">TopUpKH Admin</p>

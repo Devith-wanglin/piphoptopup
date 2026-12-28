@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
@@ -16,14 +16,29 @@ describe('admin menu', () => {
     openAdmin('/admin/orders', ANSWERS);
     const menu = await screen.findByRole('navigation', { name: kmAdmin.nav.label });
 
-    const { commerce, inventory, finance, orders, packages, reports, stock, stockHistory, suppliers } = kmAdmin.nav;
+    const { overview, alerts, commerce, inventory, finance, orders, packages, reports, stock, stockHistory, suppliers } = kmAdmin.nav;
     const links = (group) => within(within(menu).getByRole('list', { name: group })).getAllByRole('link');
-    expect([commerce, inventory, finance].map((group) => links(group).map((link) => link.textContent))).toEqual([
+    expect([overview, commerce, inventory, finance].map((group) => links(group).map((link) => link.textContent))).toEqual([
+      [alerts],
       [orders, packages],
       [stock, stockHistory, 'Roblox PIN', suppliers],
       [reports],
     ]);
     expect(within(menu).getByRole('link', { current: 'page' }).textContent).toBe(orders);
+  });
+
+  it('shows the number of open alerts on its link, and nothing at zero', async () => {
+    const summary = (open) => ok({ data: { open, acknowledged: 1, critical_open: 0 } });
+    const first = openAdmin('/admin/orders', { ...ANSWERS, 'GET /alerts/summary': [summary(4)] });
+    const withBadge = await screen.findByRole('link', { name: `${kmAdmin.nav.alerts} ${kmAdmin.alerts.badge(4)}` });
+    expect(withBadge.textContent).toBe(`${kmAdmin.nav.alerts}4`);
+    expect(first.requestsTo('GET /alerts/summary').length).toBeGreaterThanOrEqual(1);
+    cleanup();
+
+    openAdmin('/admin/orders', { ...ANSWERS, 'GET /alerts/summary': [summary(0)] });
+    const plain = await screen.findByRole('link', { name: kmAdmin.nav.alerts });
+    await waitFor(() => expect(plain.textContent).toBe(kmAdmin.nav.alerts));
+    expect(screen.queryByRole('link', { name: `${kmAdmin.nav.alerts} ${kmAdmin.alerts.badge(0)}` })).toBeNull();
   });
 
   it('opens as a window on small screens, and closes when a page is chosen', async () => {

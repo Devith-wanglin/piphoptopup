@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AdminLayout from './AdminLayout';
+import AlertsPage from './AlertsPage';
 import DailyReportPage from './DailyReportPage';
 import LoginPage from './LoginPage';
 import OrderDetailPage from './OrderDetailPage';
@@ -15,6 +16,7 @@ export default function AdminRoutes() {
     <Routes>
       <Route path="login" element={<LoginPage />} />
       <Route element={<AdminLayout />}>
+        <Route path="alerts" element={<AlertsPage />} />
         <Route path="orders" element={<OrdersPage />} />
         <Route path="orders/:id" element={<OrderDetailPage />} />
         <Route path="packages" element={<PackagesPage />} />

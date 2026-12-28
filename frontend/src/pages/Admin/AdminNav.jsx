@@ -1,4 +1,4 @@
-import { ActivityIcon, ChartColumnIcon, HistoryIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
+import { ActivityIcon, BellRingIcon, ChartColumnIcon, HistoryIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,10 @@ import { clearAdminSession } from '../../utils/adminSession';
 
 // Only pages that work. The other groups of Docs/SMART_INVENTORY_SYSTEM_SPEC.md, Section 12, follow with their pages.
 const GROUPS = [
+  {
+    label: kmAdmin.nav.overview,
+    links: [{ to: '/admin/alerts', label: kmAdmin.nav.alerts, Icon: BellRingIcon }],
+  },
   {
     label: kmAdmin.nav.commerce,
     links: [
@@ -34,7 +38,7 @@ const ITEM_CLASS =
 /**
  * The menu and the account, for the sidebar of large screens and the sheet of small ones.
  */
-export default function AdminNav({ onNavigate }) {
+export default function AdminNav({ onNavigate, alertCount = 0 }) {
   const session = useAdminSession();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -52,22 +56,35 @@ export default function AdminNav({ onNavigate }) {
           <div key={label}>
             <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{label}</p>
             <ul aria-label={label} className="flex flex-col gap-1">
-              {links.map(({ to, label: linkLabel, Icon }) => (
-                <li key={to}>
-                  <NavLink
-                    to={to}
-                    // The history is a page of its own, although its address starts like the one of the stock.
-                    end={to === '/admin/inventory'}
-                    onClick={onNavigate}
-                    className={({ isActive }) =>
-                      cn(ITEM_CLASS, isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground')
-                    }
-                  >
-                    <Icon aria-hidden="true" />
-                    {linkLabel}
-                  </NavLink>
-                </li>
-              ))}
+              {links.map(({ to, label: linkLabel, Icon }) => {
+                const count = to === '/admin/alerts' && alertCount > 0 ? alertCount : 0;
+
+                return (
+                  <li key={to}>
+                    <NavLink
+                      to={to}
+                      // The history is a page of its own, although its address starts like the one of the stock.
+                      end={to === '/admin/inventory'}
+                      onClick={onNavigate}
+                      aria-label={count > 0 ? `${linkLabel} ${kmAdmin.alerts.badge(count)}` : undefined}
+                      className={({ isActive }) =>
+                        cn(ITEM_CLASS, isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground')
+                      }
+                    >
+                      <Icon aria-hidden="true" />
+                      {linkLabel}
+                      {count > 0 && (
+                        <span
+                          aria-hidden="true"
+                          className="ml-auto min-w-6 rounded-full bg-destructive px-1.5 py-0.5 text-center text-xs font-semibold text-destructive-foreground"
+                        >
+                          {count}
+                        </span>
+                      )}
+                    </NavLink>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         ))}
