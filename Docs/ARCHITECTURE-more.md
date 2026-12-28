@@ -359,7 +359,7 @@ services:
     image: mysql:8.0
     container_name: topup_mysql
     ports:
-      - "3306:3306"          # remove in production
+      - "127.0.0.1:3306:3306"  # only this computer; remove in production
     environment:
       - MYSQL_DATABASE=${DB_DATABASE:-topupkh}
       - MYSQL_ROOT_PASSWORD=${DB_PASSWORD:-secret}
@@ -384,7 +384,7 @@ services:
     image: redis:7-alpine
     container_name: topup_redis
     ports:
-      - "6379:6379"          # remove in production
+      - "127.0.0.1:6379:6379"  # only this computer; remove in production
     command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
     volumes:
       - redis_data:/data
@@ -586,8 +586,8 @@ docker compose exec php php artisan migrate --seed
 # 7. Access
 # API:      http://localhost/api
 # Frontend: http://localhost:5173
-# MySQL:    localhost:3306 (user: topup / topuppass)
-# Redis:    localhost:6379
+# MySQL:    127.0.0.1:3306 (only from this computer)
+# Redis:    127.0.0.1:6379 (only from this computer)
 ```
 
 **Verify all 6 containers are running:**

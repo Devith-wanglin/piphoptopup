@@ -78,6 +78,31 @@ class AdminUserSeederTest extends TestCase
             'empty' => [''],
             'the development password' => ['password'],
             'one character too short' => ['12345678901'],
+            '4 Khmer characters with 12 bytes' => ['កខគឃ'],
+            '11 Khmer characters' => [str_repeat('ក', 11)],
+            'one byte more than bcrypt reads' => [str_repeat('a', 73)],
+            '25 Khmer characters with 75 bytes' => [str_repeat('ក', 25)],
+        ];
+    }
+
+    #[DataProvider('passwordsAtTheLimits')]
+    public function test_it_accepts_a_password_at_the_limits(string $password): void
+    {
+        $this->seedAdminIn('production', $password);
+
+        $this->assertTrue(Hash::check($password, User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function passwordsAtTheLimits(): array
+    {
+        return [
+            '12 ASCII characters' => ['123456789012'],
+            '12 Khmer characters' => [str_repeat('ក', 12)],
+            '72 ASCII characters' => [str_repeat('a', 72)],
+            '24 Khmer characters with 72 bytes' => [str_repeat('ក', 24)],
         ];
     }
 
@@ -99,14 +124,76 @@ class AdminUserSeederTest extends TestCase
         $this->assertSame('customer', User::sole()->role);
     }
 
-    public function test_local_seeding_resets_the_development_password(): void
+    #[DataProvider('developmentEnvironments')]
+    public function test_development_with_mock_drivers_gets_the_development_password(string $environment): void
     {
-        $this->seedAdminIn('local', null);
-        User::sole()->update(['password' => 'something-else']);
-
-        $this->seedAdminIn('local', null);
+        $this->seedAdminIn($environment, null);
 
         $this->assertTrue(Hash::check('password', User::sole()->password));
+    }
+
+    #[DataProvider('developmentEnvironments')]
+    public function test_development_seeding_never_resets_a_changed_password(string $environment): void
+    {
+        $this->seedAdminIn($environment, null);
+        User::sole()->update(['password' => 'changed-by-the-owner']);
+
+        $this->seedAdminIn($environment, null);
+        $this->seedAdminIn($environment, self::INITIAL_PASSWORD);
+
+        $this->assertTrue(Hash::check('changed-by-the-owner', User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function developmentEnvironments(): array
+    {
+        return ['local' => ['local'], 'testing' => ['testing']];
+    }
+
+    public function test_local_seeding_uses_the_configured_password_when_there_is_one(): void
+    {
+        $this->seedAdminIn('local', self::INITIAL_PASSWORD);
+
+        $this->assertTrue(Hash::check(self::INITIAL_PASSWORD, User::sole()->password));
+    }
+
+    /**
+     * @param  array<string, bool|string>  $settings
+     */
+    #[DataProvider('liveSettings')]
+    public function test_a_live_setting_rules_out_the_development_password(array $settings): void
+    {
+        config($settings);
+
+        try {
+            $this->seedAdminIn('local', null);
+            $this->fail('The seeder used the development password.');
+        } catch (RuntimeException $e) {
+            $this->assertStringContainsString('ADMIN_INITIAL_PASSWORD', $e->getMessage());
+        }
+
+        $this->assertDatabaseCount('users', 0);
+
+        $this->seedAdminIn('local', self::INITIAL_PASSWORD);
+        $this->assertTrue(Hash::check(self::INITIAL_PASSWORD, User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{array<string, bool|string>}>
+     */
+    public static function liveSettings(): array
+    {
+        return [
+            'payments' => [['services.bakong.driver' => 'anajakpay']],
+            'supplier' => [['services.supplier.driver' => 'topix']],
+            'Robux' => [['services.roblox.supplier_driver' => 'limblox']],
+            'real PINs' => [['services.roblox.pin_driver' => 'stock']],
+            'bought PINs' => [['services.roblox.pin_supplier' => 'fazercards']],
+            'real PINs that are bought' => [['services.roblox.pin_driver' => 'stock', 'services.roblox.pin_supplier' => 'fazercards']],
+            'real orders for mock payments' => [['services.topix.allow_mock_payments' => true]],
+        ];
     }
 
     private function seedAdminIn(string $environment, ?string $initialPassword): void

@@ -465,7 +465,7 @@ The worker reads the settings and the code only when it starts. After a change i
 **Additional rules:**
 - No customer accounts in MVP → no password storage risk.
 - **Admin auth:** every admin API route except the login uses `auth:sanctum` + `role:admin` (`EnsureAdminRole`). The role is checked on every request.
-- **First admin:** `AdminUserSeeder` uses the public default password only when `APP_ENV` is `local` or `testing`. Everywhere else it needs `ADMIN_INITIAL_PASSWORD`, and it never changes an existing admin (see Section 11).
+- **First admin:** `AdminUserSeeder` uses the public default password only in automated tests, and with `APP_ENV=local` while nothing real is connected: `BAKONG_DRIVER`, `SUPPLIER_DRIVER`, `ROBLOX_SUPPLIER_DRIVER` and `ROBLOX_PIN_DRIVER` are empty or `mock`, `ROBLOX_PIN_SUPPLIER` is empty or `stock`, and `TOPIX_ALLOW_MOCK_PAYMENTS` is off. Everywhere else it needs `ADMIN_INITIAL_PASSWORD`. A new password needs at least 12 characters and at most 72 bytes, because bcrypt ignores the rest (a Khmer character has 3 bytes). The seeder never changes an existing admin (see Section 11).
 - The admin token is valid for 12 hours, and logout revokes it. The browser keeps it in `localStorage`, where any script on the page could read it. So never render unescaped HTML, and never load scripts from other sites.
 - The pages of the admin panel are public files without any data. Only the API is protected.
 - All webhook endpoints accept only `POST` with verified signature.
@@ -653,7 +653,10 @@ docker compose logs -f scheduler
 
 # Admin panel (same dev server)
 # Access: http://localhost:5173/admin
-# Login after db:seed: admin@topupkh.com / password (only with APP_ENV=local; every db:seed sets it again)
+# Login after the first db:seed: admin@topupkh.com / password (only with APP_ENV=local and mock drivers).
+# With a real payment gateway, supplier or PIN stock, or outside local, db:seed needs ADMIN_INITIAL_PASSWORD (12 characters or more, at most 72 bytes).
+# db:seed never changes an admin that exists. Change a password, which also ends the open logins of that admin:
+docker compose exec php php artisan admin:password admin@topupkh.com
 
 # Frontend checks
 docker compose exec node npm run lint

@@ -33,6 +33,7 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <!-- The real drivers of the .env file cost money. A test that needs one sets it with config(). -->
+        <env name="ADMIN_INITIAL_PASSWORD" value=""/>
         <env name="BAKONG_DRIVER" value="mock"/>
         <env name="MLBB_LOOKUP_DRIVER" value="mock"/>
         <env name="FREE_FIRE_LOOKUP_DRIVER" value="mock"/>
