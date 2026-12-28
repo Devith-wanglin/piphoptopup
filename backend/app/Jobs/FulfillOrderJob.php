@@ -21,7 +21,8 @@ class FulfillOrderJob implements ShouldQueue
     use Queueable;
 
     /**
-     * Seconds until we ask again about an order that the supplier is still delivering, 20 minutes in total.
+     * Seconds until we ask again about an order that the supplier is still delivering, 20 minutes in total. It is longer
+     * when the supplier asks for that.
      */
     private const array WAITING_TIMES = [60, 60, 60, 120, 300, 300, 300];
 
@@ -81,7 +82,7 @@ class FulfillOrderJob implements ShouldQueue
             if ($seconds === null) {
                 $this->fail($e);
             } else {
-                $this->release($seconds);
+                $this->release(max($seconds, $e->retryAfterSeconds ?? 0));
             }
         } catch (PermanentSupplierException $e) {
             $this->fail($e);

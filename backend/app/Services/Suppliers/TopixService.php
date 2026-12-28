@@ -186,11 +186,13 @@ class TopixService
      */
     private function ask(string $path, array $data = []): array
     {
-        if (! RateLimiter::attempt('topix-api', self::REQUESTS_PER_MINUTE, fn (): bool => true)) {
-            throw new SupplierException('UNKNOWN: topix allows only '.self::REQUESTS_PER_MINUTE.' requests per minute.');
-        }
+        return $this->client->paced(self::SUPPLIER, function () use ($path, $data): array {
+            if (! RateLimiter::attempt('topix-api', self::REQUESTS_PER_MINUTE, fn (): bool => true)) {
+                throw new SupplierException('UNKNOWN: topix allows only '.self::REQUESTS_PER_MINUTE.' requests per minute.');
+            }
 
-        return $this->client->post(self::SUPPLIER, $path, $data);
+            return $this->client->post(self::SUPPLIER, $path, $data);
+        });
     }
 
     /**
