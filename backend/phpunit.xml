@@ -58,5 +58,9 @@
         <server name="DB_DATABASE" value=":memory:"/>
         <server name="DB_URL" value=""/>
         <server name="QUEUE_CONNECTION" value="sync"/>
+        <!-- Tests choose real drivers with config() and fake every request. ServiceModeTest tests mock mode itself. -->
+        <server name="SERVICE_MODE" value="live"/>
+        <server name="ROBLOX_SUPPLIER_DRIVER" value=""/>
+        <server name="TG_DRIVER" value=""/>
     </php>
 </phpunit>

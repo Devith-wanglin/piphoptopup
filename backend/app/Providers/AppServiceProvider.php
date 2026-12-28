@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Support\ServiceMode;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -13,6 +14,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function boot(): void
     {
+        ServiceMode::enforce();
+
         // Error pages with debug mode show settings and code, so a forgotten APP_DEBUG=true must not count here.
         if ($this->app->environment('production')) {
             config(['app.debug' => false]);

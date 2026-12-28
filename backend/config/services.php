@@ -35,6 +35,9 @@ return [
         ],
     ],
 
+    // mock | live, see App\Support\ServiceMode. Outside production, a missing value means mock.
+    'mode' => env('SERVICE_MODE'),
+
     'mlbb' => [
         'lookup_driver' => env('MLBB_LOOKUP_DRIVER', 'mock'),
     ],
@@ -105,7 +108,7 @@ return [
 
     'bakong' => [
         'driver' => env('BAKONG_DRIVER', 'mock'),
-        'mock_paid' => env('BAKONG_MOCK_PAID', true),
+        'mock_paid' => env('BAKONG_MOCK_PAID', false),
         'api_url' => env('BAKONG_API_URL', 'https://api-bakong.nbc.gov.kh'),
         'token' => env('BAKONG_TOKEN'),
         'account_id' => env('BAKONG_ACCOUNT_ID'),
