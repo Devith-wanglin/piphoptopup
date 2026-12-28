@@ -30,3 +30,11 @@ Schedule::call(fn () => app(StockSyncService::class)->dispatchDue())
     ->withoutOverlapping(10);
 
 Schedule::job(new PruneInventoryJob)->name('inventory:prune')->dailyAt('04:10')->timezone('Asia/Phnom_Penh');
+
+// The alert outbox and the stuck orders. They only queue jobs and write rows, so they never call a supplier or Telegram.
+foreach (['alerts:sweep', 'alerts:check-stuck-orders'] as $command) {
+    Schedule::call(fn (): int => Artisan::call($command))
+        ->name($command)
+        ->everyMinute()
+        ->withoutOverlapping(10);
+}

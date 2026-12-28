@@ -25,4 +25,14 @@ return [
     // Of the 20 questions per minute that Topix allows, these stay for open orders and for customers who are ordering.
     'topix_reserved_questions' => 12,
 
+    'alerts' => [
+        // An open alert that is seen again does not send another message before this many minutes have passed.
+        'cooldown_minutes' => (int) env('INVENTORY_ALERT_COOLDOWN_MINUTES', 60),
+        // A paid order that waits longer than this for its supplier opens a stuck-order alert.
+        'stuck_order_minutes' => (int) env('INVENTORY_STUCK_ORDER_MINUTES', 25),
+        // A failed Telegram delivery is tried again after 1, 2, 4 ... minutes, at most every 60 minutes.
+        'retry_base_minutes' => 1,
+        'retry_max_minutes' => 60,
+    ],
+
 ];
