@@ -345,6 +345,11 @@ curl -s https://topupkh.com/healthz
 ```
 - After an update from a version before 29 December 2026, run `dc exec php php artisan inventory:map-packages` once. It links the packages to the products of Topix and LimbLox for `/admin/suppliers`. It asks no supplier and changes nothing for customers.
 - Stock Monitoring (Phase 3) needs the migrations of 28 December 2026 and `INVENTORY_SYNC_ENABLED=true` in `.env.production` for automatic checks. Without it, the admin presses "ពិនិត្យឥឡូវនេះ" by hand. The scheduler only queues jobs on `low`; the one queue worker takes them after paid orders and alerts.
+- Customer out-of-stock protection (Phase 4) is off until `INVENTORY_GUARD` changes:
+  1. Keep `INVENTORY_SYNC_ENABLED=true`, so the stock data is fresh.
+  2. Verify the mappings of the packages on sale in `/admin/suppliers`. An unverified mapping blocks the package when the guard is enforced.
+  3. Set `INVENTORY_GUARD=log`, run `dc up -d`, and look for `inventory.guard` in the log (`stage`, `action: would_block`, `reason`). Nothing is blocked in this mode.
+  4. When the log looks right, set `INVENTORY_GUARD=enforce` and run `dc up -d`. To roll back, set `off` and run `dc up -d` again.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
 

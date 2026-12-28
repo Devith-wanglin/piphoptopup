@@ -60,6 +60,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
 | `PIN_OUT_OF_STOCK` | 422 | Roblox: our stock has no code of this value, and we cannot buy one either |
+| `OUT_OF_STOCK` | 409 | The supplier confirmed that the package cannot be bought now (see 7.1). No QR was created and no order was saved |
+| `SUPPLIER_CHECK_UNAVAILABLE` | 503 | Nobody can tell right now whether the supplier can deliver this package: its stock data is old, its check failed, the mapping is not verified, or its live quote failed. No QR was created and no order was saved |
 | `DELIVERY_UNAVAILABLE` | 503 | This package cannot be delivered right now, so no order is saved: a mock driver in production, a missing or rejected key, a wrong SKU, a supplier that does not have the product (see 7.1), or Robux while an admin has paused their sale (see 5.9) |
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
@@ -372,6 +374,26 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 }
 ```
 
+**Failure 409 — the package is out of stock**
+```json
+{
+  "error": {
+    "code": "OUT_OF_STOCK",
+    "message": "This package is currently out of stock. Please choose another package."
+  }
+}
+```
+
+**Failure 503 — nobody can verify right now whether the supplier can deliver this package**
+```json
+{
+  "error": {
+    "code": "SUPPLIER_CHECK_UNAVAILABLE",
+    "message": "We cannot verify availability right now. Please try again shortly."
+  }
+}
+```
+
 **Failure 503 — the package cannot be delivered right now (every game)**
 ```json
 {
@@ -381,6 +403,7 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
   }
 }
 ```
+- `OUT_OF_STOCK` and `SUPPLIER_CHECK_UNAVAILABLE` never name the supplier, an internal ID or the error of a supplier. The frontend shows the Khmer text of each code (`km.errors`).
 
 **Backend notes**
 - **Always re-validate player lookup server-side** before creating order. Never trust client `player_name`.
@@ -389,9 +412,10 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - Robux: the account is checked again as in 3.3, with the same errors. `player_id` is the username that the account has now, also when the customer sent a previous one. The supplier gets this username. `player_name` is the display name.
 - Robux: while an admin has paused the sale → 503 `DELIVERY_UNAVAILABLE` (5.9).
 - Gift card: it works for every account, so the username is not looked up. `player_name` is the username too, and it only helps support.
+- **Sellability guard (`INVENTORY_GUARD=enforce`):** before the QR is created, `SellabilityGuard` reads our own tables only. A package of Topix that is missing from a fresh price list → 409 `OUT_OF_STOCK`. Old data, a failed check, or a mapping that is missing, disabled or not verified → 503 `SUPPLIER_CHECK_UNAVAILABLE`. A listed product of Topix in a fresh price list (`UNKNOWN`) is sold. For Limblox, a fresh pool that cannot fill this package → 409 `OUT_OF_STOCK`; while the pool is stale or its check failed, the live quote decides. With `INVENTORY_GUARD=log` the same decision is only written to the log (`inventory.guard`) and the order is created. `off` (default) does nothing. See 7.1.
 - Gift card: the customer reads the PIN with the `public_token` of this answer (2.6), so keep it on the device.
 - Gift card: an order needs at least one available code of its value, or a card that FazerCards can sell us now. This is only a check and no reservation, because most open orders are never paid. When two customers pay for the last code, the second order goes to `manual_review`.
-- Everything except gift cards: `SmileOneService::assertCanDeliver()` checks the supplier before the order is saved. If it cannot deliver the package → 503 `DELIVERY_UNAVAILABLE` (see 7.1).
+- Everything except gift cards: `SmileOneService::assertCanDeliver()` checks the supplier before the order is saved. If it cannot deliver the package → 503 `DELIVERY_UNAVAILABLE` (see 7.1). When a quote of Limblox says `no_stock` → 409 `OUT_OF_STOCK`. When the quote cannot be obtained or is unusable, or the price list of Topix does not answer → 503 `SUPPLIER_CHECK_UNAVAILABLE`. `ACCOUNT_*` stays as it is.
 - `order_number` = `TKH-YYYYMMDD-NNNN` (counter per day, unique).
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
@@ -751,7 +775,8 @@ The first payment is stored with `external_ref = order_number`. A second payment
 | `amount_mismatch` | `manual_review` | Paid amount or currency does not match the order |
 | `supplier_failed` | `manual_review` | The supplier refused the order or could not deliver it. Nothing was delivered |
 | `supplier_failed` | `failed` | Topix accepted the order and then reported that it could not deliver it (4.3). Nothing was delivered. **Pay the money back to the customer** |
-| `out_of_stock` | `manual_review` | The same, because the supplier or our PIN stock has nothing left |
+| `out_of_stock` | `manual_review` | The same, because the supplier or our PIN stock has nothing left. Also when the sellability guard stops a paid order before it is sent: its package is out of stock, and no supplier has the order |
+| `supplier_check_unavailable` | `manual_review` | A paid order that the sellability guard stopped before it was sent, because the stock could not be verified: old data, a failed check, a mapping that is not verified, a package that was switched off, or a live quote that failed. No supplier has the order; an admin delivers it or pays the money back |
 | `unsupported_value` | `manual_review` | Roblox: the SKU of the package has no gift card value |
 | `delivery_unclear` | `manual_review` | The supplier has the order or may have it. It can still be delivered, so look at the orders in our account at the supplier (`fulfillment_supplier`) before you deliver by hand or pay the money back |
 
@@ -1138,7 +1163,7 @@ GET /admin/orders/{id}
 ```
 - The first fields are the same as in the list (5.2).
 - `primary_sku` says which product the customer has ordered (7.1).
-- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed`, `out_of_stock`, `unsupported_value`, `delivery_unclear` or `null` (see 4.1).
+- `failure_reason`: `payment_expired`, `late_payment`, `amount_mismatch`, `supplier_failed`, `out_of_stock`, `supplier_check_unavailable`, `unsupported_value`, `delivery_unclear` or `null` (see 4.1).
 - `fulfillment_method` is `api_direct` or `pin_stock`. It is `null` until the order is delivered.
 - `fulfillment_supplier` is who delivered: `topix`, `nexus`, `smileone`, `fazercards`, `stock` or `mock`. A real supplier is already set before we send it the order, and it stays set while this supplier may have the order. It is `null` again when the supplier has clearly refused the order.
 - `fulfillment_ref` is the number that the supplier gave to the order, for example `NXB-A1B2C3D4E5`. Search for it in the account at the supplier.
@@ -1697,6 +1722,7 @@ Environment variables per collection:
 | `ROBLOX_LOOKUP_DRIVER` | `mock`, `topix`, `roblox` | Who checks the account of a customer who buys Robux (3.3). `topix` asks Roblox and then Topix. `roblox` only asks Roblox; use it with `ROBLOX_SUPPLIER_DRIVER=limblox`, where Limblox checks the recipient at the quote. Gift cards never use it |
 | `ROBLOX_STOCK_GROUP_URL` | a link with `https://`, or empty | The Telegram or Facebook group where customers read when Robux are back in stock (2.1) |
 | `INVENTORY_SYNC_ENABLED` | `true`, `false` (default) | Whether the scheduler checks the stock of the suppliers. The button in the admin panel works without it. In mock mode it invents numbers and asks nobody |
+| `INVENTORY_GUARD` | `off` (default), `log`, `enforce` | Customer out-of-stock protection (7.1): `off` does nothing, `log` only writes `inventory.guard` to the log, `enforce` blocks before the QR is created and before an order is sent to a supplier |
 | `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
 | `SUPPLIER_MARKUP_PERCENT` | a number, default `10` | Only for `TopixPackageSeeder`: how much the first sell price is above the price of Topix |
@@ -1753,6 +1779,15 @@ Environment variables per collection:
 - Topix sends the header `Retry-After` (seconds or a date), and Limblox sends `retryAfterMs` in the JSON. The app then asks this supplier nothing until the time is over, at most 5 minutes. A new order that needs such a question answers 503 `DELIVERY_UNAVAILABLE`, as it does after the 429 itself.
 - Orders and the player check of Topix never wait for this: they have limits of their own, and an order that was claimed but not sent would look like one that the supplier may have.
 - A delivery job that has to ask again waits at least as long as the supplier wants.
+
+**Customer out-of-stock protection (`INVENTORY_GUARD`)**
+- `off` does nothing. `log` writes `inventory.guard` to the log and lets the order through. `enforce` blocks. Start with `log` and look at the log before `enforce`.
+- **Before the QR is created** (`OrderService::createOrder()`, through `SellabilityGuard::assertCanSellAtCheckout()`): only our own tables are read, no supplier is asked. The package must be active, the mapping of the delivering supplier must be `verified`, and its stock must be fresh (Topix 90 minutes, LimbLox 5 minutes). An unverified, disabled or missing mapping is never called out of stock: it answers 503 `SUPPLIER_CHECK_UNAVAILABLE`.
+  - **Topix (D1):** a product in a fresh price list (`UNKNOWN`, reason `listed`) can be bought. A product missing from it (`OUT_OF_STOCK`, reason `not_listed`) answers 409 `OUT_OF_STOCK`. Old data or a failed check (`API_ERROR`) answers 503 `SUPPLIER_CHECK_UNAVAILABLE`.
+  - **LimbLox (D2):** a fresh pool that cannot fill the package (empty, too little Robux, or the largest order is smaller than the package) answers 409 `OUT_OF_STOCK`. While the pool is stale or its check failed, the live quote of `SmileOneService::assertCanDeliver()` decides, as it always did at checkout: `no_stock` → 409 `OUT_OF_STOCK`, a failed or unusable quote → 503 `SUPPLIER_CHECK_UNAVAILABLE`, `buyable` → the order continues.
+- **Before an order is sent to a supplier** (`FulfillmentService::fulfill()` through `SellabilityGuard::assertCanSubmit()`): the same decision, and for a stale or failed LimbLox pool one `GET /instant/quote` for this order and recipient. An order that was already sent or claimed (`fulfillment_supplier`, `fulfillment_request_ref` or `fulfillment_ref`) is never touched. A blocked paid order goes to `manual_review` with `failure_reason` `out_of_stock` or `supplier_check_unavailable`; the order and its payment stay, and no supplier order is made. An admin delivers it or pays the money back. No database transaction is open during any supplier request.
+- Gift cards in USD from our own stock are checked by the PIN stock (`PIN_OUT_OF_STOCK`), not by a mapping. A supplier without stock tracking (the mock driver, Smile One, The Nexus) is not checked by the guard.
+- With `INVENTORY_GUARD=enforce`, the stock checks must be fresh: keep `INVENTORY_SYNC_ENABLED=true`, or press the button in `/admin/inventory`, and verify the mappings in `/admin/suppliers`.
 
 **SKUs**
 
@@ -1931,6 +1966,7 @@ sequenceDiagram
 | v1.8.1 | 2026-12-28 | 3 | No new field. `note` is required to settle an order with `delivery_unclear` (5.4). An order is sent to Topix only once (7.1). The Limblox webhook also finds an order by its `externalId`, and answers 500 when the order cannot be read (4.5). A webhook gets a 2xx only when its alert is in the queue (4.3, 4.5). An order never moves to another supplier (7.1) |
 | v1.9 | 2026-12-28 | 3 | Suppliers and mappings in the admin API (5.10), with the error codes `MAPPING_NOT_FOUND` and `MAPPING_OUTDATED`. The app respects `Retry-After` and `retryAfterMs` of the suppliers (7.1). Nothing changes for customers |
 | v1.10 | 2026-12-28 | 3 | Stock Monitoring and History in the admin API (5.11), with the error codes `SUPPLIER_NOT_FOUND` and `SYNC_IN_PROGRESS`, and the setting `INVENTORY_SYNC_ENABLED`. Nothing changes for customers |
+| v1.11 | 2026-12-28 | 3 | Customer out-of-stock protection (`INVENTORY_GUARD`, 7.1). New error codes `OUT_OF_STOCK` (409) and `SUPPLIER_CHECK_UNAVAILABLE` (503), and `failure_reason` `supplier_check_unavailable`. A Limblox quote with `no_stock` answers 409 `OUT_OF_STOCK`; a failed quote or price list answers 503 `SUPPLIER_CHECK_UNAVAILABLE` instead of `DELIVERY_UNAVAILABLE` |
 
 ---
 
