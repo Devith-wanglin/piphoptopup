@@ -6,14 +6,20 @@ namespace Tests\Feature\Services;
 
 use App\Enums\AdminAlert;
 use App\Enums\OrderStatus;
+use App\Exceptions\DeliveryReportedLaterException;
+use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Orders\FulfillmentService;
+use App\Services\Suppliers\TopixSupplierDriver;
 use Database\Seeders\DatabaseSeeder;
 use GuzzleHttp\Promise\PromiseInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Exceptions;
@@ -23,11 +29,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesTopix;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsTwoWorkers;
 use Tests\TestCase;
 
 class TopixSupplierDriverTest extends TestCase
 {
-    use CreatesOrders, FakesTopix, RefreshDatabase, RunsDeliveries;
+    use CreatesOrders, FakesTopix, RefreshDatabase, RunsDeliveries, RunsTwoWorkers;
 
     private const string TOP_UP = '/topix_reseller_topup_api';
 
@@ -232,6 +239,121 @@ class TopixSupplierDriverTest extends TestCase
     /**
      * The mock reports orders as paid that nobody has paid.
      */
+    #[DataProvider('settledStatuses')]
+    public function test_a_late_worker_never_sends_an_order_that_is_settled(OrderStatus $status): void
+    {
+        $this->fakeTopix();
+        $order = $this->paidOrder();
+        $late = Order::with(['game', 'package'])->findOrFail($order->id);
+        $order->update(['status' => $status]);
+
+        $this->assertInstanceOf(PermanentSupplierException::class, $this->tryToFulfill($late));
+
+        $this->assertSame([], $this->requestsTo(self::TOP_UP));
+        $this->assertSame([$status, null], [$order->fresh()->status, $order->fresh()->fulfillment_supplier]);
+    }
+
+    /**
+     * @return array<string, array{OrderStatus}>
+     */
+    public static function settledStatuses(): array
+    {
+        return [
+            'manual review' => [OrderStatus::ManualReview],
+            'completed' => [OrderStatus::Completed],
+            'failed' => [OrderStatus::Failed],
+        ];
+    }
+
+    public function test_a_late_worker_does_not_send_an_order_that_topix_has_accepted(): void
+    {
+        $this->fakeTopix();
+        $order = $this->paidOrder();
+        $late = Order::with(['game', 'package'])->findOrFail($order->id);
+
+        $this->assertInstanceOf(DeliveryReportedLaterException::class, $this->tryToFulfill($order));
+        $this->assertInstanceOf(DeliveryReportedLaterException::class, $this->tryToFulfill($late));
+
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+    }
+
+    /**
+     * Without the claim, an admin would read that nobody has the order, and would deliver it again.
+     */
+    public function test_a_late_refusal_keeps_the_claim_of_an_order_that_topix_has_accepted(): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeTopix([self::TOP_UP => function () use ($order): PromiseInterface {
+            Order::whereKey($order->id)->update(['fulfillment_ref' => 'TPX-1']);
+
+            return $this->refusal();
+        }]);
+
+        $this->assertInstanceOf(PermanentSupplierException::class, $this->tryToFulfill($order));
+
+        $this->assertSame(['topix', 'TPX-1'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
+    }
+
+    /**
+     * The first request is refused while the same one of a second worker is accepted. topix:poll-pending finds an order
+     * only by its supplier.
+     */
+    public function test_an_order_that_is_accepted_after_a_refusal_is_still_followed(): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->openRequest(), '/track_order' => $this->tracked('successful')]);
+        $order = $this->paidOrder();
+        $order->update(['status' => OrderStatus::Processing]);
+        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        $this->answerInTurn($work, $this->refusal(), $work, $this->accepted());
+        $this->artisan('topix:poll-pending')->expectsOutput('Checked: 1, settled: 1, errors: 0');
+
+        $order->refresh();
+        $this->assertSame([OrderStatus::Completed, 'topix', 'TPX-1'], [$order->status, $order->fulfillment_supplier, $order->fulfillment_ref]);
+        $this->assertCount(1, array_unique(array_map(fn (Request $request): string => $request['reference'], $this->requestsTo(self::TOP_UP))));
+    }
+
+    public function test_a_refusal_keeps_the_claim_after_an_unclear_repeat(): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->openRequest()]);
+        $order = $this->paidOrder();
+        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        [, $refusal] = $this->answerInTurn($work, Http::failedConnection(), $work, $this->refusal(), firstEndsLast: true);
+        $this->app->make(FulfillmentService::class)->markSupplierFailed($order, $refusal);
+
+        $this->assertManualReview($order->refresh(), 'delivery_unclear', 'topix');
+    }
+
+    public function test_a_repeat_without_an_answer_brings_the_claim_back(): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->openRequest()]);
+        $order = $this->paidOrder();
+        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+
+        $this->answerInTurn($work, $this->refusal(), $work, Http::failedConnection());
+
+        $this->assertSame(['topix', null], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
+    }
+
+    /**
+     * Until our request is answered, a completed order has our own reference instead of the number at Topix.
+     */
+    public function test_a_report_before_the_answer_is_no_reason_for_an_alert(): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeTopix([self::TOP_UP => function (Request $request): PromiseInterface {
+            $this->sendTopixWebhook(['order_reference' => $request['reference'], 'order_status' => 'successful'])->assertStatus(200);
+
+            return $this->accepted();
+        }]);
+
+        $this->deliver($order);
+
+        $this->assertSame([OrderStatus::Completed, 'topix', 'TPX-1'], [$order->status, $order->fulfillment_supplier, $order->fulfillment_ref]);
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+    }
+
     public function test_mock_payments_do_not_spend_real_money(): void
     {
         Exceptions::fake();
@@ -348,6 +470,20 @@ class TopixSupplierDriverTest extends TestCase
     private function paidOrder(string $sku = 'mlbb:55', array $player = []): Order
     {
         return $this->createOrder(['status' => OrderStatus::Paid, 'paid_at' => now(), ...$player], $this->topixPackage($sku));
+    }
+
+    /**
+     * Calls the driver like a worker that has already read the order.
+     */
+    private function tryToFulfill(Order $order): ?SupplierException
+    {
+        try {
+            $this->app->make(TopixSupplierDriver::class)->fulfill($order);
+
+            return null;
+        } catch (SupplierException $e) {
+            return $e;
+        }
     }
 
     private function order(Package $package): TestResponse

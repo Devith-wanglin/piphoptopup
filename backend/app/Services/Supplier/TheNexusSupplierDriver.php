@@ -89,7 +89,7 @@ class TheNexusSupplierDriver implements SupplierInterface
         }
         if (in_array($state, self::FAILED_STATES, true) && $error !== self::ERROR_MANUAL_REVIEW) {
             $reference = $order->fulfillment_ref;
-            $order->update(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
+            $this->client->releaseFailed(self::SUPPLIER, $order);
 
             throw $error === self::ERROR_OUT_OF_STOCK
                 ? new PermanentSupplierException("OUT_OF_STOCK: The Nexus has cancelled {$reference}.", PermanentSupplierException::OUT_OF_STOCK)

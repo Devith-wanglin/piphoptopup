@@ -6,6 +6,7 @@ namespace Tests\Feature\Services;
 
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
+use App\Exceptions\PermanentSupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
@@ -252,6 +253,30 @@ class FazerCardsPinSupplierTest extends TestCase
             "UNKNOWN: FazerCards could not deliver ord-437891 ({$status}).",
             $order->fulfillmentAttempts()->sole()->error_message,
         );
+    }
+
+    /**
+     * While we ask about the purchase, an admin gives the customer a PIN from our stock.
+     */
+    public function test_a_failed_purchase_does_not_remove_another_delivery(): void
+    {
+        $order = $this->createRobloxOrder([
+            'status' => OrderStatus::Processing, 'fulfillment_supplier' => 'fazercards', 'fulfillment_ref' => 'ord-437891',
+        ]);
+        Http::fake([self::URL.'/orders/ord-437891' => function () use ($order): PromiseInterface {
+            Order::whereKey($order->id)->update(['fulfillment_supplier' => 'stock', 'fulfillment_ref' => 'PIN-5']);
+
+            return $this->purchase('failed');
+        }]);
+
+        try {
+            $this->app->make(FazerCardsPinSupplier::class)->buyPin($order);
+            $this->fail('The failure was ignored.');
+        } catch (PermanentSupplierException $e) {
+            $this->assertStringContainsString('ord-437891', $e->getMessage());
+        }
+
+        $this->assertSame(['stock', 'PIN-5'], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
     }
 
     /**

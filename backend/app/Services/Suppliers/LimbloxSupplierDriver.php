@@ -17,6 +17,7 @@ use App\Models\Package;
 use App\Services\Payment\BakongService;
 use App\Services\Supplier\SupplierClient;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
@@ -25,7 +26,8 @@ use Illuminate\Support\Str;
  * Roblox gift cards never come here: the dispatcher sends only Robux Send to this driver.
  *
  * The order is claimed and its own idempotency key (a UUID v4) is saved before the request. Every further try sends
- * the same key and the same body. Limblox accepts the order at first, and the status always comes from
+ * the same key and the same body: no lock of ours can tell whether a request without an answer has arrived, so it is
+ * Limblox that recognizes the repeat. Limblox accepts the order at first, and the status always comes from
  * `GET /orders/{id}`. See Docs/integrations/limblox/04-roblox-fulfillment-architecture.md.
  */
 class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterface
@@ -104,11 +106,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     }
 
     /**
-     * Send the order for the first time, or again with the same key after a try without any clear answer.
+     * Send the order for the first time, or again with the same key after a try without any clear answer. Returns only
+     * when another worker has got the order accepted in the meantime.
      *
      * @throws SupplierException
      */
-    private function submit(Order $order): never
+    private function submit(Order $order): void
     {
         $userId = $order->roblox_user_id;
 
@@ -119,8 +122,16 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         $robux = $this->robuxOf($order->package->primary_sku);
-        $key = $order->fulfillment_request_ref ?? (string) Str::uuid();
-        $isFirstTry = $this->client->claim(LimbloxService::SUPPLIER, $order, ['fulfillment_request_ref' => $key]);
+        $isFirstTry = $this->reserve($order);
+
+        if ($order->fulfillment_ref !== null) {
+            return;
+        }
+
+        $key = $order->fulfillment_request_ref
+            ?? throw new PermanentSupplierException(
+                "UNKNOWN: order {$order->order_number} was sent to Limblox, but its key is not saved. Look for the order at Limblox before anything else.",
+            );
 
         // Every value comes from the order, so a repeat with the same key sends exactly the same body.
         $body = [
@@ -137,8 +148,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             // Limblox has refused the order, or the key is wrong. After an earlier try without an answer, nobody knows
             // whether that request has arrived, so the claim stays and the order goes to an admin as unclear.
             if ($isFirstTry) {
-                $order->update(['fulfillment_supplier' => null]);
+                $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
             }
+
+            throw $e;
+        } catch (SupplierException $e) {
+            $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
 
             throw $e;
         }
@@ -147,7 +162,7 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
 
         if (is_string($id) && $id !== '') {
             $reference = is_string($answer['order']['reference'] ?? null) ? $answer['order']['reference'] : null;
-            $order->update(['fulfillment_ref' => $id]);
+            $this->client->saveAccepted(LimbloxService::SUPPLIER, $order, $id);
             Log::info('limblox.order.accepted', [
                 'order_number' => $order->order_number,
                 'limblox_order' => $id,
@@ -159,6 +174,11 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         $tag = is_string($answer['_tag'] ?? null) ? $answer['_tag'] : null;
+
+        // Limblox has the order, or may have it.
+        if ($tag === null || $tag === 'IdempotencyConflict' || in_array($tag, self::PENDING_TAGS, true)) {
+            $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
+        }
 
         if (in_array($tag, self::PENDING_TAGS, true)) {
             throw new DeliveryPendingException("Limblox answered {$tag}; the same request is sent again with the same key.");
@@ -178,10 +198,29 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         // Nothing was placed: InvalidInput, InsufficientBalance, RecipientNotFound, OrderNotFound, ResourceConflict,
         // PriceAboveMaxRate, NoEligibleRoute, OrderRefused, or an answer that nobody knows.
         if ($isFirstTry) {
-            $order->update(['fulfillment_supplier' => null]);
+            $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
         }
 
         throw new PermanentSupplierException('UNKNOWN: Limblox refused the order ('.$this->describe($answer).').');
+    }
+
+    /**
+     * Claim the order together with its key. The row is locked first, because two workers may have read the order before
+     * either of them had saved a key, and only the saved key may be sent.
+     *
+     * @return bool whether this is the first try
+     *
+     * @throws PermanentSupplierException
+     */
+    private function reserve(Order $order): bool
+    {
+        return DB::transaction(function () use ($order): bool {
+            $key = Order::whereKey($order->id)->lockForUpdate()->value('fulfillment_request_ref');
+
+            return $this->client->claim(LimbloxService::SUPPLIER, $order, [
+                'fulfillment_request_ref' => $key ?? (string) Str::uuid(),
+            ]);
+        });
     }
 
     /**

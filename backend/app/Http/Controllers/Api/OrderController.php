@@ -27,11 +27,6 @@ class OrderController extends Controller
         return response()->json($order, 201);
     }
 
-    public function show(string $orderNumber, OrderService $service): JsonResponse
-    {
-        return response()->json(['data' => $service->getOrder($orderNumber)], 200);
-    }
-
     public function showByToken(string $publicToken, PaymentPollingService $payments, OrderService $service): JsonResponse
     {
         $payments->checkNow($publicToken);

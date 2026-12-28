@@ -111,7 +111,6 @@ return [
         'account_id' => env('BAKONG_ACCOUNT_ID'),
         'merchant_name' => env('BAKONG_MERCHANT_NAME'),
         'merchant_city' => env('BAKONG_MERCHANT_CITY', 'Phnom Penh'),
-        'webhook_secret' => env('BAKONG_WEBHOOK_SECRET'),
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
 

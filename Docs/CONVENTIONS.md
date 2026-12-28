@@ -27,7 +27,7 @@
 | Type | Pattern | Example |
 |---|---|---|
 | Feature | `feature/<phase>-<scope>` | `feature/phase1-mlbb-lookup` |
-| Fix | `fix/<scope>` | `fix/bakong-webhook-md5` |
+| Fix | `fix/<scope>` | `fix/bakong-qr-md5` |
 | Docs | `docs/<scope>` | `docs/api-contract` |
 | Chore | `chore/<scope>` | `chore/update-deps` |
 
@@ -237,7 +237,7 @@ export const pollOrder = (orderNumber) =>
 ## 5. API Rules
 
 - `API-CONTRACT.md` is the source of truth for paths, authentication, statuses and error codes.
-- All API routes under `/api/*`, the admin API under `/api/admin/*`. Only the payment webhook is outside (`/webhook/bakong`).
+- All API routes under `/api/*`, the admin API under `/api/admin/*`. Webhooks are under `/api/webhooks/*`.
 - **Admin API: Sanctum Bearer tokens, no sessions.** The token comes from `POST /api/admin/login`. Every other admin route uses `middleware(['auth:sanctum', 'role:admin'])`.
 - `/admin/*` without `/api` are pages of the React app. Laravel never handles them.
 - RESTful verbs: `GET` read, `POST` create, `PATCH` update, `DELETE` remove.
@@ -317,7 +317,6 @@ export const pollOrder = (orderNumber) =>
 | Payment gateway (Phase 1) | `bakong` |
 | Supplier (Phase 1) | `smileone` |
 | Currency codes | `USD`, `KHR` |
-| Bakong webhook route | `/webhook/bakong` |
 | Queue names | `high`, `default`, `low` |
 | Queue jobs | `FulfillOrderJob`, `NotifyAdminJob` |
 | Payment polling command | `payments:poll-pending` |

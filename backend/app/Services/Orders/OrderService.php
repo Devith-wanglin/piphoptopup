@@ -110,19 +110,8 @@ class OrderService
     }
 
     /**
-     * Kept for older clients. Order numbers can be guessed, so never add anything secret to this answer.
-     *
-     * @return array<string, mixed>
-     *
-     * @throws OrderNotFoundException
-     */
-    public function getOrder(string $orderNumber): array
-    {
-        return $this->findForGuest('order_number', $orderNumber);
-    }
-
-    /**
-     * Nobody can guess the token, so this answer has the code of a gift card.
+     * Return what a guest may see of an order. Order numbers can be guessed, but nobody can guess the token, so this
+     * answer has the code of a gift card. A pending order past its expiry is marked as failed first.
      *
      * @return array<string, mixed>
      *
@@ -130,33 +119,7 @@ class OrderService
      */
     public function getOrderByToken(string $publicToken): array
     {
-        return $this->findForGuest('public_token', $publicToken);
-    }
-
-    /**
-     * Mark every pending order past its expiry as failed. Reading an order does this too, but nobody reads an order
-     * after the customer has closed the page.
-     *
-     * A single UPDATE is safe next to a payment confirmation: it waits for the row lock and checks the status again.
-     */
-    public function expireOverdue(): int
-    {
-        return Order::where('status', OrderStatus::PendingPayment)
-            ->where('expires_at', '<', now())
-            ->update(['status' => OrderStatus::Failed, 'failure_reason' => self::REASON_PAYMENT_EXPIRED]);
-    }
-
-    /**
-     * Return what a guest may see of an order. A pending order past its expiry is marked as failed first.
-     *
-     * @param  'order_number'|'public_token'  $column
-     * @return array<string, mixed>
-     *
-     * @throws OrderNotFoundException
-     */
-    private function findForGuest(string $column, string $value): array
-    {
-        $order = Order::with(['game', 'package'])->where($column, $value)->first()
+        $order = Order::with(['game', 'package'])->where('public_token', $publicToken)->first()
             ?? throw new OrderNotFoundException;
 
         if ($this->isExpired($order)) {
@@ -170,7 +133,7 @@ class OrderService
                 'order_number' => $order->order_number,
                 'status' => $order->status->value,
                 'supplier_ref' => $order->supplier_ref,
-                ...($column === 'public_token' && $order->package->isGiftCard()
+                ...($order->package->isGiftCard()
                     ? ['delivered_pin' => $this->orderPins->codeOf($order)]
                     : []),
                 'paid_at' => $order->paid_at?->toIso8601ZuluString(),
@@ -191,6 +154,19 @@ class OrderService
                     : 'This order could not be completed. Please contact support.',
             ],
         };
+    }
+
+    /**
+     * Mark every pending order past its expiry as failed. Reading an order does this too, but nobody reads an order
+     * after the customer has closed the page.
+     *
+     * A single UPDATE is safe next to a payment confirmation: it waits for the row lock and checks the status again.
+     */
+    public function expireOverdue(): int
+    {
+        return Order::where('status', OrderStatus::PendingPayment)
+            ->where('expires_at', '<', now())
+            ->update(['status' => OrderStatus::Failed, 'failure_reason' => self::REASON_PAYMENT_EXPIRED]);
     }
 
     private function findActivePackage(string $gameSlug, int $packageId): Package

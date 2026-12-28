@@ -26,16 +26,23 @@ class PublicTokenTest extends TestCase
     }
 
     #[DataProvider('statuses')]
-    public function test_the_token_and_the_order_number_give_the_same_answer_and_never_the_token(OrderStatus $status): void
+    public function test_only_the_token_opens_an_order_and_the_answer_never_has_it(OrderStatus $status): void
     {
+        $other = $this->createOrder(['player_id' => '987654321', 'player_name' => 'SomebodyElse']);
         $order = $this->createOrder(['status' => $status, 'expires_at' => now()->addMinutes(30)]);
 
-        $byToken = $this->getJson("/api/orders/t/{$order->public_token}")->assertStatus(200);
-        $byNumber = $this->getJson("/api/orders/{$order->order_number}")->assertStatus(200);
+        $answer = $this->getJson("/api/orders/t/{$order->public_token}")->assertStatus(200);
 
-        $this->assertSame($order->order_number, $byToken->json('data.order_number'));
-        $this->assertSame($byNumber->json(), $byToken->json());
-        $this->assertStringNotContainsString($order->public_token, $byNumber->getContent());
+        $this->assertSame($order->order_number, $answer->json('data.order_number'));
+        foreach ([$order->public_token, $other->public_token, $other->order_number, '987654321', 'SomebodyElse', 'cost_price'] as $secret) {
+            $this->assertStringNotContainsString($secret, $answer->getContent());
+        }
+
+        // Order numbers can be guessed, so they open nothing.
+        $byNumber = $this->getJson("/api/orders/{$order->order_number}")->assertStatus(404);
+        foreach (['123456789', 'ProGamerKH', $order->public_token] as $detail) {
+            $this->assertStringNotContainsString($detail, $byNumber->getContent());
+        }
     }
 
     /**

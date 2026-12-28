@@ -70,7 +70,7 @@ class FazerCardsPinSupplier implements PinSupplierInterface
 
         if (in_array($purchase['status'], self::FAILED_STATUSES, true)) {
             $reference = $order->fulfillment_ref;
-            $order->update(['fulfillment_supplier' => null, 'fulfillment_ref' => null]);
+            $this->client->releaseFailed(self::SUPPLIER, $order);
 
             throw new PermanentSupplierException("UNKNOWN: FazerCards could not deliver {$reference} ({$purchase['status']}).");
         }

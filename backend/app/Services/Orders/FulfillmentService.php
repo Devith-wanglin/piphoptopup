@@ -18,6 +18,7 @@ use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
 use App\Services\Suppliers\TopixCatalog;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -95,7 +96,12 @@ class FulfillmentService
         return $columns;
     }
 
-    public function markSupplierFailed(Order $order, ?Throwable $exception = null): void
+    /**
+     * @param  (Closure(Order): bool)|null  $settle  a last look at the supplier when the delivery is unclear. It returns
+     *                                               whether it has settled the order, which also tells the admin. The order
+     *                                               is saved for review before, so that a webhook that arrives now counts
+     */
+    public function markSupplierFailed(Order $order, ?Throwable $exception = null, ?Closure $settle = null): void
     {
         $flagged = DB::transaction(function () use ($order, $exception): ?Order {
             $fresh = $this->lock($order);
@@ -115,8 +121,17 @@ class FulfillmentService
             return $fresh;
         });
 
+        if ($flagged === null) {
+            return;
+        }
+
+        $isSettled = $settle !== null
+            && $flagged->failure_reason === self::REASON_DELIVERY_UNCLEAR
+            // The admin must hear about the order, whatever goes wrong here.
+            && rescue(fn (): bool => $settle($flagged), false);
+
         // Sent after the commit, so that a queue problem cannot undo the status change.
-        if ($flagged !== null) {
+        if (! $isSettled) {
             $this->notifications->deliveryFailed($flagged);
         }
     }
@@ -153,6 +168,7 @@ class FulfillmentService
                     'cost_usd' => $costUsd,
                 ]),
                 'status' => OrderStatus::Completed,
+                'failure_reason' => $this->reasonAfterDelivery($fresh),
                 'completed_at' => now(),
                 // The admin may already have a message that the delivery is unclear.
                 'telegram_fulfillment_notified_at' => null,
@@ -321,6 +337,7 @@ class FulfillmentService
             $fresh->update([
                 ...$delivery,
                 'status' => OrderStatus::Completed,
+                'failure_reason' => $this->reasonAfterDelivery($fresh),
                 'completed_at' => now(),
                 // An order that has failed in the meantime is completed too, and the admin may have a message about that.
                 'telegram_fulfillment_notified_at' => null,
@@ -333,6 +350,15 @@ class FulfillmentService
 
             $this->notifications->delivered($fresh);
         });
+    }
+
+    /**
+     * SupplierClient::claim() marks an order that is sent again as unclear. After the delivery, only an order that an
+     * admin has seen keeps its reason.
+     */
+    private function reasonAfterDelivery(Order $order): ?string
+    {
+        return $this->isInProgress($order) ? null : $order->failure_reason;
     }
 
     private function lock(Order $order): Order

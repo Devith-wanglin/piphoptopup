@@ -16,7 +16,9 @@ class PollOrderTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const string URL = '/api/orders/TKH-20250101-0001';
+    private const string TOKEN = '3f0f8a52-6d0c-4b52-9b5e-0c6a3f3f2a11';
+
+    private const string URL = '/api/orders/t/'.self::TOKEN;
 
     private const array EXPIRED_RESPONSE = [
         'data' => [
@@ -70,7 +72,7 @@ class PollOrderTest extends TestCase
 
     public function test_an_unknown_order_returns_404(): void
     {
-        $this->get('/api/orders/TKH-20250101-9999')
+        $this->get('/api/orders/t/00000000-0000-4000-8000-000000000000')
             ->assertStatus(404)
             ->assertExactJson(['error' => ['code' => 'ORDER_NOT_FOUND', 'message' => 'Order not found']]);
     }
@@ -179,7 +181,8 @@ class PollOrderTest extends TestCase
     {
         $package = Package::where('primary_sku', 'MLBB-DIA-56')->firstOrFail();
 
-        return Order::create([
+        return Order::forceCreate([
+            'public_token' => self::TOKEN,
             'order_number' => 'TKH-20250101-0001',
             'game_id' => $package->game_id,
             'package_id' => $package->id,

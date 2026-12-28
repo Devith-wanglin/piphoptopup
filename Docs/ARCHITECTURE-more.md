@@ -50,7 +50,7 @@ flowchart TB
     Redis -->|consume| Queue
     Queue -->|fulfill order| Supplier
     Queue -->|alert admin| Telegram
-    Bakong -->|webhook| PHP
+    PHP -->|find payments| Bakong
     Supplier -->|webhook, only Topix| PHP
     Queue --> MySQL
 ```
@@ -81,8 +81,9 @@ sequenceDiagram
     B-->>L: { qr_string, reference }
     L-->>F: return QR + order_number
     U->>B: Scan & pay KHQR
-    B->>L: POST /webhook/bakong (md5)
-    L->>L: verify md5 + idempotency
+    L->>B: POST /v1/check_transaction_by_md5 (every 10 seconds)
+    B-->>L: payment
+    L->>L: lock + idempotency
     L->>Q: dispatch FulfillOrderJob
     L-->>F: (poll) status = paid
     Q->>W: consume job
@@ -91,20 +92,20 @@ sequenceDiagram
     alt Supplier success
         S-->>W: { success, supplier_ref }
         W->>L: order.status = completed
-        F->>L: GET /api/orders/{no}
+        F->>L: GET /api/orders/t/{public_token}
         L-->>F: completed
         F-->>U: ✅ Success screen
     else Supplier reports later (Topix)
         S-->>W: accepted, { order_id }
         S->>L: POST /api/webhooks/topix (HMAC)
         L->>L: verify signature, order.status = completed or failed
-        F->>L: GET /api/orders/{no}
+        F->>L: GET /api/orders/t/{public_token}
         L-->>F: completed or failed
     else Supplier fail / timeout
         S-->>W: error
         W->>L: order.status = manual_review
         W->>T: send admin alert
-        F->>L: GET /api/orders/{no}
+        F->>L: GET /api/orders/t/{public_token}
         L-->>F: manual_review
         F-->>U: "We will process shortly"
     end
@@ -216,7 +217,7 @@ erDiagram
 ```mermaid
 stateDiagram-v2
     [*] --> pending_payment: order created + KHQR shown
-    pending_payment --> paid: Bakong webhook verified
+    pending_payment --> paid: payment found at the gateway
     pending_payment --> failed: payment timeout (30 min)
 
     paid --> processing: FulfillOrderJob dispatched
@@ -526,7 +527,6 @@ APP_KEY=
 BAKONG_API_URL=https://api-bakong.nbc.gov.kh
 BAKONG_TOKEN=
 BAKONG_MERCHANT_ID=
-BAKONG_WEBHOOK_SECRET=
 
 # ── Supplier ──
 MLBB_LOOKUP_DRIVER=mock

@@ -56,13 +56,13 @@ class RobloxOrderTest extends TestCase
 
         $this->artisan('payments:poll-pending')->assertSuccessful();
 
-        $status = $this->getJson("/api/orders/{$number}")->assertStatus(200)->assertJsonPath('data.status', 'completed');
-        $this->assertStringNotContainsString('5678', $status->getContent());
-        $this->assertStringNotContainsString('public_token', $status->getContent());
         // Anyone can guess the order number, but nobody the token.
         $this->getJson("/api/orders/t/{$pinRequest['public_token']}")
             ->assertHeader('Cache-Control', 'no-store, private')
-            ->assertJsonPath('data.delivered_pin', 'ABCD-1234-5678');
+            ->assertJsonPath('data.status', 'completed')
+            ->assertJsonPath('data.delivered_pin', 'ABCD-1234-5678')
+            ->assertJsonMissingPath('data.public_token');
+        $this->getJson("/api/orders/{$number}")->assertStatus(404);
         $this->postJson("/api/orders/{$number}/pin", $pinRequest)
             ->assertStatus(200)
             ->assertExactJson(['data' => ['order_number' => $number, 'code' => 'ABCD-1234-5678', 'value_usd' => '10.00']]);

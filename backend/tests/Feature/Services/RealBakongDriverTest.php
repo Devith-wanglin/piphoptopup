@@ -401,12 +401,13 @@ class RealBakongDriverTest extends TestCase
     /**
      * Order numbers can be guessed, so nobody may use them to send requests to the bank.
      */
-    public function test_the_status_by_order_number_does_not_ask_the_gateway(): void
+    public function test_an_order_number_does_not_ask_the_gateway(): void
     {
         $this->seed(DatabaseSeeder::class);
         Http::fake();
 
-        $this->getJson("/api/orders/{$this->pendingOrder('qr-1')->order_number}")->assertJsonPath('data.status', 'pending_payment');
+        $this->getJson("/api/orders/{$this->pendingOrder('qr-1')->order_number}")->assertStatus(404);
+        $this->getJson("/api/orders/t/{$this->pendingOrder('qr-2')->order_number}")->assertStatus(404);
 
         Http::assertNothingSent();
     }

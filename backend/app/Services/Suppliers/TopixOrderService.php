@@ -62,6 +62,17 @@ class TopixOrderService
             throw new OrderNotFoundException;
         }
 
+        // An order without a supplier can still be ours: Topix may deliver it after all, and the admin must hear that.
+        if (! in_array($order->fulfillment_supplier, [null, '', TopixService::SUPPLIER], true)) {
+            Log::warning('topix.webhook.other_supplier', [
+                'order_number' => $order->order_number,
+                'supplier' => $order->fulfillment_supplier,
+                'status' => $status,
+            ]);
+
+            throw new OrderNotFoundException;
+        }
+
         $this->settle($order, $status, $message, source: 'webhook');
     }
 
