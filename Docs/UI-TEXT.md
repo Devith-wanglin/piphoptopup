@@ -85,6 +85,9 @@ No component contains Khmer words of its own.
 | product of a supplier | `ទំនិញ` |
 | mapping: unverified, verified, disabled | `មិនទាន់ផ្ទៀងផ្ទាត់`, `បានផ្ទៀងផ្ទាត់`, `បានបិទ` |
 | stock that all customers of LimbLox share | `ស្តុករួម`. Never write it as a number of packages |
+| stock status | `មានស្តុក`, `ជិតអស់ស្តុក`, `អស់ពីស្តុក`, `មិនដឹងស្តុក`, `ពិនិត្យមិនបាន` |
+| supplier API health | `ដំណើរការល្អ`, `មានបញ្ហាខ្លះ`, `ប្រើមិនបាន`, `មិនដឹង` |
+| fresh, stale | `ទិន្នន័យថ្មី`, `ទិន្នន័យចាស់` |
 | to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |
 | a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
 | to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
