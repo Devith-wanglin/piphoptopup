@@ -69,8 +69,8 @@ class TopixSupplierDriver implements SupplierInterface
     }
 
     /**
-     * An order must never be delivered twice. So its reference is saved before the request, and every further try uses
-     * the same one. Topix then answers with the order that it already has.
+     * An order must never be delivered twice, so Topix gets it only once. Its reference is saved before the request. When
+     * the answer is not clear, the order goes to an admin at once, and the webhook can still settle it.
      *
      * @return string the status of the order at Topix
      *
@@ -80,7 +80,7 @@ class TopixSupplierDriver implements SupplierInterface
     {
         $this->assertReady($order);
         $product = $this->catalog->productOf($order->package);
-        $isFirstTry = $this->client->claim(TopixService::SUPPLIER, $order, [
+        $this->client->claim(TopixService::SUPPLIER, $order, [
             'fulfillment_request_ref' => config('services.topix.prefix').'-'.$order->idempotencyKey(),
         ]);
 
@@ -95,22 +95,18 @@ class TopixSupplierDriver implements SupplierInterface
                 $order->player_id,
                 $order->zone_id,
                 $product['denom'],
-                // Only the first try saves it, so a new TOPIX_PREFIX does not change it.
                 $order->fulfillment_request_ref,
             );
         } catch (PermanentSupplierException $e) {
-            // Topix has refused the order, so nobody has it. After a try without an answer, that is not certain.
-            if ($isFirstTry) {
-                $this->client->releaseClaim(TopixService::SUPPLIER, $order);
-            } else {
-                $this->client->keepClaim(TopixService::SUPPLIER, $order);
-            }
+            // Topix has refused the order, so nobody has it.
+            $this->client->releaseClaim(TopixService::SUPPLIER, $order);
 
             throw $e;
         } catch (SupplierException $e) {
             $this->client->keepClaim(TopixService::SUPPLIER, $order);
 
-            throw $e;
+            // Permanent, so that the job ends here instead of trying again.
+            throw new PermanentSupplierException($e->getMessage(), previous: $e);
         }
 
         $this->client->saveAccepted(TopixService::SUPPLIER, $order, $answer['order_id']);

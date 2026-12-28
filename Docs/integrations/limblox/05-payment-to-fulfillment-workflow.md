@@ -174,11 +174,11 @@ The owner decides (O-6).
 | Answer of `POST /orders/smart` | Meaning | Reaction |
 |---|---|---|
 | `201`, `200` | Accepted, or the order that this key has created before | Save `order.id`. Then throw `DeliveryPendingException`, so the job asks for the status |
-| No answer, `500`, `503` | Nobody knows | Keep the claim. Throw an ordinary exception, so the job repeats after 10 and 30 seconds with the same key and body. After the third exception: `manual_review`, `delivery_unclear`. This includes `500 DatabaseTransactionFailure`, where the documentation contradicts itself (L-15) |
+| No answer, `500`, `503`, and `408`, `425` or any other status that is not in this table, whatever its `_tag` says | Nobody knows | Keep the claim. Throw an ordinary exception, so the job repeats after 10 and 30 seconds with the same key and body. After the third exception: `manual_review`, `delivery_unclear`. This includes `500 DatabaseTransactionFailure`, where the documentation contradicts itself (L-15) |
 | `409 OrderInProgress`, `429 RateLimited` | Not decided yet, or too many requests | Keep the claim. Throw `DeliveryPendingException`, so the job repeats after at least 60 seconds with the same key and uses up none of its three exceptions |
-| `409 IdempotencyConflict` | The key exists with another body | Never a refusal: an order may exist. `PermanentSupplierException`. `manual_review`, `delivery_unclear` |
+| `409 IdempotencyConflict`, `409 ResourceConflict`, or a `_tag` that we do not know | The key exists with another body, or nobody knows | Never a refusal: an order may exist. `PermanentSupplierException`. `manual_review`, `delivery_unclear` |
 | `402 InsufficientBalance`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, `404 RecipientNotFound`, `400 InvalidInput` | Nothing was placed | On the first try: remove the claim. `PermanentSupplierException`. `manual_review`, `supplier_failed`. After an earlier try without an answer: keep the claim. `delivery_unclear` |
-| `401 Unauthorized`, `403 Forbidden`, `403 InsufficientScope`, `404 ResourceNotFound`, any other 4xx | Key, setup or account is wrong | Like the line above. `401` and `403` also send the existing alert `SupplierAccessDenied` |
+| `401 Unauthorized`, `403 Forbidden`, `403 InsufficientScope`, `404 OrderNotFound`, `404 ResourceNotFound` | Key, setup or account is wrong | Like the line above. `401` and `403` count with any answer, also one that is not readable, and also send the existing alert `SupplierAccessDenied` |
 
 Why the two groups of refusals exist:
 
@@ -281,6 +281,7 @@ The event is only a hint. The handler never uses the status in the event. It rea
 
 - A second event starts a second read of the status. The row lock in `FulfillmentService` (`backend/app/Services/Orders/FulfillmentService.php:333-336`) and the status make the second read harmless: an order that is `completed` stays `completed` (`backend/app/Services/Orders/FulfillmentService.php:312-314`).
 - An old event says the same as a new one: read the status. The status at Limblox is the truth.
+- An event that is not final, such as `order.created`, never completes an order. When the order was refused at first or is settled already, the admin gets an alert, and the event gets a `500` until the queue has it. The same counts for a message `DELIVERY UNCLEAR` that was lost when the worker gave up, and for two events at the same time.
 
 Two things are open about the delivery of events. `Unresolved / requires provider confirmation` (L-5): the number and the times of the retries, and whether a repeat has a fresh timestamp. Without a fresh timestamp, every repeat after 5 minutes would fail the check of the time.
 

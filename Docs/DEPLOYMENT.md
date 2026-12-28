@@ -104,6 +104,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `DOMAIN`, `APP_URL` | `topupkh.com` and `https://topupkh.com` |
 | `APP_KEY` | Keep a copy in your password manager. Encrypted data, such as gift card codes, cannot be read without it |
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
+| `QUEUE_CONNECTION`, `CACHE_STORE` | Leave both `redis`. They must be paired: the cache remembers which alerts are in the queue. With the queue in the database and the cache in Redis, a crash can lose an alert about a paid order, and nobody hears about it |
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
@@ -236,7 +237,7 @@ Both run as containers, and Docker does what Supervisor would do: it starts them
 | `scheduler` | `php artisan schedule:work` | A payment is only found while the customer has the page of the order open, and nobody asks Topix when a webhook is missing. If it is down for more than 24 hours after an order expired, a payment of that order is never found |
 
 - `queue` stops once per hour on purpose, to give memory back. Docker starts it again at once.
-- For more speed, run more workers: `dc up -d --scale queue=2`. Never run two schedulers.
+- **Run exactly one queue worker.** Never scale the `queue` container, and never start a second worker next to it. While the first worker gives up on an order during an outage of the queue, a second one can take another job of the same order. The lock of the order drops that job, and then the alert about a paid order can be lost. Never run two schedulers either.
 - Never add a cron job for `schedule:run` next to the scheduler container.
 
 **Without Docker** (PHP directly on the server), use Supervisor for both, in `/etc/supervisor/conf.d/topupkh.conf`:
@@ -367,7 +368,7 @@ curl -s https://topupkh.com/healthz
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux on Topix: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code. If Roblox Send is on Limblox, see the Limblox row above |
 | New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
 | Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" and "AnajakPay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
-| No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found" |
+| No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found". Nobody sends a failed alert again by itself: repair the cause, then `queue:retry`. After an outage of Redis, also look for `supplier.late_delivery`, `supplier.late_acceptance` and `topix.report` in the log, because such an alert may never have been queued |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 
 ---

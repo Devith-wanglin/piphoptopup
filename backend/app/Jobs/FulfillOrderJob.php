@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Enums\OrderStatus;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
@@ -53,10 +54,17 @@ class FulfillOrderJob implements ShouldQueue
      * One job at a time for each order. A second one is dropped, because the running one goes on until the order is
      * settled. This only saves work: when the lock is lost, the claim and the key of the supplier driver still count.
      *
+     * An order that waits for an admin needs no lock, because this job never delivers it. The worker that gave up may still
+     * hold the lock in failed() and lose its alert there. Then this job must not be dropped: it queues the alert.
+     *
      * @return list<WithoutOverlapping>
      */
     public function middleware(): array
     {
+        if ($this->order->status === OrderStatus::ManualReview) {
+            return [];
+        }
+
         return [(new WithoutOverlapping((string) $this->order->id))->dontRelease()->expireAfter(self::LOCK_SECONDS)];
     }
 

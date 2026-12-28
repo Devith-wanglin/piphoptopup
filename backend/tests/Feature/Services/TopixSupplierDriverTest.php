@@ -22,6 +22,7 @@ use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
@@ -29,12 +30,11 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesTopix;
 use Tests\Support\RunsDeliveries;
-use Tests\Support\RunsTwoWorkers;
 use Tests\TestCase;
 
 class TopixSupplierDriverTest extends TestCase
 {
-    use CreatesOrders, FakesTopix, RefreshDatabase, RunsDeliveries, RunsTwoWorkers;
+    use CreatesOrders, FakesTopix, RefreshDatabase, RunsDeliveries;
 
     private const string TOP_UP = '/topix_reseller_topup_api';
 
@@ -117,22 +117,91 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertSame('TPX-1', $order->fulfillment_ref);
     }
 
+    /**
+     * Only the webhook of Topix or an admin settles it.
+     */
     #[DataProvider('unclearAnswers')]
-    public function test_after_an_unclear_answer_the_same_reference_is_sent_again(PromiseInterface|callable $answer): void
+    public function test_after_an_unclear_answer_the_order_is_never_sent_again(PromiseInterface|callable $answer): void
     {
-        $this->fakeTopix([
-            self::TOP_UP => Http::sequence([$answer, $this->duplicate()]),
-            '/track_order' => $this->tracked('successful'),
-        ]);
+        $this->fakeTopix([self::TOP_UP => $answer]);
+        $order = $this->paidOrder();
+
+        $this->assertSame(0, $this->deliver($order));
+        $this->assertManualReview($order, 'delivery_unclear', 'topix');
+        $this->deliver($order);
+        $this->artisan('topix:poll-pending')->expectsOutput('Checked: 0, settled: 0, errors: 0');
+        $this->sendTopixWebhook(['order_reference' => $order->fulfillment_request_ref, 'order_status' => 'successful'])->assertStatus(200);
+
+        $this->assertSame(OrderStatus::Completed, $order->fresh()->status);
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+        Bus::assertNotDispatched(NotifyAdminJob::class);
+    }
+
+    /**
+     * The worker has stopped after the claim, or the answer could not be saved. Topix may have the order.
+     */
+    public function test_after_a_crash_the_order_is_never_sent_again(): void
+    {
+        $this->fakeTopix();
+        $order = $this->paidOrder();
+        $order->update(['status' => OrderStatus::Processing, 'fulfillment_supplier' => 'topix', 'fulfillment_request_ref' => 'REF-1']);
+
+        $this->deliver($order);
+
+        $this->assertSame([], $this->requestsTo(self::TOP_UP));
+        $this->assertManualReview($order, 'delivery_unclear', 'topix');
+    }
+
+    public function test_an_order_whose_number_could_not_be_saved_is_never_sent_again(): void
+    {
+        $order = $this->paidOrder();
+        $this->fakeTopix();
+        Order::updating(fn (Order $changed) => $changed->isDirty('fulfillment_ref') && $changed->fulfillment_ref === 'TPX-1'
+            ? throw new \RuntimeException('The database is gone.')
+            : null);
+
+        $this->deliver($order);
+
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+        $this->assertManualReview($order, 'delivery_unclear', 'topix');
+    }
+
+    /**
+     * Topix names an order for our reference, but it does not confirm that this order is ours.
+     */
+    #[DataProvider('unconfirmedOrders')]
+    public function test_the_order_of_somebody_else_never_completes_ours(PromiseInterface|callable $tracking): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->duplicate(), '/track_order' => $tracking]);
         $order = $this->paidOrder();
 
         $this->deliver($order);
 
-        [$first, $second] = $this->requestsTo(self::TOP_UP);
-        $this->assertCount(2, $this->requestsTo(self::TOP_UP));
-        $this->assertSame($first->data(), $second->data());
-        $this->assertSame(OrderStatus::Completed, $order->status);
-        $this->assertSame(['TPX-1', 'TPX-1'], [$order->supplier_ref, $order->fulfillment_ref]);
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+        $this->assertManualReview($order, 'delivery_unclear', 'topix');
+        $this->assertStringContainsString('topix names TPX-1', $order->fulfillmentAttempts()->sole()->error_message);
+    }
+
+    /**
+     * @return array<string, array{PromiseInterface|callable}>
+     */
+    public static function unconfirmedOrders(): array
+    {
+        return [
+            'another reference' => [Factory::response(['order_status' => 'successful', 'reference' => 'SOMEBODY-ELSE'])],
+            'no reference' => [Factory::response(['order_status' => 'successful'])],
+            'no answer' => [Factory::failedConnection()],
+        ];
+    }
+
+    public function test_a_duplicate_that_is_ours_is_completed(): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->duplicate(), '/track_order' => $this->trackedAsOurs('successful')]);
+        $order = $this->paidOrder();
+
+        $this->deliver($order);
+
+        $this->assertSame([OrderStatus::Completed, 'TPX-1', 'TPX-1'], [$order->status, $order->supplier_ref, $order->fulfillment_ref]);
     }
 
     #[DataProvider('unclearAnswers')]
@@ -143,7 +212,7 @@ class TopixSupplierDriverTest extends TestCase
 
         $this->deliver($order);
 
-        $this->assertCount(3, $this->requestsTo(self::TOP_UP));
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
         $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear'], [$order->status, $order->failure_reason]);
         // Topix has given us no number, so the admin has to look for our reference there.
         $message = $this->messageOf(Bus::dispatched(SendOrderTelegramNotificationJob::class)->sole());
@@ -162,28 +231,68 @@ class TopixSupplierDriverTest extends TestCase
         return [
             'timeout' => [Factory::failedConnection('cURL error 28: Operation timed out')],
             'temporary problem' => [Factory::response(['code' => '502', 'message' => 'Try again'], 502)],
+            'too many requests' => [Factory::response(['code' => '429', 'message' => 'Slow down'], 429)],
+            'status 408' => [Factory::response(['message' => 'Request timeout'], 408)],
+            'status 425' => [Factory::response(['message' => 'Too early'], 425)],
+            'duplicate without an order' => [Factory::response(['code' => '409', 'message' => 'Duplicate reference'], 409)],
             'not readable' => [Factory::response('<html>Bad gateway</html>')],
             'success without an order' => [Factory::response(['status' => 'success'])],
         ];
     }
 
-    public function test_a_new_prefix_does_not_change_the_reference_of_an_order(): void
+    /**
+     * Topix had refused the order, and the worker stopped before the order went to an admin. The next job may have another
+     * TOPIX_PREFIX, but a late report still has the first reference.
+     */
+    public function test_after_a_refusal_and_a_crash_the_order_is_never_sent_again(): void
     {
-        $this->fakeTopix([self::TOP_UP => Http::sequence([
-            function (): PromiseInterface {
-                config(['services.topix.prefix' => 'OTHER']);
-
-                return Http::response('', 502);
-            },
-            $this->accepted(),
-        ])]);
+        $this->fakeTopix();
         $order = $this->paidOrder();
+        $order->update(['status' => OrderStatus::Processing, 'fulfillment_request_ref' => 'OLD-1']);
 
         $this->deliver($order);
 
-        [$first, $second] = $this->requestsTo(self::TOP_UP);
-        $this->assertStringStartsWith('TOPUKH-', $first['reference']);
-        $this->assertSame($first['reference'], $second['reference']);
+        $this->assertSame([], $this->requestsTo(self::TOP_UP));
+        $this->assertManualReview($order, 'supplier_failed');
+        $this->assertSame('OLD-1', $order->fulfillment_request_ref);
+    }
+
+    /**
+     * Topix refuses the order, and then the database fails once. So the job runs again.
+     */
+    #[DataProvider('writesAfterARefusal')]
+    public function test_after_a_refusal_and_a_database_error_the_order_is_never_sent_again(string $query, string $reason, ?string $supplier): void
+    {
+        $this->fakeTopix([self::TOP_UP => $this->refusal()]);
+        $order = $this->paidOrder();
+        $failures = 0;
+        DB::connection()->beforeExecuting(function (string $sql) use ($query, &$failures): void {
+            if ($failures === 0 && $this->requestsTo(self::TOP_UP) !== [] && str_contains(str_replace(['"', '`'], '', $sql), $query)) {
+                $failures++;
+
+                throw new \RuntimeException('The database is gone.');
+            }
+        });
+
+        $this->deliver($order);
+
+        $this->assertSame(1, $failures);
+        [$request] = $this->requestsTo(self::TOP_UP);
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+        $this->assertSame($request['reference'], $order->fulfillment_request_ref);
+        $this->assertManualReview($order, $reason, $supplier);
+    }
+
+    /**
+     * @return array<string, array{string, string, string|null}>
+     */
+    public static function writesAfterARefusal(): array
+    {
+        return [
+            // Nobody has saved the refusal, so an admin has to look at Topix.
+            'the claim is not removed' => ['update orders set fulfillment_supplier', 'delivery_unclear', 'topix'],
+            'the try is not recorded' => ['insert into fulfillment_attempts', 'supplier_failed', null],
+        ];
     }
 
     /**
@@ -192,7 +301,7 @@ class TopixSupplierDriverTest extends TestCase
     #[DataProvider('undeliveredDuplicates')]
     public function test_a_duplicate_that_is_not_delivered_waits_for_the_report(string $status): void
     {
-        $this->fakeTopix([self::TOP_UP => $this->duplicate(), '/track_order' => $this->tracked($status)]);
+        $this->fakeTopix([self::TOP_UP => $this->duplicate(), '/track_order' => $this->trackedAsOurs($status)]);
         $order = $this->paidOrder();
 
         $this->deliver($order);
@@ -220,19 +329,6 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertSame(
             'UNKNOWN: topix answered with status 402 (402: Insufficient balance).',
             $order->fulfillmentAttempts()->sole()->error_message,
-        );
-    }
-
-    public function test_a_refusal_after_an_unclear_answer_is_still_unclear(): void
-    {
-        $this->fakeTopix([self::TOP_UP => Http::sequence([Http::response('', 502), $this->refusal()])]);
-        $order = $this->paidOrder();
-
-        $this->deliver($order);
-
-        $this->assertSame(
-            [OrderStatus::ManualReview, 'delivery_unclear', 'topix'],
-            [$order->status, $order->failure_reason, $order->fulfillment_supplier],
         );
     }
 
@@ -295,45 +391,37 @@ class TopixSupplierDriverTest extends TestCase
     }
 
     /**
-     * The first request is refused while the same one of a second worker is accepted. topix:poll-pending finds an order
-     * only by its supplier.
+     * The lock of the job is lost, and a second worker finds the order while the first request is open.
      */
-    public function test_an_order_that_is_accepted_after_a_refusal_is_still_followed(): void
+    #[DataProvider('answersToTheFirstWorker')]
+    public function test_a_second_worker_never_sends_the_order(bool $isAccepted, ?string $number): void
     {
-        $this->fakeTopix([self::TOP_UP => $this->openRequest(), '/track_order' => $this->tracked('successful')]);
         $order = $this->paidOrder();
-        $order->update(['status' => OrderStatus::Processing]);
-        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
+        $this->fakeTopix([self::TOP_UP => function () use ($order, $isAccepted): PromiseInterface {
+            $problem = $this->tryToFulfill(Order::with(['game', 'package'])->findOrFail($order->id));
+            $this->assertInstanceOf(PermanentSupplierException::class, $problem);
+            $this->app->make(FulfillmentService::class)->markSupplierFailed($order, $problem);
 
-        $this->answerInTurn($work, $this->refusal(), $work, $this->accepted());
-        $this->artisan('topix:poll-pending')->expectsOutput('Checked: 1, settled: 1, errors: 0');
+            return $isAccepted ? $this->accepted() : $this->refusal();
+        }]);
 
-        $order->refresh();
-        $this->assertSame([OrderStatus::Completed, 'topix', 'TPX-1'], [$order->status, $order->fulfillment_supplier, $order->fulfillment_ref]);
-        $this->assertCount(1, array_unique(array_map(fn (Request $request): string => $request['reference'], $this->requestsTo(self::TOP_UP))));
+        $this->deliver($order);
+
+        // The admin was told to look at Topix first, and that stays right for both answers.
+        $this->assertCount(1, $this->requestsTo(self::TOP_UP));
+        $this->assertSame(
+            [OrderStatus::ManualReview, 'delivery_unclear', $number],
+            [$order->status, $order->failure_reason, $order->fulfillment_ref],
+        );
+        Bus::assertDispatchedTimes(SendOrderTelegramNotificationJob::class, 1);
     }
 
-    public function test_a_refusal_keeps_the_claim_after_an_unclear_repeat(): void
+    /**
+     * @return array<string, array{bool, string|null}>
+     */
+    public static function answersToTheFirstWorker(): array
     {
-        $this->fakeTopix([self::TOP_UP => $this->openRequest()]);
-        $order = $this->paidOrder();
-        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
-
-        [, $refusal] = $this->answerInTurn($work, Http::failedConnection(), $work, $this->refusal(), firstEndsLast: true);
-        $this->app->make(FulfillmentService::class)->markSupplierFailed($order, $refusal);
-
-        $this->assertManualReview($order->refresh(), 'delivery_unclear', 'topix');
-    }
-
-    public function test_a_repeat_without_an_answer_brings_the_claim_back(): void
-    {
-        $this->fakeTopix([self::TOP_UP => $this->openRequest()]);
-        $order = $this->paidOrder();
-        $work = fn () => $this->app->make(TopixSupplierDriver::class)->fulfill(Order::findOrFail($order->id));
-
-        $this->answerInTurn($work, $this->refusal(), $work, Http::failedConnection());
-
-        $this->assertSame(['topix', null], [$order->fresh()->fulfillment_supplier, $order->fresh()->fulfillment_ref]);
+        return ['accepted' => [true, 'TPX-1'], 'refused' => [false, null]];
     }
 
     /**

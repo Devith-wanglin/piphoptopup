@@ -19,6 +19,7 @@ use App\Support\BusinessDay;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Validation\ValidationException;
 
 class AdminOrderService
 {
@@ -119,22 +120,28 @@ class AdminOrderService
      *
      * A completed order for a gift card gets a PIN from the stock. A failed one gives its reserved PIN back.
      *
+     * An order that the supplier may have delivered needs a note, so that the log says what the admin found there.
+     *
      * @return array{order_number: string, status: string, updated_at: string}
      *
      * @throws OrderNotFoundException
      * @throws InvalidStatusTransitionException
+     * @throws ValidationException
      * @throws PinOutOfStockException
      * @throws DeliveryUnavailableException
      */
     public function updateStatus(string $id, OrderStatus $status, ?string $note, int $adminId): array
     {
-        $order = DB::transaction(function () use ($id, $status): Order {
+        $order = DB::transaction(function () use ($id, $status, $note): Order {
             $order = Order::with(['game', 'package'])->whereKey($id)->lockForUpdate()->first()
                 ?? throw new OrderNotFoundException;
 
             if ($order->status !== OrderStatus::ManualReview
                 || ! in_array($status, [OrderStatus::Completed, OrderStatus::Failed], true)) {
                 throw new InvalidStatusTransitionException($order->status, $status);
+            }
+            if ($order->failure_reason === FulfillmentService::REASON_DELIVERY_UNCLEAR && blank($note)) {
+                throw ValidationException::withMessages(['note' => 'A note is required: say what our account at the supplier shows about this order.']);
             }
 
             $delivery = $status === OrderStatus::Completed ? $this->fulfillment->deliverByHand($order) : [];

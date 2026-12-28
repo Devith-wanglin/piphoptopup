@@ -14,15 +14,17 @@ use Closure;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\Cache;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesTopix;
-use Tests\Support\ReadsTelegramMessages;
+use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
 
 class TopixWebhookTest extends TestCase
 {
-    use CreatesOrders, FakesTopix, ReadsTelegramMessages, RefreshDatabase;
+    use CreatesOrders, FakesTopix, RefreshDatabase, RunsDeliveries;
 
     private const string REFERENCE = 'TOPUKH-TKH-20250101-0001-0123456789ab';
 
@@ -166,6 +168,191 @@ class TopixWebhookTest extends TestCase
         $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
         Bus::assertDispatched(fn (NotifyAdminJob $job): bool => $job->alert === AdminAlert::DeliveryUnclear);
         Bus::assertNotDispatched(SendOrderTelegramNotificationJob::class);
+    }
+
+    /**
+     * Topix and the admin have both delivered the order. Topix repeats a report, but one message is enough.
+     */
+    #[DataProvider('claimsOfAHandDelivery')]
+    public function test_the_admin_hears_once_that_an_order_completed_by_hand_was_delivered_too(?string $supplier, ?string $number): void
+    {
+        $this->order->update([
+            'status' => OrderStatus::Completed, 'failure_reason' => 'delivery_unclear', 'completed_at' => now(),
+            'fulfillment_supplier' => $supplier, 'fulfillment_ref' => $number,
+        ]);
+
+        foreach (range(1, 3) as $ignored) {
+            $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+        }
+
+        $this->assertSame([OrderStatus::Completed, null], [$this->order->fresh()->status, $this->order->fresh()->supplier_ref]);
+        $alert = Bus::dispatched(NotifyAdminJob::class)->sole();
+        $this->assertSame([AdminAlert::DeliveryUnclear, $number ?? self::REFERENCE], [$alert->alert, $alert->details['supplier_ref']]);
+        $this->assertStringContainsString('completed it by hand', $alert->details['reason']);
+    }
+
+    /**
+     * @return array<string, array{string|null, string|null}>
+     */
+    public static function claimsOfAHandDelivery(): array
+    {
+        return ['number known' => ['topix', 'TPX-1'], 'number lost' => ['topix', null], 'refused at first' => [null, null]];
+    }
+
+    /**
+     * The admin has read that nobody has the order, and may be delivering it right now.
+     */
+    public function test_the_admin_hears_that_a_refused_order_was_delivered_after_all(): void
+    {
+        $this->order->update([
+            'status' => OrderStatus::ManualReview, 'failure_reason' => 'supplier_failed', 'fulfillment_supplier' => null, 'fulfillment_ref' => null,
+        ]);
+
+        foreach (range(1, 2) as $ignored) {
+            $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+        }
+
+        $this->assertSame([OrderStatus::Completed, self::REFERENCE], [$this->order->fresh()->status, $this->order->fresh()->supplier_ref]);
+        $this->assertSame(AdminAlert::DeliveryUnclear, Bus::dispatched(NotifyAdminJob::class)->sole()->alert);
+    }
+
+    /**
+     * The report has changed the order, but the alert could not be queued. Topix gets a 500 and repeats the report.
+     *
+     * @param  array<string, mixed>  $state
+     */
+    #[DataProvider('unexpectedDeliveries')]
+    public function test_an_alert_that_could_not_be_queued_is_sent_with_the_next_report(array $state, OrderStatus $result): void
+    {
+        $this->order->update($state);
+
+        $this->withoutQueue(fn () => $this->sendTopixWebhook($this->payload('successful'))->assertStatus(500));
+        $columns = ['status', 'failure_reason', 'fulfillment_supplier', 'fulfillment_ref', 'supplier_ref', 'completed_at'];
+        $settled = $this->order->refresh()->only($columns);
+        $this->assertSame($result, $this->order->status);
+
+        foreach (range(1, 3) as $ignored) {
+            $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+        }
+
+        $this->assertEquals($settled, $this->order->fresh()->only($columns));
+        $this->assertSame(AdminAlert::DeliveryUnclear, Bus::dispatched(NotifyAdminJob::class)->sole()->alert);
+        $this->assertLessThanOrEqual(1, $this->order->fulfillmentAttempts()->count());
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, OrderStatus}>
+     */
+    public static function unexpectedDeliveries(): array
+    {
+        $refused = ['failure_reason' => 'supplier_failed', 'fulfillment_supplier' => null, 'fulfillment_ref' => null];
+
+        return [
+            'refused' => [['status' => OrderStatus::ManualReview, ...$refused], OrderStatus::Completed],
+            'completed by hand' => [['status' => OrderStatus::Completed, 'failure_reason' => 'delivery_unclear'], OrderStatus::Completed],
+            'completed by hand after a refusal' => [['status' => OrderStatus::Completed, ...$refused], OrderStatus::Completed],
+            'failed' => [['status' => OrderStatus::Failed, ...$refused], OrderStatus::Failed],
+        ];
+    }
+
+    /**
+     * Nobody could free the reservation of the alert, for example after a crash. The last report of Topix still counts.
+     */
+    public function test_an_alert_that_stays_reserved_is_sent_with_the_last_report(): void
+    {
+        $this->order->update(['status' => OrderStatus::Failed, 'failure_reason' => 'supplier_failed']);
+        Cache::swap(Mockery::mock(Cache::getFacadeRoot()));
+        Cache::shouldReceive('forget')->andThrow(new \RuntimeException('Redis is gone.'));
+
+        $this->withoutQueue(fn () => $this->sendTopixWebhook($this->payload('successful'))->assertStatus(500));
+        // Topix sends it again after 10 and 60 seconds, and stops after the first 200.
+        foreach ([10, 50] as $seconds) {
+            $this->travel($seconds)->seconds();
+            $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+            Bus::assertDispatchedTimes(NotifyAdminJob::class, 1);
+        }
+    }
+
+    /**
+     * Topix stops after the first 2xx. So whatever is broken, a 2xx without a queued alert loses it forever.
+     *
+     * @param  array<string, mixed>  $state
+     * @param  list<string>  $brokenCache  the calls of the cache that fail
+     */
+    #[DataProvider('outages')]
+    public function test_topix_never_gets_a_2xx_before_the_alert_is_queued(array $state, string $status, int $failingReports, array $brokenCache): void
+    {
+        $this->order->update($state);
+        $job = $status === 'successful' ? NotifyAdminJob::class : SendOrderTelegramNotificationJob::class;
+        Cache::swap(Mockery::mock(Cache::getFacadeRoot()));
+        foreach ($brokenCache as $method) {
+            Cache::shouldReceive($method)->andThrow(new \RuntimeException('Redis is gone.'));
+        }
+
+        foreach ([0, 10, 50] as $try => $seconds) {
+            $this->travel($seconds)->seconds();
+            $send = fn () => $this->sendTopixWebhook($this->payload($status));
+
+            if ($try < $failingReports) {
+                $this->withoutQueue(fn () => $send()->assertStatus(500));
+                Bus::assertNotDispatched($job);
+            } else {
+                $send()->assertStatus(200);
+                Bus::assertDispatchedTimes($job, 1);
+
+                return;
+            }
+        }
+    }
+
+    /**
+     * @return array<string, array{array<string, mixed>, string, int, list<string>}>
+     */
+    public static function outages(): array
+    {
+        $states = [
+            'refused' => [['status' => OrderStatus::ManualReview, 'failure_reason' => 'supplier_failed', 'fulfillment_supplier' => null, 'fulfillment_ref' => null], 'successful'],
+            'completed by hand' => [['status' => OrderStatus::Completed, 'failure_reason' => 'delivery_unclear'], 'successful'],
+            'failed' => [['status' => OrderStatus::Failed, 'failure_reason' => 'supplier_failed'], 'successful'],
+            'fails now' => [[], 'error'],
+            'cancelled during a review' => [['status' => OrderStatus::ManualReview, 'failure_reason' => 'delivery_unclear'], 'cancelled'],
+        ];
+        $cases = [];
+
+        foreach ($states as $name => [$state, $status]) {
+            $cases["{$name}, back after 10 seconds"] = [$state, $status, 1, []];
+            $cases["{$name}, back after 60 seconds"] = [$state, $status, 2, []];
+            $cases["{$name}, the cache cannot be written"] = [$state, $status, 1, ['put', 'forget']];
+            $cases["{$name}, no cache at all"] = [$state, $status, 2, ['get', 'put', 'add', 'forget']];
+        }
+
+        return $cases;
+    }
+
+    public function test_a_queued_alert_is_not_repeated_for_a_day(): void
+    {
+        $this->order->update(['status' => OrderStatus::Failed, 'failure_reason' => 'supplier_failed']);
+
+        foreach ([0, 60, 23 * 3600] as $seconds) {
+            $this->travel($seconds)->seconds();
+            $this->sendTopixWebhook($this->payload('successful'))->assertStatus(200);
+        }
+
+        Bus::assertDispatchedTimes(NotifyAdminJob::class, 1);
+    }
+
+    /**
+     * Telegram has sent the message already, so a repeated report says nothing new, also when the cache is empty.
+     */
+    public function test_a_failure_that_the_admin_has_read_is_not_repeated(): void
+    {
+        $this->sendTopixWebhook($this->payload('error'))->assertStatus(200);
+        $this->order->refresh()->update(['telegram_fulfillment_notified_at' => now()]);
+        Cache::flush();
+
+        $this->sendTopixWebhook($this->payload('error'))->assertStatus(200);
+
+        Bus::assertDispatchedTimes(SendOrderTelegramNotificationJob::class, 1);
     }
 
     /**

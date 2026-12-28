@@ -18,6 +18,7 @@ use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
 use App\Services\Suppliers\TopixCatalog;
+use App\Services\Suppliers\TopixService;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -38,12 +39,15 @@ class FulfillmentService
         private readonly RobloxPinDriver $robloxPins,
         private readonly PinStockService $pins,
         private readonly OrderNotificationService $notifications,
+        private readonly AlertQueue $alerts,
     ) {}
 
     /**
-     * Deliver a paid order. Safe to run again: an order that is not paid or processing is left alone.
+     * Deliver a paid order. Safe to run again: an order that is not paid or processing is never delivered. But when it waits
+     * for an admin, and the worker that gave up could not queue its message, this queues it.
      *
      * @throws SupplierException
+     * @throws Throwable when that message cannot be queued, so the job tries again
      */
     public function fulfill(Order $order): void
     {
@@ -51,6 +55,11 @@ class FulfillmentService
 
         if ($started === null) {
             Log::info('order.fulfill.skipped', ['order_number' => $order->order_number]);
+            $order->refresh();
+
+            if ($order->status === OrderStatus::ManualReview) {
+                $this->alerts->failure($order);
+            }
 
             return;
         }
@@ -130,9 +139,10 @@ class FulfillmentService
             // The admin must hear about the order, whatever goes wrong here.
             && rescue(fn (): bool => $settle($flagged), false);
 
-        // Sent after the commit, so that a queue problem cannot undo the status change.
+        // After the commit, so that a queue problem cannot undo the status change. The next report of the supplier queues a
+        // message that is lost here.
         if (! $isSettled) {
-            $this->notifications->deliveryFailed($flagged);
+            rescue(fn () => $this->alerts->failure($flagged));
         }
     }
 
@@ -141,7 +151,8 @@ class FulfillmentService
      *
      * An order that waits for an admin is completed too, because nobody knew whether the supplier had it.
      *
-     * The report has no gift card code. So this asks for it first, and an order without its code stays open.
+     * The report has no gift card code. So this asks for it first, and an order without its code stays open. The question
+     * needs the number of the order at the supplier. Without it, an admin has to look for the code there.
      *
      * @param  string|null  $supplierRef  the short reference for the customer when it is not the supplier's order ID
      * @param  string|null  $costUsd  the real price of the order; without it the planned cost of the package is used
@@ -151,6 +162,12 @@ class FulfillmentService
      */
     public function completeReported(Order $order, ?string $supplierRef = null, ?string $costUsd = null): bool
     {
+        if ($order->package->isGiftCard() && $this->isOpen($order) && $order->fulfillment_ref === null) {
+            $this->flagDeliveredCard($order);
+
+            return false;
+        }
+
         $pinRef = $order->package->isGiftCard() && $this->isOpen($order)
             ? $this->robloxPins->fulfill($order)['supplier_ref']
             : null;
@@ -183,15 +200,7 @@ class FulfillmentService
             return [$fresh, true];
         });
 
-        // Somebody has read that this order failed, so the admin may be about to pay the money back.
-        if ($fresh->status === OrderStatus::Failed) {
-            NotifyAdminJob::dispatch(AdminAlert::DeliveryUnclear, [
-                'order_number' => $fresh->order_number,
-                'reason' => 'The supplier says that this failed order was delivered.',
-                'supplier' => $fresh->fulfillment_supplier,
-                'supplier_ref' => $fresh->fulfillment_ref ?? $fresh->fulfillment_request_ref,
-            ]);
-        }
+        $this->alertIfUnexpected($fresh);
 
         return $isCompleted;
     }
@@ -203,16 +212,18 @@ class FulfillmentService
      * An order that waits for an admin stays there, because the admin may be delivering it by hand right now.
      *
      * @return bool whether this has changed the order
+     *
+     * @throws Throwable when the admin could not be told, so the supplier must repeat the report
      */
     public function failReported(Order $order, string $report): bool
     {
-        $failed = DB::transaction(function () use ($order, $report): ?Order {
+        [$fresh, $isChanged] = DB::transaction(function () use ($order, $report): array {
             $fresh = $this->lock($order);
             $isWithAdmin = $fresh->status === OrderStatus::ManualReview
                 && $fresh->failure_reason === self::REASON_DELIVERY_UNCLEAR;
 
             if (! $this->isInProgress($fresh) && ! $isWithAdmin) {
-                return null;
+                return [$fresh, false];
             }
 
             $this->recordFailure($fresh, $report);
@@ -223,14 +234,12 @@ class FulfillmentService
                 'telegram_fulfillment_notified_at' => null,
             ]);
 
-            return $fresh;
+            return [$fresh, true];
         });
 
-        if ($failed !== null) {
-            $this->notifications->deliveryFailed($failed);
-        }
+        $this->alertAboutFailure($fresh);
 
-        return $failed !== null;
+        return $isChanged;
     }
 
     private function failureReason(Order $order, ?Throwable $exception): string
@@ -305,7 +314,8 @@ class FulfillmentService
         return [
             'supplier_ref' => $result['supplier_ref'],
             'fulfillment_method' => $order->package->delivery_type,
-            'fulfillment_supplier' => $order->fulfillment_supplier
+            // Not from the settings when it was sent before, because they may have changed since.
+            'fulfillment_supplier' => $order->boundSupplier()
                 ?? (string) ($order->package->isGiftCard()
                     ? config('services.roblox.pin_driver')
                     : $this->supplier->supplierNameFor($order->package)),
@@ -327,11 +337,12 @@ class FulfillmentService
      */
     private function complete(Order $order, array $delivery): void
     {
-        DB::transaction(function () use ($order, $delivery): void {
+        $settled = DB::transaction(function () use ($order, $delivery): ?Order {
             $fresh = $this->lock($order);
 
-            if ($fresh->status === OrderStatus::Completed) {
-                return;
+            // The money of a failed order may be on its way back, so only an admin can decide.
+            if (in_array($fresh->status, [OrderStatus::Completed, OrderStatus::Failed], true)) {
+                return $fresh;
             }
 
             $fresh->update([
@@ -339,7 +350,7 @@ class FulfillmentService
                 'status' => OrderStatus::Completed,
                 'failure_reason' => $this->reasonAfterDelivery($fresh),
                 'completed_at' => now(),
-                // An order that has failed in the meantime is completed too, and the admin may have a message about that.
+                // An order that went to an admin in the meantime is completed too, and the admin may have a message about that.
                 'telegram_fulfillment_notified_at' => null,
             ]);
 
@@ -349,7 +360,105 @@ class FulfillmentService
             }
 
             $this->notifications->delivered($fresh);
+
+            return null;
         });
+
+        if ($settled !== null) {
+            $this->alertIfUnexpected($settled);
+        }
+    }
+
+    /**
+     * Topix says that it has delivered a gift card, but we do not have the number that is needed to ask for the code. The
+     * order must not be sent again to get it. While our request is still open, the report fails, so that Topix repeats it.
+     *
+     * @throws DeliveryPendingException
+     */
+    private function flagDeliveredCard(Order $order): void
+    {
+        $flagged = DB::transaction(function () use ($order): Order {
+            $fresh = $this->lock($order);
+
+            // An admin has settled it since the report was read.
+            if (! $this->isOpen($fresh)) {
+                return $fresh;
+            }
+
+            if ($this->isInProgress($fresh) || $fresh->fulfillment_ref !== null) {
+                throw new DeliveryPendingException("TIMEOUT: the number of order {$fresh->order_number} at the supplier is not saved yet.");
+            }
+
+            // Topix may have refused the card at first. Now it must not look as if nobody had it.
+            $fresh->update([
+                'fulfillment_supplier' => $fresh->fulfillment_supplier ?: TopixService::SUPPLIER,
+                'failure_reason' => self::REASON_DELIVERY_UNCLEAR,
+            ]);
+
+            return $fresh;
+        });
+
+        if (! $this->isOpen($flagged)) {
+            $this->alertIfUnexpected($flagged);
+
+            return;
+        }
+
+        $this->alertLateDelivery($flagged, 'The supplier has delivered this gift card. Take the code from our account there and send it to the customer.');
+    }
+
+    /**
+     * The admin was told that nobody has this order, and then the supplier has delivered it. The order keeps the reason of
+     * the review, so a repeated report can still send an alert that could not be queued the first time.
+     */
+    public function isDeliveredAfterRefusal(Order $order): bool
+    {
+        return $order->status === OrderStatus::Completed
+            && $order->supplier_ref !== null
+            && ! in_array($order->failure_reason, [null, self::REASON_DELIVERY_UNCLEAR], true);
+    }
+
+    /**
+     * The supplier has delivered an order that was settled or refused before. Only an order that was completed by hand has
+     * no `supplier_ref`, so a repeated report about a normal delivery says nothing new.
+     */
+    private function alertIfUnexpected(Order $order): void
+    {
+        if ($order->status === OrderStatus::Failed) {
+            $this->alertLateDelivery($order, 'The supplier says that this failed order was delivered.');
+        } elseif ($order->status === OrderStatus::Completed && $order->supplier_ref === null) {
+            $this->alertLateDelivery($order, 'The supplier has delivered this order, but an admin completed it by hand. It may be delivered twice.');
+        } elseif ($this->isDeliveredAfterRefusal($order)) {
+            $this->alertLateDelivery($order, 'The supplier has delivered this order after all. Do not deliver it again or pay the money back.');
+        }
+    }
+
+    /**
+     * Usually one message per order and day, because suppliers repeat their reports. When the message cannot be queued,
+     * this throws, and the next report tries again. A queued message can still fail to reach Telegram.
+     */
+    private function alertLateDelivery(Order $order, string $reason): void
+    {
+        $details = [
+            'order_number' => $order->order_number,
+            'reason' => $reason,
+            'supplier' => $order->fulfillment_supplier,
+            'supplier_ref' => $order->fulfillment_ref ?? $order->fulfillment_request_ref,
+        ];
+        Log::critical('supplier.late_delivery', $details);
+
+        $this->alerts->once($order, "supplier.late_delivery.{$order->id}", new NotifyAdminJob(AdminAlert::DeliveryUnclear, $details));
+    }
+
+    /**
+     * The supplier has reported a failure, and the admin has to pay the money back. A repeated report queues a message that
+     * could not be queued before. An order that an admin has set to failed needs none.
+     */
+    private function alertAboutFailure(Order $order): void
+    {
+        if ($order->status === OrderStatus::ManualReview || $order->failure_reason === self::REASON_SUPPLIER_FAILED) {
+            $this->alerts->failure($order);
+        }
     }
 
     /**

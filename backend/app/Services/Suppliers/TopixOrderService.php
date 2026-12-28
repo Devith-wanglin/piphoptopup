@@ -16,6 +16,7 @@ use App\Services\Orders\FulfillmentService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Reads what became of the orders that Topix has accepted. Topix calls our webhook. Until it does, we ask every few
@@ -50,7 +51,8 @@ class TopixOrderService
      * The caller must have checked the signature.
      *
      * @throws OrderNotFoundException
-     * @throws SupplierException when the code of a gift card is not there yet. Topix sends a webhook again that fails
+     * @throws Throwable when the code of a gift card is not there yet, or an alert could not be queued. Topix sends a
+     *                   webhook again that fails
      */
     public function handleWebhook(string $reference, string $status, ?string $message): void
     {
@@ -96,6 +98,10 @@ class TopixOrderService
                 $summary['errors']++;
                 $isTopixAvailable = $e instanceof PermanentSupplierException || $e instanceof DeliveryReportedLaterException;
                 Log::warning('topix.poll.failed', ['order_number' => $order->order_number, 'error' => $e->getMessage()]);
+            } catch (Throwable $e) {
+                // For example an alert that could not be queued. The other orders do not have to wait for that.
+                $summary['errors']++;
+                report($e);
             }
 
             if ($isSettled) {

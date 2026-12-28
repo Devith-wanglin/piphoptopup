@@ -27,6 +27,8 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
   const takesPin = status === 'completed' && order.delivery_type === 'pin_stock' && !isRobuxCardSku(order.primary_sku);
+  // The supplier may have delivered it, so the log must say what the admin found there.
+  const needsNote = order.failure_reason === 'delivery_unclear';
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -59,7 +61,8 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
           <Field
             as="textarea"
             id="note"
-            label={kmAdmin.review.note}
+            label={needsNote ? kmAdmin.review.noteUnclear : kmAdmin.review.note}
+            required={needsNote}
             rows={3}
             maxLength={500}
             value={note}
@@ -72,7 +75,7 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
           <Button size="small" variant="secondary" disabled={isSaving} onClick={onClose}>
             {kmAdmin.common.cancel}
           </Button>
-          <Button type="submit" size="small" isLoading={isSaving}>
+          <Button type="submit" size="small" disabled={needsNote && !note.trim()} isLoading={isSaving}>
             {TEXTS[status].confirm}
           </Button>
         </div>

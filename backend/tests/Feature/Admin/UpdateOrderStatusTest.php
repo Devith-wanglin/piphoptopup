@@ -146,6 +146,39 @@ class UpdateOrderStatusTest extends TestCase
     }
 
     /**
+     * The supplier may have delivered the order, so the log must say what the admin found there.
+     */
+    #[DataProvider('decisions')]
+    public function test_an_unclear_order_is_settled_only_with_a_note(string $status): void
+    {
+        $order = $this->createOrder(['status' => OrderStatus::ManualReview, 'failure_reason' => 'delivery_unclear', 'fulfillment_supplier' => 'topix']);
+        $before = $order->refresh()->getAttributes();
+
+        foreach ([[], ['note' => null], ['note' => ''], ['note' => '   ']] as $note) {
+            $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => $status, ...$note])
+                ->assertStatus(400)
+                ->assertJsonPath('error.code', 'VALIDATION_FAILED')
+                ->assertJsonStructure(['error' => ['details' => ['note']]]);
+        }
+        $this->assertSame($before, $order->refresh()->getAttributes());
+
+        $log = Log::spy();
+        $this->patchJson("/api/admin/orders/{$order->id}/status", ['status' => $status, 'note' => 'Not in our Topix account'])->assertStatus(200);
+
+        $this->assertSame($status, $order->refresh()->status->value);
+        $log->shouldHaveReceived('info')->once()->withArgs(fn (string $event, array $context): bool => $event === 'admin.order.status_changed'
+            && [$context['note'], $context['admin_id']] === ['Not in our Topix account', $this->admin->id]);
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function decisions(): array
+    {
+        return ['completed' => ['completed'], 'failed' => ['failed']];
+    }
+
+    /**
      * @param  array<string, mixed>  $body
      */
     #[DataProvider('invalidBodies')]

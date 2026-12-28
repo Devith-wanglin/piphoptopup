@@ -6,6 +6,8 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
+use App\Services\Suppliers\LimbloxService;
+use App\Services\Suppliers\TopixService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -77,6 +79,21 @@ class Order extends Model
     public function idempotencyKey(): string
     {
         return $this->order_number.'-'.substr(hash('sha256', (string) $this->public_token), 0, 12);
+    }
+
+    /**
+     * The only supplier that may get this order. After a refusal `fulfillment_supplier` is empty, but the reference that was
+     * sent stays: Limblox gets a UUID, and Topix the only other kind.
+     *
+     * @return string|null null when no supplier with a reference of ours has got the order
+     */
+    public function boundSupplier(): ?string
+    {
+        return $this->fulfillment_supplier ?: match (true) {
+            $this->fulfillment_request_ref === null => null,
+            Str::isUuid($this->fulfillment_request_ref) => LimbloxService::SUPPLIER,
+            default => TopixService::SUPPLIER,
+        };
     }
 
     /**

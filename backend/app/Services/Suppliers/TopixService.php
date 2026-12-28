@@ -112,11 +112,12 @@ class TopixService
     /**
      * Order a top-up. The price is taken from our balance at once.
      *
-     * Topix accepts a reference only once. So a second call with the same reference orders nothing: it returns the order
-     * that Topix already has, with its status. That makes it safe to try again when an answer got lost.
+     * The documentation says that Topix accepts a reference only once, and answers a repeat with 409 and the order that it
+     * already has. That order counts only when Topix confirms that it has our reference. Do not rely on it to try again:
+     * nobody has verified it with the real API.
      *
      * @param  string  $denom  a key of getDenominations(), exactly as it is there
-     * @param  string  $reference  up to 100 characters, and the same one every time that this order is sent
+     * @param  string  $reference  up to 100 characters, and never the one of another order
      * @return array{order_id: string, reference: string, order_status: string, is_duplicate: bool}
      *
      * @throws SupplierException when it is not clear whether Topix has the order. A PermanentSupplierException says that
@@ -140,7 +141,7 @@ class TopixService
         return [
             'order_id' => $orderId,
             'reference' => $reference,
-            'order_status' => $isDuplicate ? $this->statusOf($orderId) : TopixOrderStatus::Pending->value,
+            'order_status' => $isDuplicate ? $this->statusOfOurOrder($orderId, $reference) : TopixOrderStatus::Pending->value,
             'is_duplicate' => $isDuplicate,
         ];
     }
@@ -159,15 +160,22 @@ class TopixService
     }
 
     /**
-     * Topix has the order, so a problem with this question must not look like a problem with the order.
+     * The order of another customer must never complete ours. Every problem here means that nobody knows whether Topix has
+     * our order, and never that it was refused.
+     *
+     * @throws SupplierException
      */
-    private function statusOf(string $orderId): string
+    private function statusOfOurOrder(string $orderId, string $reference): string
     {
         try {
-            return $this->trackOrder($orderId)['order_status'];
-        } catch (SupplierException) {
-            return TopixOrderStatus::Pending->value;
+            $answer = $this->trackOrder($orderId);
+        } catch (SupplierException $e) {
+            throw new SupplierException("UNKNOWN: topix names {$orderId} for {$reference}, but we could not check it ({$e->getMessage()})", previous: $e);
         }
+
+        return $this->text($answer['reference'] ?? null) === $reference
+            ? $answer['order_status']
+            : throw new SupplierException("UNKNOWN: topix names {$orderId} for {$reference}, but that order does not have this reference.");
     }
 
     /**

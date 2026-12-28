@@ -41,6 +41,14 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
      */
     private const array PENDING_TAGS = ['OrderInProgress', 'RateLimited'];
 
+    /**
+     * Limblox has clearly placed nothing. After any other error, it may have the order.
+     */
+    private const array REFUSAL_TAGS = [
+        'InvalidInput', 'InsufficientBalance', 'RecipientNotFound', 'OrderNotFound', 'ResourceNotFound', 'PriceAboveMaxRate',
+        'NoEligibleRoute', 'OrderRefused',
+    ];
+
     public function __construct(
         private readonly SupplierClient $client,
         private readonly LimbloxService $limblox,
@@ -175,8 +183,7 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
 
         $tag = is_string($answer['_tag'] ?? null) ? $answer['_tag'] : null;
 
-        // Limblox has the order, or may have it.
-        if ($tag === null || $tag === 'IdempotencyConflict' || in_array($tag, self::PENDING_TAGS, true)) {
+        if (! in_array($tag, self::REFUSAL_TAGS, true)) {
             $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
         }
 
@@ -195,8 +202,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             throw new SupplierException('UNKNOWN: limblox answered without an order or an error tag.');
         }
 
-        // Nothing was placed: InvalidInput, InsufficientBalance, RecipientNotFound, OrderNotFound, ResourceConflict,
-        // PriceAboveMaxRate, NoEligibleRoute, OrderRefused, or an answer that nobody knows.
+        if (! in_array($tag, self::REFUSAL_TAGS, true)) {
+            throw new PermanentSupplierException(
+                "UNKNOWN: limblox did not clearly refuse the order ({$this->describe($answer)}). Check the order at Limblox before anything else.",
+            );
+        }
+
         if ($isFirstTry) {
             $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
         }

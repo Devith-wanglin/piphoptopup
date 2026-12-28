@@ -79,9 +79,11 @@ class SmileOneService implements SupplierInterface
         $driver = $this->driverFor($order->package);
         $name = $this->supplierNameFor($order->package);
 
-        // The supplier of an order was changed after this order was sent. The old supplier may still deliver it.
-        if ($order->fulfillment_supplier !== null && $order->fulfillment_supplier !== $name) {
-            throw new PermanentSupplierException("UNKNOWN: this order was already sent to {$order->fulfillment_supplier}.");
+        $bound = $order->boundSupplier();
+
+        // The supplier in the settings was changed after this order was sent. The old supplier may still deliver it.
+        if ($bound !== null && $bound !== $name) {
+            throw new PermanentSupplierException("UNKNOWN: this order was already sent to {$bound}.");
         }
 
         $result = $driver->fulfill($order);
