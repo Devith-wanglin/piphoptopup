@@ -16,10 +16,10 @@ describe('admin menu', () => {
     openAdmin('/admin/orders', ANSWERS);
     const menu = await screen.findByRole('navigation', { name: kmAdmin.nav.label });
 
-    const { overview, alerts, commerce, inventory, finance, orders, packages, reports, stock, stockHistory, suppliers } = kmAdmin.nav;
+    const { overview, actionCenter, alerts, commerce, inventory, finance, orders, packages, reports, stock, stockHistory, suppliers } = kmAdmin.nav;
     const links = (group) => within(within(menu).getByRole('list', { name: group })).getAllByRole('link');
     expect([overview, commerce, inventory, finance].map((group) => links(group).map((link) => link.textContent))).toEqual([
-      [alerts],
+      [actionCenter, alerts],
       [orders, packages],
       [stock, stockHistory, 'Roblox PIN', suppliers],
       [reports],
@@ -39,6 +39,21 @@ describe('admin menu', () => {
     const plain = await screen.findByRole('link', { name: kmAdmin.nav.alerts });
     await waitFor(() => expect(plain.textContent).toBe(kmAdmin.nav.alerts));
     expect(screen.queryByRole('link', { name: `${kmAdmin.nav.alerts} ${kmAdmin.alerts.badge(0)}` })).toBeNull();
+  });
+
+  it('shows the number of actionable issues on Action Center, and nothing at zero', async () => {
+    const summary = (active) =>
+      ok({ data: { active, open: active, acknowledged: 0, by_severity: { CRITICAL: active, HIGH: 0, MEDIUM: 0, LOW: 0 }, by_item_type: { alert: active, order: 0 }, by_type: {} } });
+    const first = openAdmin('/admin/orders', { ...ANSWERS, 'GET /action-center/summary': [summary(5)] });
+    const withBadge = await screen.findByRole('link', { name: `${kmAdmin.nav.actionCenter} ${kmAdmin.actionCenter.badge(5)}` });
+    expect(withBadge.textContent).toBe(`${kmAdmin.nav.actionCenter}5`);
+    expect(first.requestsTo('GET /action-center/summary').length).toBeGreaterThanOrEqual(1);
+    cleanup();
+
+    openAdmin('/admin/orders', { ...ANSWERS, 'GET /action-center/summary': [summary(0)] });
+    const plain = await screen.findByRole('link', { name: kmAdmin.nav.actionCenter });
+    await waitFor(() => expect(plain.textContent).toBe(kmAdmin.nav.actionCenter));
+    expect(screen.queryByRole('link', { name: `${kmAdmin.nav.actionCenter} ${kmAdmin.actionCenter.badge(0)}` })).toBeNull();
   });
 
   it('opens as a window on small screens, and closes when a page is chosen', async () => {

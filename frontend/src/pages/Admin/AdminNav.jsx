@@ -1,4 +1,4 @@
-import { ActivityIcon, BellRingIcon, ChartColumnIcon, HistoryIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
+import { ActivityIcon, BellRingIcon, ChartColumnIcon, ClipboardListIcon, HistoryIcon, LogOutIcon, PackageIcon, ReceiptTextIcon, TicketIcon, TruckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
@@ -11,7 +11,10 @@ import { clearAdminSession } from '../../utils/adminSession';
 const GROUPS = [
   {
     label: kmAdmin.nav.overview,
-    links: [{ to: '/admin/alerts', label: kmAdmin.nav.alerts, Icon: BellRingIcon }],
+    links: [
+      { to: '/admin/action-center', label: kmAdmin.nav.actionCenter, Icon: ClipboardListIcon },
+      { to: '/admin/alerts', label: kmAdmin.nav.alerts, Icon: BellRingIcon },
+    ],
   },
   {
     label: kmAdmin.nav.commerce,
@@ -38,7 +41,7 @@ const ITEM_CLASS =
 /**
  * The menu and the account, for the sidebar of large screens and the sheet of small ones.
  */
-export default function AdminNav({ onNavigate, alertCount = 0 }) {
+export default function AdminNav({ onNavigate, alertCount = 0, actionCount = 0 }) {
   const session = useAdminSession();
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -57,7 +60,8 @@ export default function AdminNav({ onNavigate, alertCount = 0 }) {
             <p className="px-3 pb-1 text-xs font-semibold text-muted-foreground">{label}</p>
             <ul aria-label={label} className="flex flex-col gap-1">
               {links.map(({ to, label: linkLabel, Icon }) => {
-                const count = to === '/admin/alerts' && alertCount > 0 ? alertCount : 0;
+                const count = to === '/admin/alerts' ? alertCount : (to === '/admin/action-center' ? actionCount : 0);
+                const badgeText = count > 0 ? (to === '/admin/action-center' ? kmAdmin.actionCenter.badge(count) : kmAdmin.alerts.badge(count)) : '';
 
                 return (
                   <li key={to}>
@@ -66,7 +70,7 @@ export default function AdminNav({ onNavigate, alertCount = 0 }) {
                       // The history is a page of its own, although its address starts like the one of the stock.
                       end={to === '/admin/inventory'}
                       onClick={onNavigate}
-                      aria-label={count > 0 ? `${linkLabel} ${kmAdmin.alerts.badge(count)}` : undefined}
+                      aria-label={count > 0 ? `${linkLabel} ${badgeText}` : undefined}
                       className={({ isActive }) =>
                         cn(ITEM_CLASS, isActive && 'bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground')
                       }

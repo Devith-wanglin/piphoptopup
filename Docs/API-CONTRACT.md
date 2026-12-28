@@ -73,6 +73,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `SYNC_IN_PROGRESS` | 409 | admin: the stock of this supplier is being checked already (see 5.11) |
 | `ALERT_NOT_FOUND` | 404 | admin: this alert does not exist (see 5.12) |
 | `ALERT_STATE_INVALID` | 409 | admin: the alert is already resolved or suppressed, so it cannot be acknowledged or resolved again (see 5.12) |
+| `ISSUE_NOT_FOUND` | 404 | admin: this issue does not exist in the Action Center, or the order is no longer actionable (see 5.13) |
+| `ISSUE_STATE_INVALID` | 409 | admin: the issue is already resolved or suppressed, so it cannot be acknowledged or resolved again (see 5.13) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin |
@@ -1675,6 +1677,89 @@ PATCH /admin/alerts/{id}/resolve
 - Every acknowledgement and resolution writes a row to `admin_audit_logs` (`alert.acknowledged`, `alert.resolved`, with the admin and the values before and after). Automatic openings and resolutions by the system write `alert.auto_resolved` with no admin.
 - Neither action changes an order, a payment or a supplier delivery.
 
+### 5.13 Action Center
+One operational feed of active alerts (`OPEN`, `ACKNOWLEDGED`) and orders that need an admin, with internal notes and a timeline. **It never changes an order, a payment or a supplier delivery.** An order status, a payment problem or a supplier binding only changes by the explicit order actions of 5.4 and 5.5.
+
+Item types:
+- **Alert** (`item_type: alert`, id `alert-{id}`): every alert of 5.12.
+- **Order** (`item_type: order`, id `order-{id}`): an order with `payment_mismatch_flag` (`order_payment_mismatch`, `HIGH`), or in `manual_review` (`order_manual_review`; `CRITICAL` when `failure_reason` is `delivery_unclear`, otherwise `HIGH`), or `paid`/`processing` for longer than `INVENTORY_STUCK_ORDER_MINUTES` without an active alert linked to it (`order_unresolved_delivery`, `CRITICAL`). An order that has an active alert (`order_stuck`) appears only as that alert.
+
+Issue status: `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `SUPPRESSED` (alerts), and for an order issue the last acknowledgement or resolution (no action yet = `OPEN`). A new issue type of the same order starts `OPEN` again (for example, after a payment mismatch is settled, the order is still in `manual_review`). `title`, `description` and `next_step` are Khmer texts from the server. `age_minutes` is the live age since `detected_at` (alerts: `detected_at`; order issues: `updated_at`, or `paid_at` for an unresolved delivery).
+
+```
+GET /admin/action-center/summary
+```
+**Success 200:**
+```json
+{
+  "data": {
+    "active": 5, "open": 3, "acknowledged": 2,
+    "by_severity": { "CRITICAL": 1, "HIGH": 2, "MEDIUM": 1, "LOW": 1 },
+    "by_item_type": { "alert": 3, "order": 2 },
+    "by_type": { "out_of_stock": 1, "order_manual_review": 1 }
+  }
+}
+```
+`active` counts unresolved issues (`OPEN` and `ACKNOWLEDGED`).
+
+```
+GET /admin/action-center/issues?status=&severity=&item_type=&q=&page=1&per_page=20
+```
+- `status`: `ACTIVE` (default), `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `SUPPRESSED`, `ALL`.
+- `severity`: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`. `item_type`: `alert`, `order`. `q`: order number, player, package, SKU, product code, supplier or title.
+- Order: severity first (`CRITICAL` to `LOW`), then the oldest first.
+**Success 200:** `{ "data": [ Issue ], "meta": { "current_page", "per_page", "total", "last_page" } }`.
+```json
+{
+  "id": "alert-12",
+  "item_type": "alert",
+  "type": "out_of_stock",
+  "severity": "HIGH",
+  "status": "OPEN",
+  "title": "អស់ពីស្តុក",
+  "description": "…",
+  "next_step": "…",
+  "detected_at": "2026-12-28T12:00:00Z",
+  "age_minutes": 32,
+  "supplier": "limblox",
+  "package": { "id": 40, "name": "100 Robux", "game": "roblox", "primary_sku": "robux_viaid:100" },
+  "supplier_product": { "id": 3, "product_code": "instant_transfer", "is_shared_pool": true },
+  "order": null,
+  "context": { "supplier": "limblox", "product_code": "instant_transfer", "status": "OUT_OF_STOCK", "reason": "shared_pool", "quantity": 0, "is_shared_pool": true },
+  "acknowledged_at": null, "acknowledged_by": null,
+  "resolved_at": null, "resolved_by": null, "resolution_note": null,
+  "notes_count": 0
+}
+```
+- For an order issue, `package` and `order` are set, `supplier_product` is `null`, and `context` has `order_number`, `order_status`, `failure_reason`, `payment_mismatch_flag`, `paid_at` and `fulfillment_supplier`.
+
+```
+GET /admin/action-center/issues/{issue}
+```
+**Success 200:** the issue as in the list, plus `timeline`: oldest first, entries `{ "id", "kind", "actor", "body", "created_at" }`. `kind` is `opened`, `note`, `acknowledged`, `resolved` or `auto_resolved`; `actor` is the admin name or `ប្រព័ន្ធ`; `body` is the note or resolution note. It combines internal notes (`admin_issue_notes`), alert transitions and `admin_audit_logs`.
+**Errors:** 404 `ISSUE_NOT_FOUND`.
+
+```
+POST /admin/action-center/issues/{issue}/notes
+```
+**Request** `{ "body": "Called the supplier." }`: `body` is required, at most 2000 characters.
+**Success 201:** `{ "data": <issue detail> }`. Writes `admin_issue_notes` and `admin_audit_logs` (`issue.note_added`). A note is allowed on a resolved issue too.
+
+```
+PATCH /admin/action-center/issues/{issue}/acknowledge
+```
+No body. **Success 200:** `{ "data": <issue detail> }` with status `ACKNOWLEDGED`. Acknowledging twice returns the same issue. For an alert it is the acknowledgement of 5.12.
+**Errors:** 400 `VALIDATION_FAILED`, 404 `ISSUE_NOT_FOUND`, 409 `ISSUE_STATE_INVALID`.
+
+```
+PATCH /admin/action-center/issues/{issue}/resolve
+```
+**Request** `{ "note": "Checked with the supplier." }`: `note` is required, at most 500 characters.
+**Success 200:** `{ "data": <issue detail> }` with status `RESOLVED`, `resolved_at`, `resolved_by` and `resolution_note`. For an alert it is the resolution of 5.12 together with the note.
+**Errors:** 400 `VALIDATION_FAILED`, 404 `ISSUE_NOT_FOUND`, 409 `ISSUE_STATE_INVALID`.
+- Every acknowledgement and resolution of an order issue writes `admin_issue_notes` (with `action` `acknowledged` or `resolved` and safe metadata) and `admin_audit_logs` (`issue.acknowledged`, `issue.resolved`). For an alert it is `alert.acknowledged` and `alert.resolved`.
+- **No order, transaction or supplier field changes** by any Action Center action. The response never contains a key or a token.
+
 ---
 
 ## 6. Postman Collection Structure
@@ -1723,6 +1808,8 @@ TopUpKH/
 │       ├── Refresh Stock (limblox)
 │       ├── Alert Summary
 │       ├── List Alerts
+│       ├── Action Center Summary
+│       ├── Action Center Issues
 │       ├── List Mappings (unverified)
 │       ├── Logout
 │       └── List Orders (after logout)
@@ -2046,6 +2133,7 @@ sequenceDiagram
 | v1.10 | 2026-12-28 | 3 | Stock Monitoring and History in the admin API (5.11), with the error codes `SUPPLIER_NOT_FOUND` and `SYNC_IN_PROGRESS`, and the setting `INVENTORY_SYNC_ENABLED`. Nothing changes for customers |
 | v1.11 | 2026-12-28 | 3 | Customer out-of-stock protection (`INVENTORY_GUARD`, 7.1). New error codes `OUT_OF_STOCK` (409) and `SUPPLIER_CHECK_UNAVAILABLE` (503), and `failure_reason` `supplier_check_unavailable`. A Limblox quote with `no_stock` answers 409 `OUT_OF_STOCK`; a failed quote or price list answers 503 `SUPPLIER_CHECK_UNAVAILABLE` instead of `DELIVERY_UNAVAILABLE` |
 | v1.12 | 2026-12-28 | 3 | Durable alerts for stock, supplier health, stock checks, stuck orders and Telegram delivery, in the admin API (5.12), with the error codes `ALERT_NOT_FOUND` (404) and `ALERT_STATE_INVALID` (409), and the settings `INVENTORY_ALERT_COOLDOWN_MINUTES` and `INVENTORY_STUCK_ORDER_MINUTES`. Nothing changes for customers |
+| v1.13 | 2026-12-28 | 3 | Action Center for the admin panel (5.13): one feed of active alerts and actionable orders, with internal notes and a timeline, with the error codes `ISSUE_NOT_FOUND` (404) and `ISSUE_STATE_INVALID` (409). Nothing changes for customers |
 
 ---
 
@@ -2073,6 +2161,7 @@ sequenceDiagram
 | **Section 5.10** | អ្នកផ្គត់ផ្គង់ និងទំនិញដែលត្រូវនឹងកញ្ចប់នីមួយៗ |
 | **Section 5.11** | ពិនិត្យស្តុក ប្រវត្តិស្តុក និងការពិនិត្យដោយដៃ |
 | **Section 5.12** | ការជូនដំណឹងដែលរក្សាទុក ការផ្ញើតាម Telegram និងការទទួលស្គាល់ ឬដោះស្រាយ |
+| **Section 5.13** | មជ្ឈមណ្ឌលសកម្មភាព (Action Center)៖ បញ្ហាទាំងអស់ក្នុងកន្លែងតែមួយ កំណត់ចំណាំ និងប្រវត្តិ |
 | **Section 6** | Postman collection structure ពេញលេញ (all phases + errors) |
 | **Section 7.1** | អ្នកផ្គត់ផ្គង់ (Topix, FazerCards, The Nexus, Smile.one)៖ ការកំណត់ក្នុង `.env` និង SKU |
 | **Section 8–9** | Sequence diagrams សម្រាប់ Phase 1 និង Phase 3 |

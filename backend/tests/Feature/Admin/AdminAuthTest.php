@@ -95,7 +95,7 @@ class AdminAuthTest extends TestCase
     public function test_every_admin_route_needs_an_admin_token(): void
     {
         $routes = $this->protectedRoutes();
-        $this->assertCount(26, $routes);
+        $this->assertCount(32, $routes);
 
         foreach ($routes as [$method, $uri]) {
             $this->json($method, $uri)
@@ -164,7 +164,7 @@ class AdminAuthTest extends TestCase
     {
         return collect(Router::getRoutes()->getRoutes())
             ->filter(fn (Route $route): bool => str_starts_with($route->uri(), 'api/admin/') && $route->uri() !== 'api/admin/login')
-            ->map(fn (Route $route): array => [$route->methods()[0], str_replace('{id}', '1', $route->uri())])
+            ->map(fn (Route $route): array => [$route->methods()[0], str_replace(['{id}', '{issue}'], ['1', 'alert-1'], $route->uri())])
             ->values()
             ->all();
     }

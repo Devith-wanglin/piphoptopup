@@ -86,6 +86,8 @@ No component contains Khmer words of its own.
 | groups of the menu | `ទូទៅ` (Overview), `ការលក់` (Commerce), `ស្តុក` (Inventory), `ហិរញ្ញវត្ថុ` (Finance) |
 | alerts: status | `កំពុងបើក`, `បានទទួលស្គាល់`, `ដោះស្រាយរួច`, `បានបិទ` |
 | alerts: severity | `ធ្ងន់ធ្ងរបំផុត`, `ខ្ពស់`, `មធ្យម`, `ទាប` |
+| Action Center in the menu | `មជ្ឈមណ្ឌលសកម្មភាព` |
+| issue of an order: manual review, payment mismatch, unresolved delivery | `ការបញ្ជាទិញត្រូវការពិនិត្យដោយដៃ`, `បញ្ហាការបង់ប្រាក់`, `ការផ្ញើមិនទាន់បញ្ចប់` |
 | Telegram delivery of an alert: pending, delivered, failed | `កំពុងរង់ចាំផ្ញើ`, `បានផ្ញើរួច`, `ផ្ញើមិនបាន` |
 | product of a supplier | `ទំនិញ` |
 | mapping: unverified, verified, disabled | `មិនទាន់ផ្ទៀងផ្ទាត់`, `បានផ្ទៀងផ្ទាត់`, `បានបិទ` |
