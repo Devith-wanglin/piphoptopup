@@ -13,6 +13,7 @@ use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
+use App\Support\SecretRedactor;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -97,7 +98,7 @@ class TopixOrderService
             } catch (SupplierException $e) {
                 $summary['errors']++;
                 $isTopixAvailable = $e instanceof PermanentSupplierException || $e instanceof DeliveryReportedLaterException;
-                Log::warning('topix.poll.failed', ['order_number' => $order->order_number, 'error' => $e->getMessage()]);
+                Log::warning('topix.poll.failed', ['order_number' => $order->order_number, 'error' => SecretRedactor::redact($e->getMessage())]);
             } catch (Throwable $e) {
                 // For example an alert that could not be queued. The other orders do not have to wait for that.
                 $summary['errors']++;

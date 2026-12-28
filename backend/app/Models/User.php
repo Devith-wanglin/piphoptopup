@@ -26,9 +26,6 @@ class User extends Authenticatable
         'email',
         'password',
         'role',
-        'is_owner',
-        'two_factor_secret',
-        'two_factor_confirmed_at',
         'wallet_balance',
     ];
 

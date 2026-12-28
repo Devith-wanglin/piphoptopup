@@ -34,7 +34,7 @@ class ConfirmTwoFactorCommand extends Command
             return self::FAILURE;
         }
 
-        $admin->update(['two_factor_confirmed_at' => now()]);
+        $admin->forceFill(['two_factor_confirmed_at' => now()])->save();
         // Every older login was made without a 2FA code.
         $admin->tokens()->delete();
         $this->info('2FA is confirmed. All open logins have ended; sign in with a code from now on.');

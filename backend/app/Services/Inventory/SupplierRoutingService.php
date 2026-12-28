@@ -29,10 +29,10 @@ use App\Services\Supplier\SmileOneService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
+use App\Support\SecretRedactor;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Throwable;
 
 /**
@@ -545,7 +545,7 @@ class SupplierRoutingService
                 'order_number' => $order->order_number,
                 'supplier' => $code,
                 'supplier_sku' => $candidate['supplier_sku'],
-                'error' => $this->redact($e->getMessage()),
+                'error' => SecretRedactor::redact($e->getMessage()),
             ]);
 
             throw new RoutingRevalidationFailedException('supplier_unavailable', $e);
@@ -604,7 +604,7 @@ class SupplierRoutingService
                 'order_number' => $order->order_number,
                 'supplier' => $supplier,
                 'decision_id' => $decision->id,
-                'error' => $this->redact($e->getMessage()),
+                'error' => SecretRedactor::redact($e->getMessage()),
             ]);
 
             if ($order->fulfillment_supplier !== null && $order->fulfillment_ref === null) {
@@ -715,28 +715,5 @@ class SupplierRoutingService
         return (string) $e->getCode() === '23000'
             || str_contains($message, 'unique')
             || str_contains($message, 'duplicate');
-    }
-
-    /**
-     * Supplier keys and tokens must never reach a log or an audit row.
-     */
-    private function redact(string $text): string
-    {
-        $secrets = array_filter([
-            config('services.topix.api_key'),
-            config('services.topix.webhook_secret'),
-            config('services.limblox.api_key'),
-            config('services.limblox.webhook_secret'),
-            config('services.smileone.api_key'),
-            config('services.fazercards.api_key'),
-            config('services.nexus.api_key'),
-            config('services.telegram.bot_token'),
-        ], fn (mixed $value): bool => is_string($value) && $value !== '');
-
-        foreach (array_unique($secrets) as $secret) {
-            $text = str_replace($secret, '***', $text);
-        }
-
-        return Str::limit($text, 300);
     }
 }

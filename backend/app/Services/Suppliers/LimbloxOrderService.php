@@ -11,6 +11,7 @@ use App\Jobs\FulfillOrderJob;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
 use App\Services\Supplier\SupplierClient;
+use App\Support\SecretRedactor;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -185,7 +186,7 @@ class LimbloxOrderService
         try {
             return $this->limblox->order($id);
         } catch (SupplierException $e) {
-            Log::warning('limblox.webhook.read_failed', ['event' => $event, 'limblox_order' => $id, 'error' => $e->getMessage()]);
+            Log::warning('limblox.webhook.read_failed', ['event' => $event, 'limblox_order' => $id, 'error' => SecretRedactor::redact($e->getMessage())]);
 
             throw $e;
         }

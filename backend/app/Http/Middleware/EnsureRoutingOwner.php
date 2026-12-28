@@ -9,6 +9,7 @@ use App\Exceptions\RoutingOwnerOnlyException;
 use App\Exceptions\RoutingTwoFactorRequiredException;
 use Closure;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -32,8 +33,7 @@ class EnsureRoutingOwner
         $token = $user->currentAccessToken();
 
         if ($user->two_factor_confirmed_at === null
-            || $token === null
-            || ! method_exists($token, 'can')
+            || ! $token instanceof PersonalAccessToken
             || ! $token->can('owner:2fa')) {
             throw new RoutingTwoFactorRequiredException;
         }

@@ -89,11 +89,11 @@ class AdminTwoFactorTest extends TestCase
     private function owner(): User
     {
         $owner = User::where('email', 'admin@topupkh.com')->firstOrFail();
-        $owner->update([
+        $owner->forceFill([
             'is_owner' => true,
             'two_factor_secret' => self::SECRET,
             'two_factor_confirmed_at' => now(),
-        ]);
+        ])->save();
 
         return $owner->fresh();
     }

@@ -101,11 +101,11 @@ trait BuildsRouting
     private function routingOwner(): User
     {
         $owner = User::where('email', 'admin@topupkh.com')->where('role', 'admin')->firstOrFail();
-        $owner->update([
+        $owner->forceFill([
             'is_owner' => true,
             'two_factor_secret' => 'JBSWY3DPEHPK3PXP',
             'two_factor_confirmed_at' => now(),
-        ]);
+        ])->save();
 
         return $owner->fresh();
     }
