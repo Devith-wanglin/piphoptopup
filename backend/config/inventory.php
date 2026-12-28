@@ -7,6 +7,11 @@ return [
     // Whether the scheduler checks the stock of the suppliers. The button in the admin panel works without it.
     'sync_enabled' => (bool) env('INVENTORY_SYNC_ENABLED', false),
 
+    // Manual-first supplier routing (D3, D4, D5). Keep false until the owner has verified 2FA in production.
+    'routing' => [
+        'enabled' => (bool) env('INVENTORY_ROUTING_ENABLED', false),
+    ],
+
     // Before the QR of an order and before an order is sent to a supplier: off does nothing, log only writes
     // inventory.guard to the log, enforce blocks. Start with log and look at the log before enforce.
     'guard' => env('INVENTORY_GUARD', 'off'),

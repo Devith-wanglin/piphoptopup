@@ -14,7 +14,11 @@ class AuthController extends Controller
 {
     public function login(LoginRequest $request, AdminAuthService $service): JsonResponse
     {
-        $login = $service->login($request->validated('email'), $request->validated('password'));
+        $login = $service->login(
+            $request->validated('email'),
+            $request->validated('password'),
+            $request->validated('two_factor_code'),
+        );
 
         return response()->json(['data' => $login], 200);
     }

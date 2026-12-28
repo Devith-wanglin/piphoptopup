@@ -1,0 +1,43 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Exceptions\RoutingDisabledException;
+use App\Exceptions\RoutingOwnerOnlyException;
+use App\Exceptions\RoutingTwoFactorRequiredException;
+use Closure;
+use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Decision D5: only the owner, signed in with a verified 2FA code, may see candidates or approve routing.
+ * Used after `auth:sanctum`, `role:admin`.
+ */
+class EnsureRoutingOwner
+{
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! config('inventory.routing.enabled')) {
+            throw new RoutingDisabledException;
+        }
+
+        $user = $request->user();
+
+        if ($user === null || ! $user->is_owner) {
+            throw new RoutingOwnerOnlyException;
+        }
+
+        $token = $user->currentAccessToken();
+
+        if ($user->two_factor_confirmed_at === null
+            || $token === null
+            || ! method_exists($token, 'can')
+            || ! $token->can('owner:2fa')) {
+            throw new RoutingTwoFactorRequiredException;
+        }
+
+        return $next($request);
+    }
+}

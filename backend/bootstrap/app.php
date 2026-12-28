@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Exceptions\ApiException;
 use App\Http\Middleware\EnsureAdminRole;
+use App\Http\Middleware\EnsureRoutingOwner;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -21,7 +22,10 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['role' => EnsureAdminRole::class]);
+        $middleware->alias([
+            'role' => EnsureAdminRole::class,
+            'owner.routing' => EnsureRoutingOwner::class,
+        ]);
         // Laravel would send guests to a login page, but this app only has a JSON API.
         $middleware->redirectGuestsTo(null);
     })
