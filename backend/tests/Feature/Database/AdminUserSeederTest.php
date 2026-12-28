@@ -78,6 +78,31 @@ class AdminUserSeederTest extends TestCase
             'empty' => [''],
             'the development password' => ['password'],
             'one character too short' => ['12345678901'],
+            '4 Khmer characters with 12 bytes' => ['កខគឃ'],
+            '11 Khmer characters' => [str_repeat('ក', 11)],
+            'one byte more than bcrypt reads' => [str_repeat('a', 73)],
+            '25 Khmer characters with 75 bytes' => [str_repeat('ក', 25)],
+        ];
+    }
+
+    #[DataProvider('passwordsAtTheLimits')]
+    public function test_it_accepts_a_password_at_the_limits(string $password): void
+    {
+        $this->seedAdminIn('production', $password);
+
+        $this->assertTrue(Hash::check($password, User::sole()->password));
+    }
+
+    /**
+     * @return array<string, array{string}>
+     */
+    public static function passwordsAtTheLimits(): array
+    {
+        return [
+            '12 ASCII characters' => ['123456789012'],
+            '12 Khmer characters' => [str_repeat('ក', 12)],
+            '72 ASCII characters' => [str_repeat('a', 72)],
+            '24 Khmer characters with 72 bytes' => [str_repeat('ក', 24)],
         ];
     }
 
@@ -134,10 +159,13 @@ class AdminUserSeederTest extends TestCase
         $this->assertTrue(Hash::check(self::INITIAL_PASSWORD, User::sole()->password));
     }
 
-    #[DataProvider('liveDrivers')]
-    public function test_a_live_driver_rules_out_the_development_password(string $setting, string $driver): void
+    /**
+     * @param  array<string, bool|string>  $settings
+     */
+    #[DataProvider('liveSettings')]
+    public function test_a_live_setting_rules_out_the_development_password(array $settings): void
     {
-        config([$setting => $driver]);
+        config($settings);
 
         try {
             $this->seedAdminIn('local', null);
@@ -153,14 +181,18 @@ class AdminUserSeederTest extends TestCase
     }
 
     /**
-     * @return array<string, array{string, string}>
+     * @return array<string, array{array<string, bool|string>}>
      */
-    public static function liveDrivers(): array
+    public static function liveSettings(): array
     {
         return [
-            'payments' => ['services.bakong.driver', 'anajakpay'],
-            'supplier' => ['services.supplier.driver', 'topix'],
-            'Robux' => ['services.roblox.supplier_driver', 'limblox'],
+            'payments' => [['services.bakong.driver' => 'anajakpay']],
+            'supplier' => [['services.supplier.driver' => 'topix']],
+            'Robux' => [['services.roblox.supplier_driver' => 'limblox']],
+            'real PINs' => [['services.roblox.pin_driver' => 'stock']],
+            'bought PINs' => [['services.roblox.pin_supplier' => 'fazercards']],
+            'real PINs that are bought' => [['services.roblox.pin_driver' => 'stock', 'services.roblox.pin_supplier' => 'fazercards']],
+            'real orders for mock payments' => [['services.topix.allow_mock_payments' => true]],
         ];
     }
 

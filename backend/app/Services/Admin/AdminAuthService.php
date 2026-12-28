@@ -15,6 +15,9 @@ class AdminAuthService
 {
     public const int MIN_PASSWORD_LENGTH = 12;
 
+    // bcrypt ignores everything after this many bytes. A Khmer character has 3 bytes.
+    public const int MAX_PASSWORD_BYTES = 72;
+
     // The browser keeps the token in localStorage, so a stolen token must stop working by itself.
     private const int TOKEN_LIFETIME_HOURS = 12;
 
@@ -48,6 +51,18 @@ class AdminAuthService
     public function logout(User $admin): void
     {
         $admin->currentAccessToken()->delete();
+    }
+
+    /**
+     * @return string|null what is wrong with a new password, as the end of a sentence, or null when it can be used
+     */
+    public static function passwordProblem(#[SensitiveParameter] string $password): ?string
+    {
+        return match (true) {
+            mb_strlen($password) < self::MIN_PASSWORD_LENGTH => sprintf('needs at least %d characters', self::MIN_PASSWORD_LENGTH),
+            strlen($password) > self::MAX_PASSWORD_BYTES => sprintf('must not be longer than %d bytes', self::MAX_PASSWORD_BYTES),
+            default => null,
+        };
     }
 
     /**

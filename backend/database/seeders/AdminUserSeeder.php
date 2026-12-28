@@ -17,12 +17,15 @@ class AdminUserSeeder extends Seeder
     private const string DEVELOPMENT_PASSWORD = 'password';
 
     /**
-     * With anything else than the mock in one of these, an admin can cause orders that cost real money.
+     * The only values with which nothing real is connected. With any other one, an admin can cause orders that cost real
+     * money, or sell real gift card codes. `stock` as the PIN supplier means that no PIN is bought.
      */
-    private const array DRIVER_SETTINGS = [
-        'services.bakong.driver',
-        'services.supplier.driver',
-        'services.roblox.supplier_driver',
+    private const array HARMLESS_SETTINGS = [
+        'services.bakong.driver' => ['', 'mock'],
+        'services.supplier.driver' => ['', 'mock'],
+        'services.roblox.supplier_driver' => ['', 'mock'],
+        'services.roblox.pin_driver' => ['', 'mock'],
+        'services.roblox.pin_supplier' => ['', 'stock'],
     ];
 
     public function run(): void
@@ -40,11 +43,10 @@ class AdminUserSeeder extends Seeder
             return;
         }
 
-        if (strlen($password) < AdminAuthService::MIN_PASSWORD_LENGTH) {
-            throw new RuntimeException(sprintf(
-                'Set ADMIN_INITIAL_PASSWORD to at least %d characters to create the first admin.',
-                AdminAuthService::MIN_PASSWORD_LENGTH,
-            ));
+        $problem = AdminAuthService::passwordProblem($password);
+
+        if ($problem !== null) {
+            throw new RuntimeException("Set ADMIN_INITIAL_PASSWORD to create the first admin. It {$problem}.");
         }
 
         User::create(['email' => self::EMAIL, ...$this->attributes($password)]);
@@ -60,8 +62,13 @@ class AdminUserSeeder extends Seeder
             return true;
         }
 
-        foreach (self::DRIVER_SETTINGS as $setting) {
-            if (! in_array((string) config($setting), ['', 'mock'], true)) {
+        // Topix then takes real money for the test orders of the mock, also for gift cards while SUPPLIER_DRIVER is mock.
+        if (config('services.topix.allow_mock_payments')) {
+            return false;
+        }
+
+        foreach (self::HARMLESS_SETTINGS as $setting => $harmless) {
+            if (! in_array((string) config($setting), $harmless, true)) {
                 return false;
             }
         }

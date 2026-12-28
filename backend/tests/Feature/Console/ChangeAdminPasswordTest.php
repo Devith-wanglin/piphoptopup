@@ -8,6 +8,7 @@ use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ChangeAdminPasswordTest extends TestCase
@@ -45,11 +46,41 @@ class ChangeAdminPasswordTest extends TestCase
         $this->login(self::NEW_PASSWORD)->assertStatus(200);
     }
 
-    public function test_it_refuses_a_short_password(): void
+    #[DataProvider('unusablePasswords')]
+    public function test_it_refuses_an_unusable_password(string $password, string $problem): void
     {
-        $this->artisan(self::COMMAND)->expectsQuestion('New password', '12345678901')->assertFailed();
+        $this->artisan(self::COMMAND)
+            ->expectsQuestion('New password', $password)
+            ->expectsOutputToContain($problem)
+            ->assertFailed();
 
         $this->assertPasswordIsUnchanged();
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function unusablePasswords(): array
+    {
+        return [
+            '11 ASCII characters' => ['12345678901', 'at least 12 characters'],
+            '4 Khmer characters with 12 bytes' => ['កខគឃ', 'at least 12 characters'],
+            '11 Khmer characters' => [str_repeat('ក', 11), 'at least 12 characters'],
+            '73 ASCII characters' => [str_repeat('a', 73), 'longer than 72 bytes'],
+            '25 Khmer characters with 75 bytes' => [str_repeat('ក', 25), 'longer than 72 bytes'],
+        ];
+    }
+
+    public function test_it_accepts_12_khmer_characters(): void
+    {
+        $password = str_repeat('ក', 12);
+
+        $this->artisan(self::COMMAND)
+            ->expectsQuestion('New password', $password)
+            ->expectsQuestion('The same password again', $password)
+            ->assertSuccessful();
+
+        $this->login($password)->assertStatus(200);
     }
 
     public function test_it_refuses_two_different_passwords(): void

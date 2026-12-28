@@ -29,8 +29,10 @@ class ChangeAdminPasswordCommand extends Command
 
         $password = (string) $this->secret('New password');
 
-        if (strlen($password) < AdminAuthService::MIN_PASSWORD_LENGTH) {
-            $this->error(sprintf('The password needs at least %d characters.', AdminAuthService::MIN_PASSWORD_LENGTH));
+        $problem = AdminAuthService::passwordProblem($password);
+
+        if ($problem !== null) {
+            $this->error("The password {$problem}.");
 
             return self::FAILURE;
         }
