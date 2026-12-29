@@ -376,6 +376,7 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
   2. `dc exec php php artisan admin:two-factor-setup <owner-email>` and add the printed secret or `otpauth://` link to an authenticator app (the secret is shown once; do not paste it in chat or logs).
   3. `dc exec php php artisan admin:two-factor-confirm <owner-email> <6-digit-code>`.
   4. Set `INVENTORY_ROUTING_ENABLED=true` in `.env.production` and run `dc up -d`; the owner signs in again with a 2FA code. Roll back with `false`.
+  Trusted devices of admins need the migration `trusted_devices` and no setting. The owner must enter a 2FA code at the login to route orders, also on a trusted device.
   No automatic failover exists. A decision that is `reconciliation_required` means the supplier may have the order: check the supplier portal before anything else; the app does not retry it.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.

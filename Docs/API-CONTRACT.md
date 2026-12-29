@@ -1160,9 +1160,15 @@ POST /admin/login
 ```
 **Request**
 ```json
-{ "email": "admin@topupkh.com", "password": "secret", "two_factor_code": "123456" }
+{ "email": "admin@topupkh.com", "password": "secret", "two_factor_code": "123456", "remember_device": true }
 ```
-`two_factor_code` is optional for ordinary admins. An owner whose 2FA is confirmed must send the current 6-digit code; a missing or wrong code answers the same 401 as a wrong password. The token of an owner with verified 2FA carries the `owner:2fa` ability, which 5.14 needs. A token made before 2FA was confirmed never gets it.
+`two_factor_code` is optional for admins without 2FA. An admin whose 2FA is confirmed must send the current 6-digit code, except on a trusted device and in mock mode; a missing or wrong code answers the same 401 as a wrong password. The token of an owner who has sent a valid code carries the `owner:2fa` ability, which 5.14 needs. No other token gets it.
+
+**Trusted device:** `remember_device: true` (optional) together with a valid code sets the cookie `topupkh_trusted_device` for 30 days: encrypted, `HttpOnly`, `SameSite=Lax`, only for `/api/admin/login`. With this cookie, the same admin needs no code in the same browser. The time does not start again with a login without a code. A code that is sent must still be right. The database has only hashes of the token and of the browser name without version numbers (`trusted_devices`). A login without a code cannot route orders (5.14), because routing spends money.
+
+`php artisan admin:trusted-devices-revoke <email>` forgets all devices of an admin and ends every open login. A new password and `admin:two-factor-confirm` do the same.
+
+**Mock mode** (`SERVICE_MODE=mock`, but never with `APP_ENV=production`) asks for no code at the login and in 5.14.
 **Success 200**
 ```json
 {
@@ -1181,6 +1187,12 @@ The first admin comes from `AdminUserSeeder` (see `ARCHITECTURE.md` Section 11).
 **Other errors:** 400 `VALIDATION_FAILED`, 429 `RATE_LIMITED`.
 
 Owner and 2FA setup is done on the server with the console (D5): `php artisan admin:owner <email>`, then `php artisan admin:two-factor-setup <email>` and `php artisan admin:two-factor-confirm <email> <code>`. The owner and confirm commands end every open login of that admin.
+
+```
+GET /admin/login
+```
+What the login page has to ask for. No login is needed, and it names no account.
+**Success 200:** `{ "data": { "two_factor": "code" } }`. `code`: an admin with 2FA needs the code. `trusted_device`: this browser is trusted, so its admin needs none. `off`: mock mode.
 
 ```
 POST /admin/logout
@@ -1893,7 +1905,7 @@ PATCH /admin/action-center/issues/{issue}/resolve
 - **No order, transaction or supplier field changes** by any Action Center action. The response never contains a key or a token.
 
 ### 5.14 Manual-first Supplier Routing
-Owner-only, manual approval before any alternative supplier order is sent (decisions D3, D4 and D5; spec section 11). **No automatic failover and never two supplier orders.** Both endpoints need the feature flag `INVENTORY_ROUTING_ENABLED=true` (default `false`) and the `owner.routing` middleware: the signed-in admin must be the owner (`users.is_owner`), must have confirmed 2FA (`users.two_factor_confirmed_at`), and the token must carry `owner:2fa` (5.1). Otherwise the answer is 403 `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY` or `ROUTING_2FA_REQUIRED`. Every decision and its result are written to `admin_audit_logs` (`routing.approved`, `routing.outcome`, and `routing.revalidation_failed` when no order was sent); evidence never contains a supplier key or token.
+Owner-only, manual approval before any alternative supplier order is sent (decisions D3, D4 and D5; spec section 11). **No automatic failover and never two supplier orders.** Both endpoints need the feature flag `INVENTORY_ROUTING_ENABLED=true` (default `false`) and the `owner.routing` middleware: the signed-in admin must be the owner (`users.is_owner`), must have confirmed 2FA (`users.two_factor_confirmed_at`), and the token must carry `owner:2fa` (5.1). Mock mode only asks for the owner, not for 2FA. Otherwise the answer is 403 `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY` or `ROUTING_2FA_REQUIRED`. Every decision and its result are written to `admin_audit_logs` (`routing.approved`, `routing.outcome`, and `routing.revalidation_failed` when no order was sent); evidence never contains a supplier key or token.
 
 **D3 — which orders may be routed**
 Only paid orders in `processing` or `manual_review` that were never submitted or bound to a supplier: `boundSupplier()` is null, there is no `fulfillment_supplier`, `fulfillment_request_ref`, `fulfillment_ref`, `supplier_ref` or `fulfillment_method`, no row in `fulfillment_attempts`, no unsettled `payment_mismatch_flag`, no `delivery_unclear`, and no active routing decision. Refused, timed-out or ambiguous supplier attempts keep their reference or attempt and are never eligible again.
@@ -2180,7 +2192,7 @@ curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftca
 | Setting | Values | Meaning |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | from @BotFather, and the ID of the chat | The bot, and the chat or group of the admins. A group has a negative number |
-| `SERVICE_MODE` | `mock`, `live` | `mock`: the app does not start with a real driver, `real` for `TG_DRIVER` included, and gift cards in Robux answer `DELIVERY_UNAVAILABLE`. Gift cards in USD are sold with the invented codes of the seeder. Empty means `mock`, except in production |
+| `SERVICE_MODE` | `mock`, `live` | `mock`: the app does not start with a real driver, `real` for `TG_DRIVER` included, and gift cards in Robux answer `DELIVERY_UNAVAILABLE`. Gift cards in USD are sold with the invented codes of the seeder. The admin panel asks for no 2FA code (5.1). Empty means `mock`, except in production |
 | `TG_DRIVER` | `log`, `real` | Empty means `real` as soon as the token and the chat ID are set. Production refuses `log` |
 | `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` (default), `false` | A message for every paid and every delivered order. `false` stops only these two: a failed or unclear delivery is always reported |
 
@@ -2319,6 +2331,7 @@ sequenceDiagram
 | v1.13 | 2026-12-28 | 3 | Action Center for the admin panel (5.13): one feed of active alerts and actionable orders, with internal notes and a timeline, with the error codes `ISSUE_NOT_FOUND` (404) and `ISSUE_STATE_INVALID` (409). Nothing changes for customers |
 | v1.14 | 2026-12-29 | 3 | Manual-first supplier routing (5.14): owner-only, 2FA-gated `GET /admin/orders/{id}/routing-candidates` and `POST /admin/orders/{id}/routing-decisions`, with the error codes `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY`, `ROUTING_2FA_REQUIRED`, `ORDER_NOT_ROUTABLE`, `ROUTING_DECISION_EXISTS`, `ROUTING_CANDIDATE_INVALID`, `ROUTING_CONSENT_REQUIRED` and `ROUTING_REVALIDATION_FAILED`. Optional `two_factor_code` on `POST /admin/login`. New setting `INVENTORY_ROUTING_ENABLED` (default `false`). Nothing changes for customers |
 | v1.15 | 2026-12-29 | 3 | Optional accounts of customers with a session cookie: `/api/auth/register`, `login`, `me` and `logout` (2.8) and `GET /api/my/orders` (2.9). `POST /api/orders` accepts an `Idempotency-Key` and saves the logged-in customer (2.3). A page of the shop must send a CSRF token with `POST /api/orders`, also for a guest. New error codes `IDEMPOTENCY_KEY_REUSED` (409) and `CSRF_TOKEN_MISMATCH` (419), and the settings `SANCTUM_STATEFUL_DOMAINS` and `CORS_ALLOWED_ORIGINS` |
+| v1.16 | 2026-12-29 | 3 | Trusted devices for admins with 2FA (5.1): optional `remember_device` on `POST /admin/login`, the cookie `topupkh_trusted_device`, and `GET /admin/login`. Mock mode asks for no 2FA code (5.1, 5.14). Nothing changes for customers |
 
 ---
 
