@@ -41,10 +41,6 @@ const kmAdmin = {
     staleData: (time) => `ទិន្នន័យខាងក្រោមជាទិន្នន័យចាស់ នៅម៉ោង ${time} (ម៉ោងកម្ពុជា)។`,
     save: 'រក្សាទុក',
     cancel: 'បោះបង់',
-    pages: 'ទំព័រ',
-    previousPage: 'មុន',
-    nextPage: 'បន្ទាប់',
-    pageOf: (page, lastPage) => `ទំព័រទី ${page} នៃ ${lastPage}`,
   },
 
   // Statuses, reasons and delivery methods of the API. A code that is not in this list is shown in English.
@@ -278,6 +274,7 @@ const kmAdmin = {
   },
 
   stock: {
+    notLive: 'ចាស់ ឬមិនដឹង',
     statuses: {
       IN_STOCK: 'មានស្តុក',
       LOW_STOCK: 'ជិតអស់ស្តុក',

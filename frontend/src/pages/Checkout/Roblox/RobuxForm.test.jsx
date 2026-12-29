@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import client from '../../../api/client';
 import km from '../../../locales/km';
@@ -66,7 +67,7 @@ const findAccount = (container = screen) => container.queryByRole('group', { nam
 
 const openPage = async (changes) => {
   answers['GET /games'] = [ok({ games: [{ ...ROBLOX, ...changes }] })];
-  render(<CheckoutPage />);
+  render(<CheckoutPage />, { wrapper: MemoryRouter });
   await screen.findByRole('radio', { name: 'Roblox' });
 };
 
@@ -373,7 +374,7 @@ describe('account', () => {
       'topupkh.active_order',
       JSON.stringify({ ...ORDER, gameName: 'Roblox', localExpiresAt: Date.now() + 60_000 }),
     );
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await user.click(await screen.findByRole('button', { name: km.newOrder.buyAgain }));
     await screen.findByText(km.robux.inStock);
 

@@ -40,7 +40,7 @@ export default function CheckoutPage() {
       ...created,
       gameName: game.name,
       // Only the difference between two server times is used, because the clock of a phone can be wrong.
-      localExpiresAt: Date.now() + Date.parse(created.payment.expires_at) - Date.parse(created.created_at),
+      localExpiresAt: Date.now() + Date.parse(created.payment.expires_at) - Date.parse(created.answered_at),
     };
 
     saveActiveOrder(newOrder);

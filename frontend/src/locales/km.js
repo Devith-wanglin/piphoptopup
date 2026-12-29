@@ -11,6 +11,10 @@ const km = {
     tryAgain: 'ព្យាយាមម្ដងទៀត',
     close: 'បិទ',
     understood: 'យល់ហើយ',
+    pages: 'ទំព័រ',
+    previousPage: 'មុន',
+    nextPage: 'បន្ទាប់',
+    pageOf: (page, lastPage) => `ទំព័រទី ${page} នៃ ${lastPage}`,
   },
 
   copy: {
@@ -155,6 +159,13 @@ const km = {
     findInSettings: 'រកមិនឃើញមែនទេ? សូមចូល Settings រួចចុច Account Info ដើម្បីមើល Username។',
   },
 
+  // By `status` of GET /stock/roblox. The admin panel shows them too.
+  liveStock: {
+    in_stock: 'មានស្តុក',
+    low_stock: 'ស្តុកនៅសល់តិច',
+    out_of_stock: 'អស់ស្តុកបណ្តោះអាសន្ន',
+  },
+
   packages: {
     changePlayer: 'ប្ដូរអ្នកលេង',
     choose: 'ជ្រើសរើសកញ្ចប់',
@@ -232,6 +243,42 @@ const km = {
     notHere: 'លេខកូដមិនមាននៅលើទំព័រនេះទេ។ បើអ្នកមិនទាន់បានទទួលវា សូមទាក់ទងមកយើង។',
   },
 
+  account: {
+    login: 'ចូលគណនី',
+    loggingIn: 'កំពុងចូល...',
+    register: 'បង្កើតគណនី',
+    registering: 'កំពុងបង្កើត...',
+    logOut: 'ចាកចេញ',
+    noAccount: 'មិនទាន់មានគណនីមែនទេ?',
+    hasAccount: 'មានគណនីរួចហើយមែនទេ?',
+    optional: 'ទីនេះបង្ហាញតែការបញ្ជាទិញដែលអ្នកធ្វើ ក្រោយពេលចូលគណនី។ អ្នកក៏អាចទិញបាន ដោយមិនបាច់មានគណនីដែរ។',
+    name: 'ឈ្មោះ',
+    nameRule: 'សូមបំពេញឈ្មោះរបស់អ្នក។',
+    email: 'អ៊ីមែល',
+    emailRule: 'សូមបំពេញអ៊ីមែលឱ្យត្រឹមត្រូវ ដូចជា sok@example.com។',
+    emailTaken: 'អ៊ីមែលនេះមានគណនីរួចហើយ។ សូមចូលគណនី ឬប្រើអ៊ីមែលផ្សេង។',
+    password: 'ពាក្យសម្ងាត់',
+    passwordMissing: 'សូមបំពេញពាក្យសម្ងាត់។',
+    passwordRule: 'សូមបំពេញពាក្យសម្ងាត់ ពី 8 ដល់ 72 តួ។ បើប្រើអក្សរខ្មែរ សូមកុំឱ្យលើស 24 តួ។',
+    passwordAgain: 'បំពេញពាក្យសម្ងាត់ម្ដងទៀត',
+    passwordMismatch: 'ពាក្យសម្ងាត់ទាំងពីរមិនដូចគ្នាទេ។',
+  },
+
+  myOrders: {
+    title: 'ប្រវត្តិបញ្ជាទិញ',
+    backToShop: 'ត្រឡប់ទៅហាង',
+    none: 'មិនទាន់មានការបញ្ជាទិញក្នុងគណនីនេះទេ។',
+    time: 'ម៉ោងកម្ពុជា',
+    status: {
+      pending_payment: 'រង់ចាំបង់ប្រាក់',
+      paid: 'បានទទួលប្រាក់',
+      processing: 'កំពុងផ្ញើ',
+      completed: 'ជោគជ័យ',
+      manual_review: 'កំពុងពិនិត្យ',
+      failed: 'មិនជោគជ័យ',
+    },
+  },
+
   support: {
     needHelp: 'ត្រូវការជំនួយមែនទេ?',
     contact: 'ទាក់ទងមកយើង',
@@ -259,6 +306,8 @@ const km = {
     ORDER_NOT_FOUND: 'រកមិនឃើញការបញ្ជាទិញនេះទេ។',
     ORDER_ALREADY_PAID: 'ការបញ្ជាទិញនេះបានបង់ប្រាក់រួចហើយ។ សូមកុំបង់ប្រាក់ម្ដងទៀត។',
     ORDER_EXPIRED: 'KHQR នេះផុតកំណត់ហើយ។ សូមកុំប្រើវាទៀត។',
+    IDEMPOTENCY_KEY_REUSED: 'ព័ត៌មាននៃការបញ្ជាទិញបានប្ដូរ។ សូមព្យាយាមម្ដងទៀត។',
+    CSRF_TOKEN_MISMATCH: 'ទំព័រនេះបើកយូរពេកហើយ។ សូមផ្ទុកទំព័រឡើងវិញ រួចព្យាយាមម្ដងទៀត។',
     UNAUTHENTICATED: 'អ៊ីមែល ឬពាក្យសម្ងាត់មិនត្រឹមត្រូវទេ។',
     FORBIDDEN: 'គណនីនេះគ្មានសិទ្ធិចូលផ្នែកគ្រប់គ្រងទេ។',
     ROUTING_OWNER_ONLY: 'គណនីនេះមិនមែនជាម្ចាស់ទេ។ មានតែម្ចាស់ទេដែលអាចជ្រើសរើសអ្នកផ្គត់ផ្គង់បាន។',

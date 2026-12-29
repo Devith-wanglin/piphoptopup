@@ -10,6 +10,9 @@ export const fail = (status, code, { headers = {}, details } = {}) => ({
 
 export const OFFLINE = null;
 
+// The client asks for it before every order, login and logout. A test can still give another answer.
+const CSRF_COOKIE = { 'GET /sanctum/csrf-cookie': [ok(null, 204)] };
+
 /**
  * Answers the requests of an API client instead of the server. `answers` maps "GET /orders" to a list of answers.
  * Each request takes the next answer, and the last answer repeats.
@@ -19,7 +22,7 @@ export const createFakeApi = (answers) => {
 
   const adapter = async (config) => {
     const url = `${config.method.toUpperCase()} ${config.url}`;
-    const queue = answers[url];
+    const queue = answers[url] ?? CSRF_COOKIE[url];
     const answer = queue.length > 1 ? queue.shift() : queue[0];
 
     requests.push({
@@ -27,6 +30,7 @@ export const createFakeApi = (answers) => {
       params: config.params,
       body: config.data && JSON.parse(config.data),
       token: config.headers.Authorization,
+      idempotencyKey: config.headers['Idempotency-Key'],
     });
     if (answer === OFFLINE) {
       throw new AxiosError('Network Error', 'ERR_NETWORK', config);

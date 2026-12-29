@@ -27,12 +27,12 @@
 Content-Type: application/json
 Accept: application/json
 ```
-Admin requests also need `Authorization: Bearer <token>` (see Section 5).
+Admin requests also need `Authorization: Bearer <token>` (see Section 5). Requests that use the account of a customer need the session cookie and a CSRF token (see 2.8), and `POST /api/orders` accepts an `Idempotency-Key` (see 2.3).
 
 ### Success response shapes
 - **Flat object** for most endpoints (see per-endpoint spec).
-- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
-- **`{ "ok": true }`** for webhooks and `POST /admin/logout`.
+- **`{ "data": ... }`** for `GET /api/orders/t/{public_token}`, `/api/auth/*` except logout, `GET /api/my/orders` and all `/admin/*` endpoints except logout. Lists have a second key next to `data`: `meta` or `game`.
+- **`{ "ok": true }`** for webhooks, `POST /api/auth/logout` and `POST /admin/logout`.
 
 ### Error response shape (always this exact structure)
 ```json
@@ -66,6 +66,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
 | `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
+| `IDEMPOTENCY_KEY_REUSED` | 409 | This `Idempotency-Key` already belongs to another order: other customer, package, player or zone (see 2.3). The answer has no data of that order |
+| `CSRF_TOKEN_MISMATCH` | 419 | A page of the shop sent no CSRF token or an old one (see 2.8) |
 | `RATE_LIMITED` | 429 | too many requests |
 | `MAPPING_NOT_FOUND` | 404 | admin: this mapping does not exist, or not any more (see 5.10) |
 | `MAPPING_OUTDATED` | 409 | admin: the SKU of the package is not the one that the admin has checked (see 5.10) |
@@ -84,8 +86,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5).
 | `ROUTING_CONSENT_REQUIRED` | 422 | admin: routing a `robux_viaid:*` order to Topix needs a non-empty `customer_consent_note` (D4, see 5.14) |
 | `ROUTING_REVALIDATION_FAILED` | 409 | admin: the chosen supplier could not be revalidated right before submission; no supplier order was sent (see 5.14) |
 | `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
-| `UNAUTHENTICATED` | 401 | admin route without a valid token, or wrong login |
-| `FORBIDDEN` | 403 | valid token of a user who is not an admin |
+| `UNAUTHENTICATED` | 401 | admin route without a valid token, customer route without a session, or wrong login |
+| `FORBIDDEN` | 403 | valid token of a user who is not an admin, or a customer login that does not come from a page of the shop (see 2.8) |
 | `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
 | `SERVER_ERROR` | 500 | unexpected error (set by the frontend, see below) |
 
@@ -96,7 +98,10 @@ Every line has its own counter, so a customer who waits for a payment does not u
 
 | Endpoint | Limit |
 |---|---|
-| `POST /api/orders` | 10 / minute / IP |
+| `POST /api/orders` | 10 / minute / IP, or per customer when logged in |
+| `POST /api/auth/register` | 10 / minute / IP |
+| `POST /api/auth/login` | 5 / minute / email address and IP (starts again after a successful login), and 20 / minute / IP |
+| `GET /api/auth/me`, `POST /api/auth/logout`, `GET /api/my/orders` | 60 / minute / customer, together |
 | `POST /api/mlbb/lookup` | 20 / minute / IP |
 | `POST /api/freefire/lookup` | 20 / minute / IP |
 | `POST /api/roblox/lookup` | 20 / minute / IP |
@@ -293,6 +298,16 @@ GET /api/packages?game=mlbb
 POST /api/orders
 ```
 
+**Header (optional)**
+```
+Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
+```
+- 16 to 64 letters, digits, `-` or `_`. Anything else → 400 `VALIDATION_FAILED`. The frontend makes a new **random** key, for example `crypto.randomUUID()`, for every purchase, and sends the same key when it repeats the request.
+- The same key again, from the same customer (or again from a guest), with the same `package_id`, `player_id` and `zone_id` → **200** with the same answer as the first time, with the current `status`. There is no second order, and no lookup, gateway or supplier is asked.
+- The same key with anything else → **409** `IDEMPOTENCY_KEY_REUSED`.
+- Treat the key like the `public_token`: whoever has it and knows the player can get the token. Do not log it.
+- Robux: the order keeps the username that the account has now. A repeated request with a previous username is therefore a 409.
+
 **Request body (Phase 1 — MLBB)**
 ```json
 {
@@ -437,6 +452,8 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - `BAKONG_DRIVER=anajakpay` returns a KHQR from AnajakPay in USD (4.4). Then `payment.method` is `anajakpay`, and `reference` is the name of the order there.
 - KHQR expires in 30 minutes, and after about 3 minutes with AnajakPay. Store `expires_at`, and never calculate it in the frontend.
 - If player invalid → do NOT create order, do NOT generate QR.
+- Guest checkout needs no account. With the session of a customer (2.8), the order is saved with the `user_id` of this customer. A `user_id` in the body is ignored.
+- A browser on a page of the shop must send the CSRF token (2.8), also for a guest. Otherwise → 419 `CSRF_TOKEN_MISMATCH`.
 
 ---
 
@@ -596,6 +613,109 @@ POST /api/orders/{order_number}/pin
 - Limit: `20 requests / minute / IP`, with its own counter.
 - `value_usd` is `null` for a card in Robux.
 - The customer can read the PIN again as often as needed, here and in 2.4. The frontend keeps the token, but never the code, on the device for about 24 hours or until the next order.
+
+---
+
+### 2.7 Live Robux Stock (public)
+```
+GET /api/stock/roblox
+```
+**Success 200**
+```json
+{
+  "available_robux": 14500,
+  "status": "in_stock",
+  "updated_at": "2026-12-29T03:15:00Z",
+  "is_live": true
+}
+```
+- `status`: `in_stock`, `low_stock` (5,000 Robux or less) or `out_of_stock`.
+- Everybody can read this answer, so it never says who the supplier is. Only the admin panel does.
+- The frontend may act on the number, for example to disable a package, **only when `is_live` is `true`**. It is `false` when the last check failed, is too old or never ran, and when Topix delivers Robux. Then the sale goes on as usual.
+- `updated_at` is the time of the last good check. It is `null`, and `available_robux` is `0`, before the first check.
+- The answer is cached for 30 seconds and comes from the saved stock checks. This request never asks the supplier. A delivery by Limblox clears the cache.
+- Limit: `300 requests / minute / IP`, with its own counter.
+
+---
+
+### 2.8 Customer Accounts (session cookie)
+
+An account is optional. It uses Laravel Sanctum with an HttpOnly session cookie, not a token. The browser first gets a CSRF token, and sends it with every `POST`:
+```
+GET /sanctum/csrf-cookie        → 204, sets the cookie XSRF-TOKEN
+X-XSRF-TOKEN: <decoded value of the cookie XSRF-TOKEN>
+```
+After a 419 `CSRF_TOKEN_MISMATCH`, get a new cookie and send the request once more.
+
+```
+POST /api/auth/register
+```
+```json
+{ "name": "Sok", "email": "sok@example.com", "password": "at-least-8", "password_confirmation": "at-least-8" }
+```
+`name` and `email` have at most 255 characters. `email` is saved in lower case and must be new. `password` has at least 8 characters and at most 72 bytes. Every other field is ignored, so nobody can choose a role or a balance. **201**, and the customer is logged in.
+
+```
+POST /api/auth/login
+```
+```json
+{ "email": "sok@example.com", "password": "at-least-8" }
+```
+**200**. A wrong email address, a wrong password and the account of an admin all get the same **401** `UNAUTHENTICATED` (`Invalid credentials`). An admin can only use `POST /admin/login`, which checks the 2FA code. After 5 wrong attempts in a minute → 429 `RATE_LIMITED` with `Retry-After`.
+
+```
+GET /api/auth/me
+```
+**200**, or **401** `UNAUTHENTICATED` for a guest.
+
+Register, login and `me` have the same answer:
+```json
+{ "data": { "id": 7, "name": "Sok", "email": "sok@example.com" } }
+```
+
+```
+POST /api/auth/logout
+```
+**200** `{ "ok": true }`. The session and the "remember me" cookie end.
+
+- Only pages of `SANCTUM_STATEFUL_DOMAINS` (`Origin` or `Referer`) get a session. Register and login from anywhere else → 403 `FORBIDDEN`.
+- Only `/api/auth/*`, `/api/my/*` and `POST /api/orders` know the session. Admin routes and webhooks never start one, so the cookie alone gets a 401 there. As a second protection, `role:admin` refuses every session, also that of an admin (403).
+
+| Setting | Values | Meaning |
+|---|---|---|
+| `SANCTUM_STATEFUL_DOMAINS` | domains without a scheme, separated by commas | Pages that may use the session. In production, the domain of the shop. The default is `localhost` and `127.0.0.1`, with and without port 5173, and the host of `APP_URL` |
+| `CORS_ALLOWED_ORIGINS` | origins with a scheme, separated by commas | Other origins that may read the API in a browser. Empty means none. A `*` is ignored. The default is `http://localhost:5173` |
+| `SESSION_HTTP_ONLY`, `SESSION_SAME_SITE` | `true`, `lax` | JavaScript cannot read the session cookie, and other websites cannot send a `POST` with it |
+
+---
+
+### 2.9 My Orders (customer session)
+```
+GET /api/my/orders?page=1
+```
+**Success 200**: the orders of this customer, newest first, 20 per page
+```json
+{
+  "data": [
+    {
+      "order_number": "TKH-20250101-0001",
+      "status": "completed",
+      "game": "mlbb",
+      "package_name": "56 Diamonds",
+      "player_id": "123456789",
+      "zone_id": "1234",
+      "player_name": "ProGamerKH",
+      "amount_usd": "0.99",
+      "amount_khr": 4000,
+      "created_at": "2025-01-01T12:00:00Z",
+      "completed_at": "2025-01-01T12:03:10Z"
+    }
+  ],
+  "meta": { "current_page": 1, "per_page": 20, "total": 1, "last_page": 1 }
+}
+```
+- `zone_id` and `completed_at` can be `null`. A guest → 401 `UNAUTHENTICATED`.
+- The list never has the `public_token`, a PIN, a cost, a supplier or a failure reason. The answer has `Cache-Control: no-store`.
 
 ---
 
@@ -2198,6 +2318,7 @@ sequenceDiagram
 | v1.12 | 2026-12-28 | 3 | Durable alerts for stock, supplier health, stock checks, stuck orders and Telegram delivery, in the admin API (5.12), with the error codes `ALERT_NOT_FOUND` (404) and `ALERT_STATE_INVALID` (409), and the settings `INVENTORY_ALERT_COOLDOWN_MINUTES` and `INVENTORY_STUCK_ORDER_MINUTES`. Nothing changes for customers |
 | v1.13 | 2026-12-28 | 3 | Action Center for the admin panel (5.13): one feed of active alerts and actionable orders, with internal notes and a timeline, with the error codes `ISSUE_NOT_FOUND` (404) and `ISSUE_STATE_INVALID` (409). Nothing changes for customers |
 | v1.14 | 2026-12-29 | 3 | Manual-first supplier routing (5.14): owner-only, 2FA-gated `GET /admin/orders/{id}/routing-candidates` and `POST /admin/orders/{id}/routing-decisions`, with the error codes `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY`, `ROUTING_2FA_REQUIRED`, `ORDER_NOT_ROUTABLE`, `ROUTING_DECISION_EXISTS`, `ROUTING_CANDIDATE_INVALID`, `ROUTING_CONSENT_REQUIRED` and `ROUTING_REVALIDATION_FAILED`. Optional `two_factor_code` on `POST /admin/login`. New setting `INVENTORY_ROUTING_ENABLED` (default `false`). Nothing changes for customers |
+| v1.15 | 2026-12-29 | 3 | Optional accounts of customers with a session cookie: `/api/auth/register`, `login`, `me` and `logout` (2.8) and `GET /api/my/orders` (2.9). `POST /api/orders` accepts an `Idempotency-Key` and saves the logged-in customer (2.3). A page of the shop must send a CSRF token with `POST /api/orders`, also for a guest. New error codes `IDEMPOTENCY_KEY_REUSED` (409) and `CSRF_TOKEN_MISMATCH` (419), and the settings `SANCTUM_STATEFUL_DOMAINS` and `CORS_ALLOWED_ORIGINS` |
 
 ---
 

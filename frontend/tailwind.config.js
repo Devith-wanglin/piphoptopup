@@ -3,7 +3,7 @@ const themeColor = (name) => `hsl(var(--${name}) / <alpha-value>)`
 
 /** @type {import('tailwindcss').Config} */
 export default {
-  // Only the storefront is dark, because only its outer element has the class "dark" (CheckoutPage.jsx).
+  // Only the storefront is dark, because only its outer element has the class "dark" (CheckoutPage.jsx, MyOrdersPage.jsx).
   // With "class" the admin panel stays light when a phone is in dark mode.
   darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,jsx}'],

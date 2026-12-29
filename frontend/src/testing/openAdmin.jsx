@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { vi } from 'vitest';
 import adminClient from '../api/admin/client';
+import client from '../api/client';
 import App from '../App';
 // App loads this file on demand. Loading it here keeps the first test of a file from waiting for it.
 import '../pages/Admin/AdminRoutes';
@@ -22,6 +23,8 @@ export const openAdmin = (path, answers, { isLoggedIn = true } = {}) => {
   const { adapter, requests } = createFakeApi(answers);
 
   adminClient.defaults.adapter = adapter;
+  // The stock of LimbLox in the menu comes from the public API.
+  client.defaults.adapter = adapter;
   // jsdom cannot scroll.
   window.scrollTo = vi.fn();
   stubModals();

@@ -315,7 +315,7 @@ describe('stock history', () => {
     expect(requestsTo('GET /inventory/history')[0].params).toEqual({ q: 'mlbb:86', supplier: 'topix' });
     expect(screen.getByLabelText(TEXTS.search).value).toBe('mlbb:86');
 
-    await user.click(screen.getByRole('button', { name: kmAdmin.common.nextPage }));
+    await user.click(screen.getByRole('button', { name: km.common.nextPage }));
     await screen.findByText('ទំព័រទី 2 នៃ 3');
     await user.selectOptions(screen.getByLabelText(TEXTS.newStatus), TEXTS.statuses.OUT_OF_STOCK);
     await screen.findByText(TEXTS.noHistory);

@@ -29,7 +29,7 @@ describe('orders', () => {
     within(second).getByText(kmAdmin.codes.manual_review);
     expect(within(second).queryByText(kmAdmin.mismatch.label)).toBeNull();
     screen.getByText('ការបញ្ជាទិញចំនួន 2');
-    expect(screen.queryByRole('navigation', { name: kmAdmin.common.pages })).toBeNull();
+    expect(screen.queryByRole('navigation', { name: km.common.pages })).toBeNull();
   });
 
   it('marks an order with a wrong payment', async () => {
@@ -58,7 +58,7 @@ describe('orders', () => {
     const filters = { status: 'manual_review', game: 'mlbb', from: '2025-01-01', to: '2025-01-31' };
     expect(requestsTo('GET /orders')[1].params).toEqual(filters);
 
-    await user.click(screen.getByRole('button', { name: kmAdmin.common.nextPage }));
+    await user.click(screen.getByRole('button', { name: km.common.nextPage }));
     await screen.findByRole('table');
     expect(requestsTo('GET /orders')[2].params).toEqual({ ...filters, page: '2' });
     expect(screen.getByLabelText(kmAdmin.common.status).value).toBe('manual_review');

@@ -1,5 +1,5 @@
 import { ArrowLeftIcon, TriangleAlertIcon } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { AnimatedBackgroundGroup } from '@/components/ui/animated-background';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -7,11 +7,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { createOrder } from '../../api/orders';
 import { listPackages } from '../../api/packages';
 import PackageCard from '../../components/PackageCard';
+import RobloxLiveStockBadge from '../../components/RobloxLiveStockBadge';
 import useFetch from '../../hooks/useFetch';
+import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
 import km from '../../locales/km';
 import { formatPrice } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
-import { isRobux, needsTwoStep } from '../../utils/robux';
+import { getRobuxAmount, isRobux, needsTwoStep } from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
@@ -20,17 +22,29 @@ import RobuxNotice from './RobuxNotice';
 
 const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 
+/** 32 random hex digits. Not crypto.randomUUID(), which browsers only have on https and localhost. */
+const createIdempotencyKey = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
 export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const loadPackages = useCallback(() => listPackages(game.slug), [game.slug]);
   const { data, error: listError, isLoading, reload } = useFetch(loadPackages);
   const [selectedId, setSelectedId] = useState(null);
   const [orderError, setOrderError] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
+  // The last package that the customer tried to order, and its key. When the answer got lost, the next try with the same
+  // key gets the order that already exists.
+  const lastTry = useRef(null);
 
   // Roblox has two products, and the customer has already chosen one of them.
   const wantsRobux = isRobux(game.slug, player.deliveryType);
   const packages = data?.packages.filter((pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux);
   const selected = packages?.find(({ id }) => id === selectedId);
+  const stock = useRobloxLiveStock(wantsRobux);
+  // Only a live number may stop a sale. The server checks the stock of every order anyway.
+  const isOutOfStock = ({ sku }) =>
+    Boolean(stock?.is_live) && (stock.status === 'out_of_stock' || getRobuxAmount(sku) > stock.available_robux);
+  const isSelectedGone = Boolean(selected) && isOutOfStock(selected);
   // The notice above the packages is out of sight when a customer has scrolled down to the big ones.
   const isTwoStepNeeded = wantsRobux && Boolean(selected) && needsTwoStep(selected.sku);
 
@@ -38,20 +52,29 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const handleCreateOrder = async () => {
     setIsCreating(true);
     setOrderError(null);
+    if (lastTry.current?.packageId !== selected.id) {
+      lastTry.current = { packageId: selected.id, key: createIdempotencyKey() };
+    }
     try {
-      const order = await createOrder({
-        game: game.slug,
-        package_id: selected.id,
-        player_id: player.playerId,
-        ...(player.zoneId && { zone_id: player.zoneId }),
-        ...(player.ageVerified && { age_verified: true }),
-      });
+      const order = await createOrder(
+        {
+          game: game.slug,
+          package_id: selected.id,
+          player_id: player.playerId,
+          ...(player.zoneId && { zone_id: player.zoneId }),
+          ...(player.ageVerified && { age_verified: true }),
+        },
+        lastTry.current.key,
+      );
       onOrderCreated(order);
     } catch (error) {
       setOrderError(error);
       setIsCreating(false);
       if (error.code === 'PACKAGE_NOT_FOUND') {
         reload();
+      }
+      if (error.code === 'IDEMPOTENCY_KEY_REUSED') {
+        lastTry.current = null;
       }
     }
   };
@@ -76,7 +99,10 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
       </div>
 
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{km.packages.choose}</h2>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-lg font-semibold">{km.packages.choose}</h2>
+          {stock?.is_live && <RobloxLiveStockBadge status={stock.status} />}
+        </div>
         <Button variant="outline" size="md" disabled={isCreating} onClick={onBack} className="px-3 text-sm">
           <ArrowLeftIcon aria-hidden="true" />
           {km.packages.changePlayer}
@@ -105,6 +131,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
                 key={pkg.id}
                 pkg={pkg}
                 isSelected={pkg.id === selectedId}
+                isOutOfStock={isOutOfStock(pkg)}
                 disabled={isCreating}
                 onSelect={setSelectedId}
               />
@@ -125,12 +152,15 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           {selected && (
             <CtaButton
               isLoading={isCreating}
+              disabled={isSelectedGone}
               aria-describedby={isTwoStepNeeded ? 'two-step' : undefined}
               onClick={handleCreateOrder}
             >
-              {isCreating
-                ? km.packages.creatingOrder
-                : km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}
+              {isCreating && km.packages.creatingOrder}
+              {!isCreating && isSelectedGone && km.liveStock.out_of_stock}
+              {!isCreating &&
+                !isSelectedGone &&
+                km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}
             </CtaButton>
           )}
         </div>

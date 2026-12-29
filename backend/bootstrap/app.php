@@ -13,6 +13,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -68,6 +69,20 @@ return Application::configure(basePath: dirname(__DIR__))
                     'details' => $e->errors(),
                 ],
             ], 400);
+        });
+
+        // Laravel turns a wrong CSRF token into this exception before it looks for a renderer.
+        $exceptions->render(function (HttpException $e, Request $request): ?JsonResponse {
+            if ($e->getStatusCode() !== 419 || ! $request->is('api/*')) {
+                return null;
+            }
+
+            return response()->json([
+                'error' => [
+                    'code' => 'CSRF_TOKEN_MISMATCH',
+                    'message' => 'The page has expired. Please try again.',
+                ],
+            ], 419);
         });
 
         $exceptions->render(fn (ApiException $e): JsonResponse => response()->json([

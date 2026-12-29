@@ -16,15 +16,17 @@ class OrderController extends Controller
 {
     public function store(CreateOrderRequest $request, OrderService $service): JsonResponse
     {
-        $order = $service->createOrder(
+        $result = $service->createOrder(
             $request->validated('game'),
             (int) $request->validated('package_id'),
             $request->validated('player_id'),
             $request->validated('zone_id'),
             $request->boolean('age_verified'),
+            $request->user()?->id,
+            $request->validated('idempotency_key'),
         );
 
-        return response()->json($order, 201);
+        return response()->json($result['order'], $result['created'] ? 201 : 200);
     }
 
     public function showByToken(string $publicToken, PaymentPollingService $payments, OrderService $service): JsonResponse
