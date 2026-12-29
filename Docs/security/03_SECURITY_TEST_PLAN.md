@@ -154,7 +154,7 @@ FUL-04 គួរ run លើ MySQL ពិត ព្រោះ row lock របស�
 | ENV-01 | Driver ពិត, mode ខុស ឬ mode ទទេ ក្រៅ production | App មិនចាប់ផ្តើម |
 | ENV-02 | `backend/.env` មាន driver ពិត និង `SERVICE_MODE=live` រួចបើក compose ធម្មតា | `php`, `queue`, `scheduler` នៅ mock និងមិនឃើញ key |
 | ENV-03 | ភ្ជាប់ internet ពី `php`, `queue`, `scheduler`, `node`, `nginx` ក៏ក្រោយ restart | ភ្ជាប់មិនបាន |
-| ENV-04 | Order MLBB និង gift card Robux | `completed` ដោយ `mock`; gift card 503 គ្មាន order |
+| ENV-04 | Order MLBB, gift card USD និង gift card Robux | MLBB និង USD `completed` ដោយ `mock`; gift card Robux 503 គ្មាន order |
 | ENV-05 | Compose ធម្មតាមាន driver ពិត, internet ឬ port បើក | `guard` fail |
 
 INF-01 និង INF-10 ពិពណ៌នា PR #30។ ក្រោយ PR #35, port 5173 ក៏ bind `127.0.0.1` ដែរ (Q14)។
