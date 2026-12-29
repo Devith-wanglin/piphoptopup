@@ -54,6 +54,8 @@ class AnajakPayDriverTest extends TestCase
             'api_key' => 'test-profile',
             'secret_key' => 'test-secret',
             'timeout' => 7,
+            'aba_account_id' => 'shop_kh@devb',
+            'aba_merchant_id' => '123456',
         ], config('services.anajakpay'));
     }
 

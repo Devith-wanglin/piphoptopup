@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Games;
 
+use App\Enums\PaymentMethod;
 use App\Exceptions\GameNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
+use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Supplier\SmileOneService;
 use App\Services\Suppliers\LimbloxService;
@@ -24,12 +26,13 @@ class PackageService
     public function __construct(
         private readonly ExchangeRateService $exchangeRate,
         private readonly SmileOneService $supplier,
+        private readonly BakongService $payments,
     ) {}
 
     /**
      * List active packages of an active game with only the fields exposed to guests.
      *
-     * @return array{game: array<string, mixed>, packages: list<array<string, mixed>>}
+     * @return array{game: array<string, mixed>, packages: list<array<string, mixed>>, payment_methods: list<PaymentMethod>}
      */
     public function listForGame(string $slug): array
     {
@@ -51,6 +54,7 @@ class PackageService
                 'delivery_type' => $package->delivery_type,
                 'delivery_time' => $this->deliveryTime($package),
             ])->values()->all(),
+            'payment_methods' => array_values(array_filter(PaymentMethod::cases(), $this->payments->isAvailable(...))),
         ];
     }
 

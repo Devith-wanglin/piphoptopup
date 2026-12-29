@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Exceptions\OrderNotFoundException;
 use App\Exceptions\PaymentGatewayException;
 use App\Models\Order;
@@ -33,7 +34,12 @@ class PaymentPollingService
      * How often a waiting customer may ask about the same order. The mock is not here, because it would report every order
      * as paid.
      */
-    private const array CHECK_NOW_SECONDS = ['real' => 5, BakongService::ANAJAKPAY => 2];
+    private const array CHECK_NOW_SECONDS = ['real' => 5, BakongService::ANAJAKPAY => 2, PaymentMethod::AbaKhqr->value => 2];
+
+    /**
+     * The orders.payment_method of the orders that AnajakPay is asked about.
+     */
+    private const array ANAJAKPAY_METHODS = [BakongService::ANAJAKPAY, PaymentMethod::AbaKhqr->value];
 
     public function __construct(
         private readonly BakongService $bakong,
@@ -53,7 +59,7 @@ class PaymentPollingService
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
         // Each gateway has its own batch. Otherwise 50 orders of one that is down would hold up the orders of the other.
-        foreach ([BakongService::ANAJAKPAY, 'bakong'] as $paymentMethod) {
+        foreach ([...self::ANAJAKPAY_METHODS, 'bakong'] as $paymentMethod) {
             $orders = $this->nextBatch($paymentMethod);
 
             foreach ($orders as $order) {
@@ -123,7 +129,7 @@ class PaymentPollingService
      */
     public function checkReported(string $paymentRef): void
     {
-        $order = Order::where('payment_method', BakongService::ANAJAKPAY)->where('payment_ref', $paymentRef)->first()
+        $order = Order::whereIn('payment_method', self::ANAJAKPAY_METHODS)->where('payment_ref', $paymentRef)->first()
             ?? throw new OrderNotFoundException;
 
         $this->checkOrder($order, isCustomerWaiting: true);
@@ -147,7 +153,9 @@ class PaymentPollingService
         $reachedTheEnd = $orders->count() < self::BATCH_SIZE;
         Cache::put(self::CURSOR_KEY.$paymentMethod, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
 
-        return $paymentMethod === BakongService::ANAJAKPAY ? $orders->concat($this->oneToAskAgain()) : $orders;
+        return in_array($paymentMethod, self::ANAJAKPAY_METHODS, true)
+            ? $orders->concat($this->oneToAskAgain($paymentMethod))
+            : $orders;
     }
 
     /**
@@ -156,10 +164,10 @@ class PaymentPollingService
      *
      * @return Collection<int, Order>
      */
-    private function oneToAskAgain(): Collection
+    private function oneToAskAgain(string $paymentMethod): Collection
     {
         return $this->withoutPayment()
-            ->where('payment_method', BakongService::ANAJAKPAY)
+            ->where('payment_method', $paymentMethod)
             ->where('unpaid_confirmed_at', '<=', now()->subMinutes(self::GRACE_MINUTES))
             ->inRandomOrder()
             ->limit(1)

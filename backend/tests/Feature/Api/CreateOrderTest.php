@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Api;
 
+use App\Enums\OrderStatus;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
@@ -12,6 +13,7 @@ use App\Services\Payment\MockBakongDriver;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -57,6 +59,7 @@ class CreateOrderTest extends TestCase
                     'method' => 'bakong',
                     'qr_string' => 'MOCK-KHQR|TKH-20250101-0001|4000|KHR',
                     'qr_image_url' => null,
+                    'deeplink_url' => null,
                     'expires_at' => '2025-01-01T12:30:00Z',
                     'reference' => 'TKH-20250101-0001',
                 ],
@@ -167,6 +170,39 @@ class CreateOrderTest extends TestCase
             'player not digits' => [['player_id' => '12345678a'], 'player_id'],
             'missing zone' => [['zone_id' => null], 'zone_id'],
             'zone too long' => [['zone_id' => '123456'], 'zone_id'],
+            'empty payment method' => [['payment_method' => ''], 'payment_method'],
+            'gateway instead of a payment method' => [['payment_method' => 'anajakpay'], 'payment_method'],
+        ];
+    }
+
+    /**
+     * @param  array<string, string>  $choice
+     */
+    #[DataProvider('paymentMethods')]
+    public function test_every_payment_method_is_paid_and_delivered_in_mock_mode(array $choice, string $stored): void
+    {
+        config(['services.bakong.mock_paid' => true, 'services.supplier.driver' => 'mock']);
+        Http::fake();
+
+        $this->postJson('/api/orders', $this->payload($choice))
+            ->assertStatus(201)
+            ->assertJsonPath('payment.method', $stored)
+            ->assertJsonPath('payment.qr_string', 'MOCK-KHQR|TKH-20250101-0001|4000|KHR');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+
+        $this->assertSame(OrderStatus::Completed, Order::sole()->status);
+        Http::assertNothingSent();
+    }
+
+    /**
+     * @return array<string, array{array<string, string>, string}>
+     */
+    public static function paymentMethods(): array
+    {
+        return [
+            'no choice' => [[], 'bakong'],
+            'Bakong KHQR' => [['payment_method' => 'bakong_khqr'], 'bakong'],
+            'ABA Pay' => [['payment_method' => 'aba_khqr'], 'aba_khqr'],
         ];
     }
 

@@ -87,6 +87,17 @@ class SendOrderTelegramNotificationJobTest extends TestCase
         $this->assertNull($order->telegram_fulfillment_notified_at);
     }
 
+    public function test_a_payment_with_aba_pay_is_reported_as_such(): void
+    {
+        $this->fakeTelegram();
+        $this->fakeAbaPay($this->paymentIs('success'));
+        $this->abaOrder();
+
+        $this->sendAnajakPayWebhook()->assertStatus(200);
+
+        $this->assertSame(['ABA Pay (AnajakPay)'], array_column($this->chat(), 'Gateway'));
+    }
+
     /**
      * @param  Closure(): mixed  $first
      * @param  Closure(): mixed  $second

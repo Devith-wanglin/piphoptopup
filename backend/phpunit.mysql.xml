@@ -50,6 +50,8 @@
         <env name="ANAJAKPAY_API_KEY" value="test-profile"/>
         <env name="ANAJAKPAY_SECRET_KEY" value="test-secret"/>
         <env name="ANAJAKPAY_TIMEOUT" value="7"/>
+        <env name="ANAJAKPAY_ABA_ACCOUNT_ID" value="shop_kh@devb"/>
+        <env name="ANAJAKPAY_ABA_MERCHANT_ID" value="123456"/>
         <env name="TG_DRIVER" value="log"/>
         <env name="TELEGRAM_BOT_TOKEN" value=""/>
         <env name="TELEGRAM_ADMIN_CHAT_ID" value=""/>

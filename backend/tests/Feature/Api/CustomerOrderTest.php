@@ -14,8 +14,10 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\TestCase;
 
@@ -62,6 +64,7 @@ class CustomerOrderTest extends TestCase
             $this->order(['player_id' => '987654321'], self::KEY),
             $this->order(['zone_id' => '4321'], self::KEY),
             $this->order(['package_id' => $otherPackage->id], self::KEY),
+            $this->order(['payment_method' => 'aba_khqr'], self::KEY),
             $this->actingAs(User::factory()->create(), 'web')->order(key: self::KEY),
         ];
 
@@ -72,6 +75,35 @@ class CustomerOrderTest extends TestCase
             ]]);
         }
         $this->assertSame(1, Order::count());
+    }
+
+    /**
+     * @param  array<string, string>  $choice
+     */
+    #[DataProvider('repeatedChoices')]
+    public function test_a_key_belongs_to_the_payment_method_and_not_to_the_gateway(string $stored, string $driver, array $choice, int $status): void
+    {
+        Http::fake();
+        config(['services.bakong.driver' => $driver]);
+        $this->createOrder(['payment_method' => $stored, 'idempotency_key' => self::KEY]);
+
+        $this->order($choice, self::KEY)->assertStatus($status);
+
+        $this->assertSame(1, Order::count());
+        Http::assertNothingSent();
+    }
+
+    /**
+     * @return array<string, array{string, string, array<string, string>, int}>
+     */
+    public static function repeatedChoices(): array
+    {
+        return [
+            'Bakong KHQR, now with AnajakPay' => ['bakong', 'anajakpay', [], 200],
+            'Bakong KHQR, now with Bakong' => ['anajakpay', 'real', ['payment_method' => 'bakong_khqr'], 200],
+            'ABA Pay' => ['aba_khqr', 'real', ['payment_method' => 'aba_khqr'], 200],
+            'ABA Pay, now a Bakong KHQR' => ['aba_khqr', 'anajakpay', [], 409],
+        ];
     }
 
     public function test_a_guest_cannot_repeat_the_order_of_a_customer(): void

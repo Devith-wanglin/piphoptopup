@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
 use App\Exceptions\UnreadablePaymentException;
@@ -25,6 +26,15 @@ use Throwable;
 class AnajakPayDriver implements PaymentInterface
 {
     private const string CURRENCY = 'USD';
+
+    /**
+     * ABA Pay ("KHQRcc") has its own addresses. Their public page says that requests are signed like for the other KHQR.
+     */
+    private const array ABA_PATHS = ['qr-api' => 'qr-api-khqrcc', 'check-trans' => 'check-transv2-khqrcc'];
+
+    private const string ABA_APP = 'abamobilebank://';
+
+    private const string KHQR_START = '000201';
 
     /**
      * How long a QR can be paid when it does not say so itself.
@@ -51,7 +61,7 @@ class AnajakPayDriver implements PaymentInterface
         $reference = $order->order_number.'-'.Str::lower(Str::random(6));
         $amount = number_format((float) $order->amount_usd, 2, '.', '');
 
-        ['data' => $data, 'refusal' => $refusal] = $this->post('qr-api', [
+        ['data' => $data, 'refusal' => $refusal] = $this->post($this->path($order, 'qr-api'), [
             'transaction_id' => $reference,
             'amount' => $amount,
             'success_url' => rtrim((string) config('app.url'), '/').'/api/webhooks/anajakpay',
@@ -63,13 +73,15 @@ class AnajakPayDriver implements PaymentInterface
         }
 
         $qrString = (string) ($data['qr'] ?? '');
+        $expiresAt = $this->checkQr($order, $qrString, $amount);
 
         return [
             'qr_string' => $qrString,
             // Our page draws the QR from the text, which was checked. Nobody has checked the picture of the gateway.
             'qr_image_url' => null,
+            'deeplink_url' => $this->isAba($order) ? $this->abaDeeplink($data, $qrString) : null,
             'reference' => $reference,
-            'expires_at' => $this->checkQr($qrString, $amount)->min($order->expires_at),
+            'expires_at' => $expiresAt->min($order->expires_at),
         ];
     }
 
@@ -79,7 +91,7 @@ class AnajakPayDriver implements PaymentInterface
     public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
         ['data' => $payment, 'refusal' => $refusal] = $this->post(
-            'check-trans',
+            $this->path($order, 'check-trans'),
             ['transaction_id' => (string) $order->payment_ref],
             timeout: $isCustomerWaiting ? self::TIMEOUT_SECONDS_FOR_CUSTOMERS : null,
             retries: $isCustomerWaiting ? [] : self::RETRY_MILLISECONDS,
@@ -163,12 +175,20 @@ class AnajakPayDriver implements PaymentInterface
      *
      * @return CarbonInterface when the QR expires
      */
-    private function checkQr(string $qrString, string $amount): CarbonInterface
+    private function checkQr(Order $order, string $qrString, string $amount): CarbonInterface
     {
         $qr = $this->khqr->read($qrString);
+        $isAba = $this->isAba($order);
+        $account = (string) config($isAba ? 'services.anajakpay.aba_account_id' : 'services.bakong.account_id');
 
-        if (strcasecmp((string) $qr['account_id'], (string) config('services.bakong.account_id')) !== 0) {
-            throw new RuntimeException("The QR of AnajakPay pays into \"{$qr['account_id']}\", but BAKONG_ACCOUNT_ID is another account.");
+        if (strcasecmp((string) $qr['account_id'], $account) !== 0) {
+            $setting = $isAba ? 'ANAJAKPAY_ABA_ACCOUNT_ID' : 'BAKONG_ACCOUNT_ID';
+
+            throw new RuntimeException("The QR of AnajakPay pays into \"{$qr['account_id']}\", but {$setting} is another account.");
+        }
+
+        if ($isAba && (string) $qr['merchant_id'] !== (string) config('services.anajakpay.aba_merchant_id')) {
+            throw new RuntimeException("The QR of AnajakPay pays the merchant \"{$qr['merchant_id']}\" of \"{$account}\", but ANAJAKPAY_ABA_MERCHANT_ID is another one.");
         }
 
         if ($qr['currency'] !== self::CURRENCY || (float) $qr['amount'] !== (float) $amount) {
@@ -187,6 +207,41 @@ class AnajakPayDriver implements PaymentInterface
         }
 
         return $expiresAt;
+    }
+
+    private function isAba(Order $order): bool
+    {
+        return $order->payment_method === PaymentMethod::AbaKhqr->value;
+    }
+
+    private function path(Order $order, string $path): string
+    {
+        return $this->isAba($order) ? self::ABA_PATHS[$path] : $path;
+    }
+
+    /**
+     * The public pages promise a link that opens the ABA app, but not in which field. It is only used when the QR that was
+     * checked is the only one in it, because the customer pays whatever the link says.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function abaDeeplink(array $data, string $qrString): ?string
+    {
+        foreach ($data as $field => $value) {
+            if (! is_string($value) || ! str_starts_with($value, self::ABA_APP)) {
+                continue;
+            }
+
+            parse_str((string) parse_url($value, PHP_URL_QUERY), $query);
+
+            if (in_array($qrString, $query, true) && substr_count(urldecode($value), self::KHQR_START) === 1) {
+                return $value;
+            }
+
+            Log::warning('anajakpay.deeplink.without_our_qr', ['field' => $field]);
+        }
+
+        return null;
     }
 
     /**

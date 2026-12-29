@@ -15,7 +15,7 @@ interface PaymentInterface
     /**
      * Generate a payment QR for an order that may not be saved yet.
      *
-     * @return array{qr_string: string, qr_image_url: string|null, reference: string, expires_at: CarbonInterface}
+     * @return array{qr_string: string, qr_image_url: string|null, deeplink_url?: string|null, reference: string, expires_at: CarbonInterface}
      */
     public function generateQr(Order $order): array;
 

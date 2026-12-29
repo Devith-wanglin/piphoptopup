@@ -15,6 +15,11 @@ use App\Models\Order;
  */
 class MockBakongDriver implements PaymentInterface
 {
+    public static function made(Order $order): bool
+    {
+        return str_starts_with((string) $order->qr_string, 'MOCK-KHQR|');
+    }
+
     public function generateQr(Order $order): array
     {
         return [
@@ -55,6 +60,6 @@ class MockBakongDriver implements PaymentInterface
     private function isUnpaidMock(Order $order): bool
     {
         return in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::Failed], true)
-            && str_starts_with((string) $order->qr_string, 'MOCK-KHQR|');
+            && self::made($order);
     }
 }

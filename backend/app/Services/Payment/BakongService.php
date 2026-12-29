@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
+use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentUnavailableException;
 use App\Exceptions\UnreadablePaymentException;
@@ -28,6 +29,8 @@ class BakongService implements PaymentInterface
         'mock' => MockBakongDriver::class,
         'real' => RealBakongDriver::class,
         self::ANAJAKPAY => AnajakPayDriver::class,
+        // Never a value of BAKONG_DRIVER. With its own name, a problem of ABA Pay does not hide or pause the Bakong KHQR.
+        PaymentMethod::AbaKhqr->value => AnajakPayDriver::class,
     ];
 
     public function __construct(
@@ -41,6 +44,11 @@ class BakongService implements PaymentInterface
     public function generateQr(Order $order): array
     {
         $driver = (string) config('services.bakong.driver');
+
+        // Only AnajakPay has ABA Pay, whichever gateway makes the other QRs.
+        if ($driver !== 'mock' && $order->payment_method === PaymentMethod::AbaKhqr->value) {
+            $driver = PaymentMethod::AbaKhqr->value;
+        }
 
         try {
             $payment = $this->driver($driver)->generateQr($order);
@@ -78,9 +86,25 @@ class BakongService implements PaymentInterface
     /**
      * What orders.payment_method says about a new order.
      */
-    public function paymentMethod(): string
+    public function paymentMethod(PaymentMethod $choice): string
     {
-        return config('services.bakong.driver') === self::ANAJAKPAY ? self::ANAJAKPAY : 'bakong';
+        return match (true) {
+            $choice === PaymentMethod::AbaKhqr => $choice->value,
+            config('services.bakong.driver') === self::ANAJAKPAY => self::ANAJAKPAY,
+            default => 'bakong',
+        };
+    }
+
+    /**
+     * ABA Pay is off until its settings are there, so that customers cannot choose a method that always fails.
+     */
+    public function isAvailable(PaymentMethod $choice): bool
+    {
+        $settings = config('services.anajakpay');
+
+        return $choice === PaymentMethod::BakongKhqr
+            || config('services.bakong.driver') === 'mock'
+            || ($settings['api_key'] && $settings['secret_key'] && $settings['aba_account_id']);
     }
 
     /**
@@ -92,9 +116,21 @@ class BakongService implements PaymentInterface
 
         return match (true) {
             $order->payment_method === self::ANAJAKPAY => self::ANAJAKPAY,
+            $order->payment_method === PaymentMethod::AbaKhqr->value => $driver === 'mock' && MockBakongDriver::made($order)
+                ? $driver
+                : PaymentMethod::AbaKhqr->value,
             $driver === self::ANAJAKPAY => 'real',
             default => $driver,
         };
+    }
+
+    /**
+     * The mock never checks the payment of such an order, also when BAKONG_DRIVER is mock now.
+     */
+    public static function hasQrOfAnajakPay(?Order $order): bool
+    {
+        return $order?->payment_method === self::ANAJAKPAY
+            || ($order?->payment_method === PaymentMethod::AbaKhqr->value && ! MockBakongDriver::made($order));
     }
 
     /**

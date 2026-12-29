@@ -66,6 +66,7 @@ class ListPackagesTest extends TestCase
                         'delivery_time' => '1-5 seconds',
                     ],
                 ],
+                'payment_methods' => ['aba_khqr', 'bakong_khqr'],
             ]);
     }
 

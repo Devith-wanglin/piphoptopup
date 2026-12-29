@@ -124,6 +124,9 @@ return [
         'api_key' => env('ANAJAKPAY_API_KEY'),
         'secret_key' => env('ANAJAKPAY_SECRET_KEY'),
         'timeout' => (int) (env('ANAJAKPAY_TIMEOUT') ?: 10),
+        // ABA Pay is off while the account is empty. Its QR must pay this account, and this merchant when it names one.
+        'aba_account_id' => env('ANAJAKPAY_ABA_ACCOUNT_ID'),
+        'aba_merchant_id' => env('ANAJAKPAY_ABA_MERCHANT_ID'),
     ],
 
 ];
