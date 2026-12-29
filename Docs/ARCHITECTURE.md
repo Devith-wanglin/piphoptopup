@@ -729,7 +729,7 @@ Known limits of the network protection:
 - On Linux, `nginx` can reach services of the computer itself that listen on all addresses.
 - After a change of the networks in `docker-compose.yml`, run `docker compose up -d --force-recreate`. Otherwise the old `mysql` and `redis` containers lose their names in the new network.
 
-Gift cards are not sold in mock mode, because cards in Robux always come from the real Topix. The player lookups give invented names.
+Gift cards in Robux are not sold in mock mode, because they always come from the real Topix. Gift cards in USD are sold with the invented codes of the local seeder. The player lookups give invented names.
 
 **Live mode takes real payments and spends real money at the suppliers.** It uses `backend/.env`, the containers `topup_*` and the volumes from before mock mode existed. It needs its own file and `SERVICE_MODE=live`, for every command. Both modes use the ports 80 and 5173, so stop one before you start the other.
 

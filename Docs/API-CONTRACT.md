@@ -2180,7 +2180,7 @@ curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftca
 | Setting | Values | Meaning |
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | from @BotFather, and the ID of the chat | The bot, and the chat or group of the admins. A group has a negative number |
-| `SERVICE_MODE` | `mock`, `live` | `mock`: the app does not start with a real driver, `real` for `TG_DRIVER` included, and gift cards answer `DELIVERY_UNAVAILABLE`. Empty means `mock`, except in production |
+| `SERVICE_MODE` | `mock`, `live` | `mock`: the app does not start with a real driver, `real` for `TG_DRIVER` included, and gift cards in Robux answer `DELIVERY_UNAVAILABLE`. Gift cards in USD are sold with the invented codes of the seeder. Empty means `mock`, except in production |
 | `TG_DRIVER` | `log`, `real` | Empty means `real` as soon as the token and the chat ID are set. Production refuses `log` |
 | `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` (default), `false` | A message for every paid and every delivered order. `false` stops only these two: a failed or unclear delivery is always reported |
 
