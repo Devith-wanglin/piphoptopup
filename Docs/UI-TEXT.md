@@ -62,6 +62,8 @@ No component contains Khmer words of its own.
 | after a wrong or refused account | `ACCOUNT_NOT_ELIGIBLE`: the account cannot receive Robux now (age check). `ACCOUNT_RECEIVE_LIMIT`: the account reached the amount of Robux it can receive now | | `km.errors`, by the error code of the API |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
+| the choice of the payment, ABA Pay, Bakong KHQR | `km.paymentMethod` | | Chosen by the owner word for word: the only customer texts with `ទូទាត់`, a Khmer digit, `កម្មវិធីធនាគារ` and an English half. `km.test.js` lets them pass |
+| the app of ABA | `ABA Mobile` | | |
 | to take a screenshot | `ថតអេក្រង់` | | |
 | receipt | `បង្កាន់ដៃ` | | |
 | instantly | `ភ្លាមៗ` | | |
@@ -130,7 +132,7 @@ In the order history (`/my-orders`) customers read a short status, from `km.myOr
 
 | Stage | English line |
 |---|---|
-| `pending_payment` | `Waiting for Bakong scan...` |
+| `pending_payment` | `Waiting for Bakong scan...`, for ABA Pay `Waiting for ABA scan...` |
 | `paid`, `processing` | `Payment confirmed! Sending 56 Diamonds to your account (about 30 seconds to 2 minutes)...`, for a Roblox gift card `Payment confirmed! Preparing your gift card code (about 30 seconds to 2 minutes)...` |
 | `completed` | `Delivered!` |
 
@@ -150,7 +152,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 
 ## 5. What Stays English
 
-- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong and KHQR.
+- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong, KHQR, ABA Pay and ABA Mobile.
 - What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Pending (on the badge of the gift card), Profile, Display Name, Settings, More, Account Info, Security, 2-Step Verification and age check.
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.

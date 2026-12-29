@@ -66,7 +66,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5). Reques
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
 | `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
-| `IDEMPOTENCY_KEY_REUSED` | 409 | This `Idempotency-Key` already belongs to another order: other customer, package, player or zone (see 2.3). The answer has no data of that order |
+| `IDEMPOTENCY_KEY_REUSED` | 409 | This `Idempotency-Key` already belongs to another order: other customer, package, player, zone or payment method (see 2.3). The answer has no data of that order |
 | `CSRF_TOKEN_MISMATCH` | 419 | A page of the shop sent no CSRF token or an old one (see 2.8) |
 | `RATE_LIMITED` | 429 | too many requests |
 | `MAPPING_NOT_FOUND` | 404 | admin: this mapping does not exist, or not any more (see 5.10) |
@@ -269,7 +269,8 @@ GET /api/packages?game=mlbb
       "delivery_type": "api_direct",
       "delivery_time": "1-5 seconds"
     }
-  ]
+  ],
+  "payment_methods": ["aba_khqr", "bakong_khqr"]
 }
 ```
 
@@ -288,6 +289,7 @@ GET /api/packages?game=mlbb
 - Never return `cost_price`.
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - `delivery_type` is `pin_stock` for a Roblox gift card and `api_direct` for everything else, Robux included.
+- `payment_methods` is what the customer can choose for the order (2.3). The page selects the first one. `aba_khqr` is only there when ABA Pay is set up (4.4), and always with the mock.
 - `delivery_time` is an English text that the frontend translates: `5-60 seconds` for Robux Send when Limblox delivers it, `Up to 7 days` for Robux Send on Topix, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU and `ROBLOX_SUPPLIER_DRIVER` decide.
 - **Robux:** before the customer can pay, the frontend must show the username again. It must also say that the account needs Roblox's one-time age check, and that Roblox limits how many Robux an account can receive: with 2-Step Verification up to 5,000 Robux a day and 10,000 a month, without it 500 a day and 1,000 a month. Before payment the server checks with Limblox that the account can receive this amount; otherwise the customer reads 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`.
 
@@ -303,7 +305,7 @@ POST /api/orders
 Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
 ```
 - 16 to 64 letters, digits, `-` or `_`. Anything else → 400 `VALIDATION_FAILED`. The frontend makes a new **random** key, for example `crypto.randomUUID()`, for every purchase, and sends the same key when it repeats the request.
-- The same key again, from the same customer (or again from a guest), with the same `package_id`, `player_id` and `zone_id` → **200** with the same answer as the first time, with the current `status`. There is no second order, and no lookup, gateway or supplier is asked.
+- The same key again, from the same customer (or again from a guest), with the same `package_id`, `player_id`, `zone_id` and `payment_method` → **200** with the same answer as the first time, with the current `status`. There is no second order, and no lookup, gateway or supplier is asked.
 - The same key with anything else → **409** `IDEMPOTENCY_KEY_REUSED`.
 - Treat the key like the `public_token`: whoever has it and knows the player can get the token. Do not log it.
 - Robux: the order keeps the username that the account has now. A repeated request with a previous username is therefore a 409.
@@ -314,7 +316,8 @@ Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
   "game": "mlbb",
   "package_id": 1,
   "player_id": "123456789",
-  "zone_id": "1234"
+  "zone_id": "1234",
+  "payment_method": "aba_khqr"
 }
 ```
 
@@ -344,6 +347,7 @@ Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
 | `package_id` | exists + active + belongs to game | same | same |
 | `player_id` | digits, 6–15 chars | digits, 6–15 chars | username: 3–20 letters and digits, one underscore allowed, not at the start or the end |
 | `zone_id` | digits, 2–5 chars | not required, ignored when sent | same as Phase 2 |
+| `payment_method` | optional: `aba_khqr` or `bakong_khqr` (default) | same | same |
 | `age_verified` | ignored | ignored | must be `true`: the customer accepts the Roblox terms and is 18 or older for Robux Send, 16 or older for a gift card |
 
 **Success 201**
@@ -364,6 +368,7 @@ Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
     "method": "bakong",
     "qr_string": "000201010212...",
     "qr_image_url": "https://api-bakong.../qr/TKH-20250101-0001.png",
+    "deeplink_url": null,
     "expires_at": "2025-01-01T12:30:00Z",
     "reference": "TKH-20250101-0001"
   },
@@ -450,6 +455,8 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - `payment.qr_image_url` is nullable. When it is `null`, the frontend renders the QR from `qr_string`.
 - `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only. In production it is refused with 503 `PAYMENT_UNAVAILABLE`.
 - `BAKONG_DRIVER=anajakpay` returns a KHQR from AnajakPay in USD (4.4). Then `payment.method` is `anajakpay`, and `reference` is the name of the order there.
+- `payment_method: aba_khqr` (ABA Pay) always goes through AnajakPay (4.4), whatever `BAKONG_DRIVER` says, except that `mock` makes a mock QR for it too. Then `payment.method` is `aba_khqr`. While ABA Pay is not set up → 503 `PAYMENT_UNAVAILABLE`, and 2.2 does not offer it.
+- `payment.deeplink_url` opens the ABA app with this payment. It is `null` for a Bakong KHQR, and when AnajakPay sent no link with our QR in it.
 - KHQR expires in 30 minutes, and after about 3 minutes with AnajakPay. Store `expires_at`, and never calculate it in the frontend.
 - If player invalid → do NOT create order, do NOT generate QR.
 - Guest checkout needs no account. With the session of a customer (2.8), the order is saved with the `user_id` of this customer. A `user_id` in the body is ignored.
@@ -485,6 +492,7 @@ An order cannot be read by its order number: anyone could guess the number. `GET
       "method": "bakong",
       "qr_string": "000201010212...",
       "qr_image_url": "https://...",
+      "deeplink_url": null,
       "expires_at": "2025-01-01T12:30:00Z"
     },
     "supplier_ref": null,
@@ -928,7 +936,7 @@ We found no webhook in the Bakong material we could read, and no webhook reaches
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
 - Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
-- It then checks up to 50 orders of each gateway, oldest first: `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
+- It then checks up to 50 orders of each gateway, oldest first (ABA Pay counts as a gateway of its own): `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
 - **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
 - An expired order is checked for 15 more minutes from the first clear "not paid" of the gateway after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of the gateway or of the scheduler does not lose a payment.
 - AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: after the 15 minutes, every run asks again about one of its expired orders, chosen at random, until 24 hours after `expires_at`.
@@ -1052,6 +1060,8 @@ AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when i
 | `ANAJAKPAY_SECRET_KEY` | The "Secret Key". It signs our requests and their webhooks |
 | `ANAJAKPAY_TIMEOUT` | Seconds until a request counts as failed (default 10). A check while a customer waits ends after 3 |
 | `BAKONG_ACCOUNT_ID` | The account that must get the money. A QR for another account is refused |
+| `ANAJAKPAY_ABA_ACCOUNT_ID` | The same for ABA Pay. While it is empty, ABA Pay is off |
+| `ANAJAKPAY_ABA_MERCHANT_ID` | The merchant number in the QR of ABA Pay (sub-tag 01 of the account). Empty only when the QR names none |
 
 **Unconfirmed:** their documentation needs a login. This section follows their public page `llms.txt`, the example on their home page, and public clients on GitHub that agree with it. No payment was made yet. Before the first customer, run `php artisan payments:check-gateway` and pay one cheap order yourself.
 
@@ -1066,7 +1076,7 @@ currency        USD                           not a part of the hash
 hash            sha1(secret + transaction_id + amount + success_url + remark)
 ```
 - Only `data.qr` of the answer is used. The page draws the picture itself.
-- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC), pay into `BAKONG_ACCOUNT_ID`, in USD, and exactly `amount_usd`. It must not have expired, and no other order may have it. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert.
+- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC) with only one account, pay into `BAKONG_ACCOUNT_ID`, in USD, and exactly `amount_usd`. It must not have expired, and no other order may have it. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert.
 - `expires_at` is the time in the QR, or 3 minutes when it has none.
 
 **Ask for the payment** (4.2)
@@ -1082,7 +1092,17 @@ transaction_id, hash = sha1(secret + transaction_id)
 | Any other `responseCode`, for example "Merchant Profile Not Found" | Wrong keys: `payment_access_denied` |
 | 429, 5xx, no answer | The gateway is down: `payment_gateway_down`. Never "not paid" |
 
-**Webhook**
+**ABA Pay (KHQRcc)** uses the same two keys, fields, hashes and answers with two other addresses, also with `BAKONG_DRIVER=real`:
+```
+POST .../v1/payments/qr-api-khqrcc            instead of qr-api
+POST .../v1/payments/check-transv2-khqrcc     instead of check-trans
+```
+- **Unconfirmed:** the pages `khqrcc-aba`, `khqrcc-aba/qr-api`, `khqrcc-aba/verify` and `callback` need a login. The addresses and the hash of the webhook come from `llms.txt`. That requests are signed like the others comes from their public page about ABA Pay. The fields and `check-transv2-khqrcc` come from public clients on GitHub. Compare all of it with the pages, and pay one cheap order, before customers can choose it.
+- Their terms say that this integration is unofficial and not endorsed by ABA Bank, and that the merchant alone carries the risk of a restricted or closed account.
+- The QR must pay `ANAJAKPAY_ABA_ACCOUNT_ID` and name `ANAJAKPAY_ABA_MERCHANT_ID`, because a bank can use one account for all its merchants. `php artisan payments:check-gateway --aba` says what is in the QR when they do not fit.
+- The field with the link to the ABA app is not public. A text in `data` that starts with `abamobilebank://` becomes `payment.deeplink_url`, but only when the checked QR is the only one in it. Otherwise the log says `anajakpay.deeplink.without_our_qr`.
+
+**Webhook**, the same for both
 ```
 POST /api/webhooks/anajakpay
 { "req_time": "...", "transaction_id": "TKH-20250101-0001-k3x9ab", "amount": 0.99, "status": "SUCCESS", "hash": "..." }
@@ -2332,6 +2352,7 @@ sequenceDiagram
 | v1.14 | 2026-12-29 | 3 | Manual-first supplier routing (5.14): owner-only, 2FA-gated `GET /admin/orders/{id}/routing-candidates` and `POST /admin/orders/{id}/routing-decisions`, with the error codes `ROUTING_DISABLED`, `ROUTING_OWNER_ONLY`, `ROUTING_2FA_REQUIRED`, `ORDER_NOT_ROUTABLE`, `ROUTING_DECISION_EXISTS`, `ROUTING_CANDIDATE_INVALID`, `ROUTING_CONSENT_REQUIRED` and `ROUTING_REVALIDATION_FAILED`. Optional `two_factor_code` on `POST /admin/login`. New setting `INVENTORY_ROUTING_ENABLED` (default `false`). Nothing changes for customers |
 | v1.15 | 2026-12-29 | 3 | Optional accounts of customers with a session cookie: `/api/auth/register`, `login`, `me` and `logout` (2.8) and `GET /api/my/orders` (2.9). `POST /api/orders` accepts an `Idempotency-Key` and saves the logged-in customer (2.3). A page of the shop must send a CSRF token with `POST /api/orders`, also for a guest. New error codes `IDEMPOTENCY_KEY_REUSED` (409) and `CSRF_TOKEN_MISMATCH` (419), and the settings `SANCTUM_STATEFUL_DOMAINS` and `CORS_ALLOWED_ORIGINS` |
 | v1.16 | 2026-12-29 | 3 | Trusted devices for admins with 2FA (5.1): optional `remember_device` on `POST /admin/login`, the cookie `topupkh_trusted_device`, and `GET /admin/login`. Mock mode asks for no 2FA code (5.1, 5.14). Nothing changes for customers |
+| v1.17 | 2026-12-29 | 3 | The customer chooses how to pay: `payment_method` (`aba_khqr` or `bakong_khqr`) in `POST /api/orders` (2.3), `payment_methods` in `GET /api/packages` (2.2), and `payment.deeplink_url` (2.3, 2.4). `payment.method`, `payment_method` and `gateway` can now be `aba_khqr`. Settings `ANAJAKPAY_ABA_ACCOUNT_ID` and `ANAJAKPAY_ABA_MERCHANT_ID` (4.4). A request without the new field works as before |
 
 ---
 
