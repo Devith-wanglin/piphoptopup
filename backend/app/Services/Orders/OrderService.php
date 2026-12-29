@@ -7,6 +7,7 @@ namespace App\Services\Orders;
 use App\Enums\OrderStatus;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
+use App\Exceptions\IdempotencyKeyReusedException;
 use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
 use App\Exceptions\OrderNotFoundException;
@@ -27,6 +28,7 @@ use App\Services\Payment\ExchangeRateService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 
 class OrderService
@@ -49,10 +51,12 @@ class OrderService
     ) {}
 
     /**
-     * Create a guest order with a payment QR. Nothing is saved unless the player and the QR are both valid.
+     * Create an order with a payment QR. Nothing is saved unless the player and the QR are both valid.
      *
-     * @return array<string, mixed>
+     * @param  int|null  $userId  the logged-in customer, or null for a guest
+     * @return array{created: bool, order: array<string, mixed>} `created` is false for the order of an earlier request
      *
+     * @throws IdempotencyKeyReusedException
      * @throws PackageNotFoundException
      * @throws InvalidPlayerException
      * @throws AccountNotEligibleException
@@ -63,8 +67,22 @@ class OrderService
      * @throws OutOfStockException
      * @throws SupplierCheckUnavailableException
      */
-    public function createOrder(string $gameSlug, int $packageId, string $playerId, ?string $zoneId, bool $ageVerified = false): array
-    {
+    public function createOrder(
+        string $gameSlug,
+        int $packageId,
+        string $playerId,
+        ?string $zoneId,
+        bool $ageVerified = false,
+        ?int $userId = null,
+        ?string $idempotencyKey = null,
+    ): array {
+        // First, so a repeated request asks no lookup, no gateway and no supplier again.
+        $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId);
+
+        if ($repeated !== null) {
+            return ['created' => false, 'order' => $this->creationAnswer($repeated)];
+        }
+
         $package = $this->findActivePackage($gameSlug, $packageId);
 
         if (! $package->isGiftCard() && $package->game->robux_paused) {
@@ -82,6 +100,8 @@ class OrderService
 
         $order = new Order([
             'order_number' => $this->orderNumbers->nextFor(now()),
+            'idempotency_key' => $idempotencyKey,
+            'user_id' => $userId,
             ...$player,
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
@@ -108,16 +128,16 @@ class OrderService
             $this->supplier->assertCanDeliver($package, isset($player['roblox_user_id']) ? (string) $player['roblox_user_id'] : null);
         }
 
-        DB::transaction(fn (): bool => $order->save());
+        try {
+            DB::transaction(fn (): bool => $order->save());
+        } catch (UniqueConstraintViolationException $e) {
+            // A parallel request with the same key was faster. Nobody has seen the QR of this one.
+            $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId) ?? throw $e;
 
-        // The only answer with the token, which also opens the PIN of a gift card.
-        // Whoever reads an order by its guessable number must not get it.
-        return [
-            'public_token' => $order->public_token,
-            ...$this->summary($order),
-            'payment' => [...$this->paymentBlock($order), 'reference' => $payment['reference']],
-            'created_at' => $order->created_at->toIso8601ZuluString(),
-        ];
+            return ['created' => false, 'order' => $this->creationAnswer($repeated)];
+        }
+
+        return ['created' => true, 'order' => $this->creationAnswer($order)];
     }
 
     /**
@@ -178,6 +198,28 @@ class OrderService
         return Order::where('status', OrderStatus::PendingPayment)
             ->where('expires_at', '<', now())
             ->update(['status' => OrderStatus::Failed, 'failure_reason' => self::REASON_PAYMENT_EXPIRED]);
+    }
+
+    /**
+     * The order that an earlier request with this key has made.
+     *
+     * @throws IdempotencyKeyReusedException when the key belongs to another customer or another purchase
+     */
+    private function findRepeated(?string $key, ?int $userId, int $packageId, string $playerId, ?string $zoneId): ?Order
+    {
+        $order = $key === null ? null : Order::with(['game', 'package'])->where('idempotency_key', $key)->first();
+
+        if ($order === null) {
+            return null;
+        }
+
+        // The answer has the public_token, so everything must match. Roblox usernames ignore upper and lower case.
+        $isSame = $order->user_id === $userId
+            && $order->package_id === $packageId
+            && strcasecmp($order->player_id, $playerId) === 0
+            && $order->zone_id === $zoneId;
+
+        return $isSame ? $order : throw new IdempotencyKeyReusedException;
     }
 
     private function findActivePackage(string $gameSlug, int $packageId): Package
@@ -251,6 +293,22 @@ class OrderService
 
             return $fresh;
         });
+    }
+
+    /**
+     * The only answer with the token, which also opens the PIN of a gift card.
+     * Whoever reads an order by its guessable number must not get it.
+     *
+     * @return array<string, mixed>
+     */
+    private function creationAnswer(Order $order): array
+    {
+        return [
+            'public_token' => $order->public_token,
+            ...$this->summary($order),
+            'payment' => [...$this->paymentBlock($order), 'reference' => $order->payment_ref],
+            'created_at' => $order->created_at->toIso8601ZuluString(),
+        ];
     }
 
     /**

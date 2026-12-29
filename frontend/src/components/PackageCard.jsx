@@ -25,7 +25,7 @@ const getKind = ({ name, delivery_type: deliveryType }) => {
   return /pass|membership|pack/i.test(name) ? 'pass' : 'diamonds';
 };
 
-export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {
+export default function PackageCard({ pkg, isSelected, isOutOfStock = false, disabled, onSelect }) {
   const { Icon, className } = ICONS[getKind(pkg)];
 
   return (
@@ -33,7 +33,7 @@ export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {
       name="package"
       value={pkg.id}
       isSelected={isSelected}
-      disabled={disabled}
+      disabled={disabled || isOutOfStock}
       onSelect={() => onSelect(pkg.id)}
       className="gap-2 p-3 sm:p-4"
     >
@@ -42,6 +42,11 @@ export default function PackageCard({ pkg, isSelected, disabled, onSelect }) {
       </span>
       <span className="font-semibold">{translate(pkg.name)}</span>
       <Price usd={pkg.sell_price_usd} khr={pkg.sell_price_khr} />
+      {isOutOfStock && (
+        <Badge variant="destructive" className="justify-start rounded-lg px-2 text-left">
+          {km.liveStock.out_of_stock}
+        </Badge>
+      )}
       {pkg.badge_note && (
         <Badge variant="warning" className="justify-start rounded-lg px-2 text-left">
           {translate(pkg.badge_note)}

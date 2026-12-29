@@ -11,6 +11,16 @@ use Illuminate\Foundation\Http\FormRequest;
 class CreateOrderRequest extends FormRequest
 {
     /**
+     * The key comes from the header only. A field with this name in the body is ignored.
+     *
+     * @return array<string, mixed>
+     */
+    public function validationData(): array
+    {
+        return [...parent::validationData(), 'idempotency_key' => $this->header('Idempotency-Key')];
+    }
+
+    /**
      * Whether the package exists and is active is checked by OrderService, because it is a 404 and not a 400.
      *
      * @return array<string, list<string>>
@@ -29,6 +39,9 @@ class CreateOrderRequest extends FormRequest
             'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],
             // The customer accepts the terms of Roblox and is old enough: 18 for Robux Send, 16 for a gift card.
             'age_verified' => ['exclude_unless:game,roblox', 'required', 'accepted'],
+            'idempotency_key' => $this->hasHeader('Idempotency-Key')
+                ? ['required', 'string', 'regex:/^[A-Za-z0-9_-]{16,64}$/D']
+                : ['exclude'],
         ];
     }
 }

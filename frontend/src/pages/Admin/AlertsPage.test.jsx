@@ -153,7 +153,7 @@ describe('alerts page', () => {
       }),
     );
 
-    await user.click(screen.getByRole('button', { name: kmAdmin.common.nextPage }));
+    await user.click(screen.getByRole('button', { name: km.common.nextPage }));
     await waitFor(() =>
       expect(params()).toEqual({
         status: 'OPEN',

@@ -6,8 +6,10 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import useAdminSession from '../../hooks/useAdminSession';
+import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
 import kmAdmin from '../../locales/kmAdmin';
 import AdminNav from './AdminNav';
+import LimbloxIndicator from './LimbloxIndicator';
 
 /**
  * Frame of all admin pages. Without a session it opens the login page, which then leads back here.
@@ -18,6 +20,7 @@ export default function AdminLayout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [alertCount, setAlertCount] = useState(0);
   const [actionCount, setActionCount] = useState(0);
+  const stock = useRobloxLiveStock(Boolean(session));
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -61,6 +64,7 @@ export default function AdminLayout() {
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-card lg:flex">
         <p className="px-6 pt-5 text-lg font-bold">TopUpKH Admin</p>
+        <LimbloxIndicator stock={stock} className="px-6 pt-1" />
         <AdminNav alertCount={alertCount} actionCount={actionCount} />
       </div>
       <div>
@@ -77,7 +81,8 @@ export default function AdminLayout() {
               <AdminNav onNavigate={() => setIsMenuOpen(false)} alertCount={alertCount} actionCount={actionCount} />
             </SheetContent>
           </Sheet>
-          <p className="text-lg font-bold">TopUpKH Admin</p>
+          <p className="min-w-0 truncate text-lg font-bold">TopUpKH Admin</p>
+          <LimbloxIndicator stock={stock} className="ml-auto shrink-0 flex-col items-end" />
         </header>
         <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
           <Outlet />

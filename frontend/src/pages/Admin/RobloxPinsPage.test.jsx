@@ -1,5 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
@@ -104,7 +105,7 @@ describe('Roblox PINs', () => {
     const { user, requestsTo } = await openPins();
 
     await user.selectOptions(screen.getByLabelText(kmAdmin.common.status), 'available');
-    await user.click(screen.getByRole('button', { name: kmAdmin.common.nextPage }));
+    await user.click(screen.getByRole('button', { name: km.common.nextPage }));
 
     expect(requestsTo('GET /roblox/pins').map(({ params }) => params)).toEqual([
       { page: 1 },

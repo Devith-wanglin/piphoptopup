@@ -8,7 +8,7 @@ Everything that customers and admins read is in simple Khmer. Only the three sta
 
 | File | Content |
 |---|---|
-| `frontend/src/locales/km.js` | The checkout, the error messages, and the words that the checkout and the admin panel share |
+| `frontend/src/locales/km.js` | The checkout, the order history (`/my-orders`), the error messages, and the words that the checkout and the admin panel share |
 | `frontend/src/locales/kmAdmin.js` | The other texts of the admin panel. Customers do not download this file. |
 | `frontend/src/locales/en.js` | The English lines of the three stages, and nothing else |
 | `frontend/src/locales/km.test.js` | Checks the two Khmer files (Section 7) |
@@ -48,7 +48,7 @@ No component contains Khmer words of its own.
 | Robux that we send to the account | `100 Robux` | `កាត` | They go into the account. A gift card is a code. Sent Robux arrive in 5 to 60 seconds (Limblox Instant Transfer) |
 | the product that sends Robux | `Robux Send` | | The name of this service at Roblox and in other shops |
 | the product with the gift cards | `Roblox Gift Card` | | Only where the customer chooses between the two products. Everywhere else, a gift card is `កាត Roblox` |
-| in stock, out of stock for now | `មានស្តុក`, `អស់ស្តុកបណ្តោះអាសន្ន` | | |
+| in stock, little stock left, out of stock for now | `មានស្តុក`, `ស្តុកនៅសល់តិច`, `អស់ស្តុកបណ្តោះអាសន្ន` | | The live stock of Robux: `km.liveStock`, by the `status` of the API. Shown only when the number is live |
 | the account can, cannot buy | `ទិញបាន (18+)`, `ធ្វើមិនបាន` | | On the four pictures of Roblox accounts |
 | age of the account | `អាយុគណនី` | `អាយុ` alone | That is the age of the player |
 | code of a gift card | `លេខកូដ` | `PIN` | Customers know "PIN" as the secret number of their bank app, and we never ask for that one |
@@ -65,7 +65,9 @@ No component contains Khmer words of its own.
 | to take a screenshot | `ថតអេក្រង់` | | |
 | receipt | `បង្កាន់ដៃ` | | |
 | instantly | `ភ្លាមៗ` | | |
-| password | `ពាក្យសម្ងាត់` | | We only write it to say that we never ask for it |
+| password | `ពាក្យសម្ងាត់` | | The password of the account in our shop, or to say that we never ask for the one of a game |
+| to log in, to create an account, to log out | `ចូលគណនី`, `បង្កើតគណនី`, `ចាកចេញ` | | An account is optional, so always say that customers can also buy without one |
+| order history | `ប្រវត្តិបញ្ជាទិញ` | | |
 | expired | `ផុតកំណត់` | | |
 | to choose, to check | `ជ្រើសរើស`, `ពិនិត្យ` | | |
 | to copy, copied | `ចម្លង`, `បានចម្លង` | | |
@@ -99,6 +101,7 @@ No component contains Khmer words of its own.
 | stock could not be checked before sending a paid order | `មិនអាចពិនិត្យស្តុកបាន` |
 | supplier API health | `ដំណើរការល្អ`, `មានបញ្ហាខ្លះ`, `ប្រើមិនបាន`, `មិនដឹង` |
 | fresh, stale | `ទិន្នន័យថ្មី`, `ទិន្នន័យចាស់` |
+| the number of LimbLox in the menu is not live | `ចាស់ ឬមិនដឹង` |
 | to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |
 | a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
 | to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
@@ -120,6 +123,8 @@ No component contains Khmer words of its own.
 | `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
 | `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
+
+In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.
 
 **The three stages of an order.** The owner wants Khmer and English here, so a short English line stands under the Khmer title:
 

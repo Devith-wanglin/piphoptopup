@@ -16,6 +16,7 @@ export default defineConfig({
     proxy: {
       // `nginx` is the Docker service. The browser only talks to Vite, so API calls are same-origin.
       '/api': { target: 'http://nginx:80', changeOrigin: true },
+      '/sanctum': { target: 'http://nginx:80', changeOrigin: true },
     },
     // Files edited on Windows send no change events into the container, so Vite has to look for changes itself.
     watch: { usePolling: true, interval: 1000 },

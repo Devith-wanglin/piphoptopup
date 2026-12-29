@@ -86,6 +86,8 @@ describe('error messages', () => {
     'ACCOUNT_NOT_ELIGIBLE',
     'ACCOUNT_RECEIVE_LIMIT',
     'RATE_LIMITED',
+    'IDEMPOTENCY_KEY_REUSED',
+    'CSRF_TOKEN_MISMATCH',
     'UNAUTHENTICATED',
     'FORBIDDEN',
     'NETWORK_ERROR',

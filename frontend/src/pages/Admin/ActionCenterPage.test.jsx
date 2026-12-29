@@ -139,7 +139,7 @@ describe('action center page', () => {
     await user.type(screen.getByLabelText(TEXTS.search), 'TKH-20250101-0007 {Enter}');
     await waitFor(() => expect(params()).toEqual({ severity: 'HIGH', item_type: 'order', status: 'OPEN', q: 'TKH-20250101-0007' }));
 
-    await user.click(screen.getByRole('button', { name: kmAdmin.common.nextPage }));
+    await user.click(screen.getByRole('button', { name: km.common.nextPage }));
     await waitFor(() =>
       expect(params()).toEqual({ severity: 'HIGH', item_type: 'order', status: 'OPEN', q: 'TKH-20250101-0007', page: '2' }),
     );

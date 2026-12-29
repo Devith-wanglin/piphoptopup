@@ -7,6 +7,7 @@ namespace App\Http\Middleware;
 use App\Exceptions\ForbiddenException;
 use Closure;
 use Illuminate\Http\Request;
+use Laravel\Sanctum\TransientToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -16,7 +17,10 @@ class EnsureAdminRole
 {
     public function handle(Request $request, Closure $next, string $role): Response
     {
-        if ($request->user()?->role !== $role) {
+        $user = $request->user();
+
+        // A TransientToken means a session cookie. Only the admin login checks the 2FA code, and it gives a Bearer token.
+        if ($user?->role !== $role || $user->currentAccessToken() instanceof TransientToken) {
             throw new ForbiddenException;
         }
 

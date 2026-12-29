@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import page from '../../../index.html?raw';
 import client from '../../api/client';
@@ -111,12 +112,12 @@ const openSavedOrder = async (order = ORDER, minutesLeft = 30) => {
     'topupkh.active_order',
     JSON.stringify({ ...order, gameName: name, localExpiresAt: Date.now() + minutesLeft * 60 * 1000 }),
   );
-  render(<CheckoutPage />);
+  render(<CheckoutPage />, { wrapper: MemoryRouter });
   await wait(0);
 };
 
 const findPlayer = async () => {
-  render(<CheckoutPage />);
+  render(<CheckoutPage />, { wrapper: MemoryRouter });
   await wait(0);
   await user.click(screen.getByLabelText(km.fields.userId));
   await user.paste('123456789 (1234)');
@@ -124,14 +125,14 @@ const findPlayer = async () => {
 };
 
 const chooseFreeFire = async () => {
-  render(<CheckoutPage />);
+  render(<CheckoutPage />, { wrapper: MemoryRouter });
   await wait(0);
   await click('radio', 'Garena Free Fire');
 };
 
 /** Robux are the first product of Roblox (Roblox/RobuxForm.test.jsx), and gift cards the second. */
 const fillGiftCardForm = async (username) => {
-  render(<CheckoutPage />);
+  render(<CheckoutPage />, { wrapper: MemoryRouter });
   await wait(0);
   await click('radio', 'Roblox');
   await click('radio', 'Roblox Gift Card');
@@ -232,7 +233,7 @@ describe('player and package', () => {
   });
 
   it('does not send IDs that cannot be valid', async () => {
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     await user.type(screen.getByLabelText(km.fields.userId), '12345');
     await click('button', km.player.check);
@@ -249,7 +250,7 @@ describe('player and package', () => {
   });
 
   it('understands digits of a Khmer keyboard', async () => {
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     await user.type(screen.getByLabelText(km.fields.userId), '១២៣៤៥៦៧៨៩');
     await user.type(screen.getByLabelText(km.fields.zoneId), '១២៣៤');
@@ -353,7 +354,7 @@ describe('games', () => {
   });
 
   it('starts with the first game and keeps one game selected', async () => {
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     screen.getByText('គណនី Global និងកម្ពុជា');
     await click('radio', 'Mobile Legends: Bang Bang');
@@ -387,7 +388,7 @@ describe('games', () => {
 
   it('does not offer a game that it does not know', async () => {
     answers['GET /games'] = [ok({ games: [FREE_FIRE, { slug: 'pubg', name: 'PUBG', input_type: 'uid' }] })];
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
 
     expect(screen.getAllByRole('radio')).toEqual([screen.getByRole('radio', { name: 'Garena Free Fire' })]);
@@ -395,7 +396,7 @@ describe('games', () => {
   });
 
   it('says on each card how the customer gets what they bought', async () => {
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
 
     screen.getByRole('radio', { name: 'Mobile Legends: Bang Bang', description: km.games.direct });
@@ -406,7 +407,7 @@ describe('games', () => {
   it('lists what a customer has to know about a gift card', async () => {
     const notice = 'Gift card code. You redeem it yourself at roblox.com/redeem';
     answers['GET /games'] = [ok({ games: [{ ...ROBLOX, region_notice: notice }] })];
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     await click('radio', 'Roblox Gift Card');
 
@@ -566,7 +567,7 @@ describe('games', () => {
 
   it('lets the customer try again when the games cannot be loaded', async () => {
     answers['GET /games'] = [OFFLINE, ok(GAMES)];
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     expect(screen.getByRole('alert').textContent).toContain(km.errors.NETWORK_ERROR);
 
@@ -581,7 +582,7 @@ describe('help on every step', () => {
 
   it('links to the support', async () => {
     vi.stubEnv('VITE_SUPPORT_URL', 'https://support.test/topupkh');
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
     cleanup();
@@ -712,7 +713,7 @@ describe('on a phone', () => {
   ])('$game.name is sold by taps only', async ({ game, order, confirmPlayer }) => {
     answers['GET /packages'] = [ok({ packages: [...PACKAGES.packages, GIFT_CARD] })];
     answers['POST /orders'] = [ok(order, 201)];
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
 
     await tap('radio', game.name);
@@ -727,7 +728,7 @@ describe('on a phone', () => {
   });
 
   it('opens the number keyboard for an ID and fits the page to the screen', async () => {
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
 
     expect(screen.getByLabelText(km.fields.userId).getAttribute('inputmode')).toBe('numeric');
@@ -869,6 +870,15 @@ describe('payment', () => {
     expect(requestsTo(ORDER_URL)).toHaveLength(3);
   });
 
+  it('shows only the time that is left when a repeated request gets an order from 20 minutes ago', async () => {
+    answers['POST /orders'] = [{ ...ok(ORDER), headers: { date: 'Wed, 01 Jan 2025 12:20:00 GMT' } }];
+    await choosePackage();
+    await click('button', /^បង់ប្រាក់/);
+    await wait(0);
+    expect(secondsLeft()).toBeGreaterThan(9 * 60 + 50);
+    expect(secondsLeft()).toBeLessThanOrEqual(10 * 60);
+  });
+
   it('counts down to the time that the server sent, also after a reload', async () => {
     const payment = { ...ORDER.payment, expires_at: '2025-01-01T12:15:00Z' };
     answers['POST /orders'] = [ok({ ...ORDER, payment }, 201)];
@@ -886,7 +896,7 @@ describe('payment', () => {
 
     cleanup();
     await wait(60);
-    render(<CheckoutPage />);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
     expect(afterTenSeconds - secondsLeft()).toBeGreaterThanOrEqual(59);
     expect(afterTenSeconds - secondsLeft()).toBeLessThanOrEqual(63);

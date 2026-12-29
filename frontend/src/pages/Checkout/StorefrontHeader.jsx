@@ -1,11 +1,13 @@
-import { Gamepad2Icon, ZapIcon } from 'lucide-react';
+import { Gamepad2Icon, ReceiptTextIcon, ZapIcon } from 'lucide-react';
+import { NavLink } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import km from '../../locales/km';
 
 export default function StorefrontHeader() {
   return (
     <header className="border-b border-white/10 bg-white/[0.03] md:backdrop-blur-md">
-      <div className="mx-auto grid max-w-2xl grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:gap-y-0">
+      <div className="mx-auto grid max-w-2xl grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[auto_1fr_auto_auto] sm:gap-y-0">
         <span
           aria-hidden="true"
           className="relative grid size-11 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-700 text-white shadow-[0_0_24px_-4px_rgb(99_102_241/0.8)] sm:row-span-2"
@@ -22,9 +24,21 @@ export default function StorefrontHeader() {
           </span>
           {km.checkout.live}
         </Badge>
-        <p className="col-span-full text-balance text-xs text-muted-foreground sm:col-span-1 sm:col-start-2">
+        {/* On a phone this line shares the second row with the link, because the first row is full. */}
+        <p className="col-span-2 text-balance text-xs text-muted-foreground sm:col-span-1 sm:col-start-2">
           {km.checkout.tagline}
         </p>
+        <Button
+          asChild
+          variant="outline"
+          size="md"
+          className="justify-self-end px-3 text-sm sm:col-start-4 sm:row-span-2 sm:row-start-1"
+        >
+          <NavLink to="/my-orders">
+            <ReceiptTextIcon aria-hidden="true" />
+            {km.myOrders.title}
+          </NavLink>
+        </Button>
       </div>
     </header>
   );

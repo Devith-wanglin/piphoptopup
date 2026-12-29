@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { orderList } from '../../testing/adminData';
-import { ok } from '../../testing/fakeApi';
+import { fail, ok } from '../../testing/fakeApi';
 import { openAdmin } from '../../testing/openAdmin';
 
 const ANSWERS = {
@@ -54,6 +54,30 @@ describe('admin menu', () => {
     const plain = await screen.findByRole('link', { name: kmAdmin.nav.actionCenter });
     await waitFor(() => expect(plain.textContent).toBe(kmAdmin.nav.actionCenter));
     expect(screen.queryByRole('link', { name: `${kmAdmin.nav.actionCenter} ${kmAdmin.actionCenter.badge(0)}` })).toBeNull();
+  });
+
+  // One is in the sidebar and one in the header of small screens.
+  it.each([
+    ['a live number with its status', { is_live: true }, km.liveStock.low_stock, kmAdmin.stock.notLive],
+    ['that a number is old', { is_live: false }, kmAdmin.stock.notLive, km.liveStock.low_stock],
+  ])('shows for LimbLox %s', async (_, changes, shown, hidden) => {
+    const stock = { supplier: 'limblox', available_robux: 4500, status: 'low_stock', updated_at: '2026-12-29T03:15:00Z', ...changes };
+    const { requestsTo } = openAdmin('/admin/orders', { ...ANSWERS, 'GET /stock/roblox': [ok(stock)] });
+
+    expect(await screen.findAllByText('4,500 Robux')).toHaveLength(2);
+    expect(screen.getAllByText(shown)).toHaveLength(2);
+    expect(screen.queryByText(hidden)).toBeNull();
+    expect(requestsTo('GET /stock/roblox')).toHaveLength(1);
+  });
+
+  it('says that the stock of LimbLox is unknown when it cannot be loaded, and asks nothing without a session', async () => {
+    openAdmin('/admin/orders', { ...ANSWERS, 'GET /stock/roblox': [fail(500, 'SERVER_ERROR')] });
+    expect(await screen.findAllByText(kmAdmin.stock.notLive)).toHaveLength(2);
+    cleanup();
+
+    const { requestsTo } = openAdmin('/admin/orders', ANSWERS, { isLoggedIn: false });
+    await screen.findByLabelText(kmAdmin.login.email);
+    expect(requestsTo('GET /stock/roblox')).toHaveLength(0);
   });
 
   it('opens as a window on small screens, and closes when a page is chosen', async () => {

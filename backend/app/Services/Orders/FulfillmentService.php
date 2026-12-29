@@ -15,13 +15,16 @@ use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\SupplierRoutingDecision;
+use App\Services\Inventory\LiveStockService;
 use App\Services\Inventory\SellabilityGuard;
 use App\Services\Roblox\PinStockService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
 use Closure;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -345,15 +348,22 @@ class FulfillmentService
             'supplier_ref' => $result['supplier_ref'],
         ]);
 
+        // Not from the settings when it was sent before, because they may have changed since.
+        $supplier = $order->boundSupplier()
+            ?? (string) ($order->package->isGiftCard()
+                ? config('services.roblox.pin_driver')
+                : $this->supplier->supplierNameFor($order->package));
+
+        if ($supplier === LimbloxService::SUPPLIER) {
+            // The order is already paid and delivered, so a cache that is down must not stop or repeat it.
+            rescue(fn (): bool => Cache::forget(LiveStockService::CACHE_KEY));
+        }
+
         // A real supplier has already saved its name and its reference with the order.
         return [
             'supplier_ref' => $result['supplier_ref'],
             'fulfillment_method' => $order->package->delivery_type,
-            // Not from the settings when it was sent before, because they may have changed since.
-            'fulfillment_supplier' => $order->boundSupplier()
-                ?? (string) ($order->package->isGiftCard()
-                    ? config('services.roblox.pin_driver')
-                    : $this->supplier->supplierNameFor($order->package)),
+            'fulfillment_supplier' => $supplier,
             'fulfillment_ref' => $order->fulfillment_ref ?? $result['supplier_ref'],
         ];
     }

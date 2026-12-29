@@ -1,8 +1,8 @@
-import kmAdmin from '../locales/kmAdmin';
-import Button from './Button';
+import { Button } from '@/components/ui/button';
+import km from '../locales/km';
 
 /**
- * For the lists of the admin panel. Shows nothing when everything fits on one page.
+ * For the lists of the admin panel and the order history. Shows nothing when everything fits on one page.
  */
 export default function Pagination({ page, lastPage, onPageChange }) {
   if (lastPage <= 1) {
@@ -10,13 +10,13 @@ export default function Pagination({ page, lastPage, onPageChange }) {
   }
 
   return (
-    <nav aria-label={kmAdmin.common.pages} className="flex items-center justify-between gap-3">
-      <Button size="small" variant="secondary" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
-        {kmAdmin.common.previousPage}
+    <nav aria-label={km.common.pages} className="flex items-center justify-between gap-3">
+      <Button size="md" variant="outline" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>
+        {km.common.previousPage}
       </Button>
-      <p className="text-sm text-slate-600">{kmAdmin.common.pageOf(page, lastPage)}</p>
-      <Button size="small" variant="secondary" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
-        {kmAdmin.common.nextPage}
+      <p className="text-sm text-muted-foreground">{km.common.pageOf(page, lastPage)}</p>
+      <Button size="md" variant="outline" disabled={page >= lastPage} onClick={() => onPageChange(page + 1)}>
+        {km.common.nextPage}
       </Button>
     </nav>
   );

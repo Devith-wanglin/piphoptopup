@@ -21,6 +21,7 @@ class Order extends Model
      */
     protected $fillable = [
         'order_number',
+        'idempotency_key',
         'user_id',
         'game_id',
         'package_id',
@@ -59,6 +60,8 @@ class Order extends Model
      */
     protected $hidden = [
         'cost_price_snapshot',
+        // Whoever repeats a request with this key gets the public_token.
+        'idempotency_key',
         'public_token',
     ];
 
