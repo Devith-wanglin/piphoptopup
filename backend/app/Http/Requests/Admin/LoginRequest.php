@@ -17,6 +17,7 @@ class LoginRequest extends FormRequest
             'email' => ['required', 'string', 'email'],
             'password' => ['required', 'string'],
             'two_factor_code' => ['nullable', 'string', 'digits:6'],
+            'remember_device' => ['sometimes', 'boolean'],
         ];
     }
 }

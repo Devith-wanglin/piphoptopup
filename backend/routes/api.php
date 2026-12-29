@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
 use App\Http\Controllers\Api\RobloxController;
 use App\Http\Controllers\Api\TopixWebhookController;
+use Illuminate\Cookie\Middleware\EncryptCookies;
 use Illuminate\Support\Facades\Route;
 use Laravel\Sanctum\Http\Middleware\EnsureFrontendRequestsAreStateful;
 
@@ -69,7 +70,11 @@ Route::post('/webhooks/limblox', LimbloxWebhookController::class)->middleware('t
 Route::post('/webhooks/anajakpay', AnajakPayWebhookController::class)->middleware('throttle:300,1,anajakpay-webhook');
 
 Route::prefix('admin')->group(function (): void {
-    Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');
+    // Only for the cookie of a trusted device. The other admin routes read no cookie.
+    Route::middleware(EncryptCookies::class)->group(function (): void {
+        Route::get('/login', [AdminAuthController::class, 'loginOptions'])->middleware('throttle:60,1,admin-login-options');
+        Route::post('/login', [AdminAuthController::class, 'login'])->middleware('throttle:10,1,admin-login');
+    });
 
     Route::middleware(['auth:sanctum', 'role:admin', 'throttle:120,1,admin'])->whereNumber('id')->group(function (): void {
         Route::post('/logout', [AdminAuthController::class, 'logout']);

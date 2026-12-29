@@ -13,7 +13,10 @@ use SensitiveParameter;
 
 class AdminAuthService
 {
-    public function __construct(private readonly TwoFactorService $twoFactor) {}
+    public function __construct(
+        private readonly TwoFactorService $twoFactor,
+        private readonly TrustedDeviceService $trustedDevices,
+    ) {}
 
     public const int MIN_PASSWORD_LENGTH = 12;
 
@@ -24,12 +27,20 @@ class AdminAuthService
     private const int TOKEN_LIFETIME_HOURS = 12;
 
     /**
-     * @return array{user: array<string, mixed>, token: string}
+     * @param  string|null  $deviceToken  from the cookie of a trusted device
+     * @return array{user: array<string, mixed>, token: string, device_token: string|null} `device_token` is for the cookie
+     *                                                                                     of a device to remember
      *
      * @throws InvalidCredentialsException
      */
-    public function login(string $email, #[SensitiveParameter] string $password, #[SensitiveParameter] ?string $twoFactorCode = null): array
-    {
+    public function login(
+        string $email,
+        #[SensitiveParameter] string $password,
+        #[SensitiveParameter] ?string $twoFactorCode = null,
+        bool $rememberDevice = false,
+        #[SensitiveParameter] ?string $deviceToken = null,
+        string $userAgent = '',
+    ): array {
         $guard = Auth::guard('web');
 
         // The role is part of the credentials, so a customer gets the same answer as a wrong password.
@@ -40,15 +51,19 @@ class AdminAuthService
         /** @var User $admin */
         $admin = $guard->getLastAttempted();
 
-        // An owner whose 2FA is active can only get a token together with a current code.
+        $isCodeVerified = $twoFactorCode !== null && $this->twoFactor->verifyForUser($admin, $twoFactorCode);
+
+        // Once 2FA is active, a token needs a current code or a trusted device. A wrong code fails on a trusted device too.
         if ($admin->two_factor_confirmed_at !== null
-            && ($twoFactorCode === null || ! $this->twoFactor->verifyForUser($admin, $twoFactorCode))) {
+            && TwoFactorService::isEnforced()
+            && ! $isCodeVerified
+            && ($twoFactorCode !== null || ! $this->trustedDevices->isTrusted($deviceToken, $userAgent, $admin))) {
             throw new InvalidCredentialsException;
         }
 
-        // The routing gate looks for `owner:2fa`. A plain admin token never carries it, also not an old one of the owner.
+        // The routing gate looks for `owner:2fa`. Routing spends money, so a trusted device is not enough for it.
         $abilities = ['admin'];
-        if ($admin->is_owner && $admin->two_factor_confirmed_at !== null) {
+        if ($admin->is_owner && $isCodeVerified) {
             $abilities[] = 'owner:2fa';
         }
         $token = $admin->createToken('admin-panel', $abilities, now()->addHours(self::TOKEN_LIFETIME_HOURS));
@@ -56,6 +71,7 @@ class AdminAuthService
         return [
             'user' => $admin->only(['id', 'name', 'email', 'role']),
             'token' => $token->plainTextToken,
+            'device_token' => $isCodeVerified && $rememberDevice ? $this->trustedDevices->trust($admin, $userAgent) : null,
         ];
     }
 
@@ -86,9 +102,22 @@ class AdminAuthService
     {
         DB::transaction(function () use ($admin, $password): void {
             $admin->update(['password' => $password]);
-            $admin->tokens()->delete();
+            $this->endAllAccess($admin);
         });
 
         Log::info('admin.password.changed', ['admin_id' => $admin->id]);
+    }
+
+    /**
+     * Ends every open login of this admin and forgets the trusted devices, so the next login needs a 2FA code again.
+     */
+    public function endAllAccess(User $admin): void
+    {
+        DB::transaction(function () use ($admin): void {
+            $admin->trustedDevices()->delete();
+            $admin->tokens()->delete();
+        });
+
+        Log::info('admin.access.ended', ['admin_id' => $admin->id]);
     }
 }

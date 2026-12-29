@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\Admin\AdminAuthService;
 use App\Services\Admin\TwoFactorService;
 use Illuminate\Console\Command;
 
@@ -14,7 +15,7 @@ class ConfirmTwoFactorCommand extends Command
 
     protected $description = 'Confirm the 2FA secret of an admin with a current code';
 
-    public function handle(TwoFactorService $twoFactor): int
+    public function handle(TwoFactorService $twoFactor, AdminAuthService $auth): int
     {
         $admin = User::where('email', $this->argument('email'))->where('role', 'admin')->first();
 
@@ -35,8 +36,8 @@ class ConfirmTwoFactorCommand extends Command
         }
 
         $admin->forceFill(['two_factor_confirmed_at' => now()])->save();
-        // Every older login was made without a 2FA code.
-        $admin->tokens()->delete();
+        // Every older login was made without a 2FA code, or with the code of an older secret.
+        $auth->endAllAccess($admin);
         $this->info('2FA is confirmed. All open logins have ended; sign in with a code from now on.');
 
         return self::SUCCESS;

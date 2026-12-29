@@ -15,7 +15,7 @@ const CSRF_COOKIE = { 'GET /sanctum/csrf-cookie': [ok(null, 204)] };
 
 /**
  * Answers the requests of an API client instead of the server. `answers` maps "GET /orders" to a list of answers.
- * Each request takes the next answer, and the last answer repeats.
+ * Each request takes the next answer, and the last answer repeats. An answer can be a promise, for a slow server.
  */
 export const createFakeApi = (answers) => {
   const requests = [];
@@ -23,7 +23,7 @@ export const createFakeApi = (answers) => {
   const adapter = async (config) => {
     const url = `${config.method.toUpperCase()} ${config.url}`;
     const queue = answers[url] ?? CSRF_COOKIE[url];
-    const answer = queue.length > 1 ? queue.shift() : queue[0];
+    const nextAnswer = queue.length > 1 ? queue.shift() : queue[0];
 
     requests.push({
       url,
@@ -32,6 +32,7 @@ export const createFakeApi = (answers) => {
       token: config.headers.Authorization,
       idempotencyKey: config.headers['Idempotency-Key'],
     });
+    const answer = await nextAnswer;
     if (answer === OFFLINE) {
       throw new AxiosError('Network Error', 'ERR_NETWORK', config);
     }

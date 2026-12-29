@@ -270,7 +270,7 @@ Never use routing as an experiment to compare suppliers. Never send to both supp
 |---|---|---|
 | `ROUTING_DISABLED` | `INVENTORY_ROUTING_ENABLED=false` | Complete owner + 2FA (Section 3 Step 5), then set `true` and `dc up -d` |
 | `ROUTING_OWNER_ONLY` | Signed-in admin is not the owner | Run `dc exec php php artisan admin:owner <owner-email>`; the admin must sign in again |
-| `ROUTING_2FA_REQUIRED` | Owner token has no verified 2FA (logged in before confirmation, or 2FA not confirmed) | Sign out and sign in again with the current 6-digit code; if 2FA is not set up, run `admin:two-factor-setup` then `admin:two-factor-confirm`; if never confirmed, `two-factor-setup` works again |
+| `ROUTING_2FA_REQUIRED` | Owner token has no verified 2FA (logged in without a code on a trusted device, logged in before confirmation, or 2FA not confirmed) | Sign out and sign in again with the current 6-digit code; if 2FA is not set up, run `admin:two-factor-setup` then `admin:two-factor-confirm`; if never confirmed, `two-factor-setup` works again |
 
 Other routing errors:
 - 422 `ROUTING_CONSENT_REQUIRED`: Robux order to Topix without a non-empty `customer_consent_note` (D4). Get the customer's agreement first.
@@ -289,10 +289,17 @@ Other routing errors:
    $u = App\Models\User::where('email', '<owner-email>')->firstOrFail();
    $u->forceFill(['two_factor_secret' => null, 'two_factor_confirmed_at' => null])->save();
    $u->tokens()->delete();
+   $u->trustedDevices()->delete();
    ```
 4. Run `admin:two-factor-setup <owner-email>` and `admin:two-factor-confirm <owner-email> <code>` with the new phone.
 5. Sign in again with a code, verify the routing panel, then set `INVENTORY_ROUTING_ENABLED=true` and `dc up -d`.
 Until 2FA is confirmed again the routing gate returns 403 `ROUTING_2FA_REQUIRED`.
+
+**Lost or stolen device (admin):** a remembered browser logs in without a 2FA code for 30 days, but still needs the password. End its access, and every open login of this admin, at once:
+```bash
+dc exec php php artisan admin:trusted-devices-revoke <admin-email>
+```
+Then change the password with `admin:password <admin-email>` if somebody may know it.
 
 ### 5.5 Stuck orders (M2 alert `order_stuck`)
 
