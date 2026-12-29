@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Admin;
 
 use App\Models\User;
+use App\Support\ServiceMode;
 use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Carbon;
 use SensitiveParameter;
@@ -19,6 +20,14 @@ class TwoFactorService
     private const int PERIOD_SECONDS = 30;
 
     private const int WINDOW_STEPS = 1;
+
+    /**
+     * Mock mode has nothing worth a code: no real payment and no real supplier. Production always asks for it.
+     */
+    public static function isEnforced(): bool
+    {
+        return ! ServiceMode::isMock() || app()->environment('production');
+    }
 
     public function generateSecret(): string
     {

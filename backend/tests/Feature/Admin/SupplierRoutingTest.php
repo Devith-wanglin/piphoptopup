@@ -117,6 +117,25 @@ class SupplierRoutingTest extends TestCase
         $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
     }
 
+    public function test_mock_mode_opens_routing_to_the_owner_without_2fa(): void
+    {
+        $order = $this->routableOrder($this->topixPackage('mlbb:55', '0.99'));
+        config(['inventory.routing.enabled' => true, 'services.mode' => 'mock']);
+
+        $plainAdmin = User::factory()->create(['role' => 'admin']);
+        $this->candidatesFor($order->id, $this->tokenFor($plainAdmin, ['admin']))
+            ->assertStatus(403)
+            ->assertJsonPath('error.code', 'ROUTING_OWNER_ONLY');
+
+        $owner = $this->routingOwner();
+        $owner->forceFill(['two_factor_confirmed_at' => null])->save();
+        $this->candidatesFor($order->id, $this->tokenFor($owner->fresh(), ['admin']))->assertStatus(200);
+        // Past the 2FA check: this answer comes from the validation.
+        $this->decide($order->id, [], $this->tokenFor($owner->fresh(), ['admin']))
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', 'VALIDATION_FAILED');
+    }
+
     public function test_d3_eligibility_rejects_every_sent_or_unpaid_order(): void
     {
         $package = $this->topixPackage('mlbb:55', '0.99');

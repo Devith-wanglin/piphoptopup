@@ -7,13 +7,15 @@ namespace App\Http\Middleware;
 use App\Exceptions\RoutingDisabledException;
 use App\Exceptions\RoutingOwnerOnlyException;
 use App\Exceptions\RoutingTwoFactorRequiredException;
+use App\Services\Admin\TwoFactorService;
 use Closure;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Decision D5: only the owner, signed in with a verified 2FA code, may see candidates or approve routing.
+ * Decision D5: only the owner, signed in with a verified 2FA code, may see candidates or approve routing. Mock mode does
+ * not ask for the code.
  * Used after `auth:sanctum`, `role:admin`.
  */
 class EnsureRoutingOwner
@@ -32,9 +34,10 @@ class EnsureRoutingOwner
 
         $token = $user->currentAccessToken();
 
-        if ($user->two_factor_confirmed_at === null
-            || ! $token instanceof PersonalAccessToken
-            || ! $token->can('owner:2fa')) {
+        if (TwoFactorService::isEnforced()
+            && ($user->two_factor_confirmed_at === null
+                || ! $token instanceof PersonalAccessToken
+                || ! $token->can('owner:2fa'))) {
             throw new RoutingTwoFactorRequiredException;
         }
 
