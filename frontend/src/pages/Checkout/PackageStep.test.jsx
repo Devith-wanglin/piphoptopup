@@ -23,10 +23,8 @@ const PACKAGES = [
 ];
 const stock = (changes) =>
   ok({
-    supplier: 'limblox',
     available_robux: 500,
     status: 'low_stock',
-    low_threshold: 5000,
     updated_at: '2026-12-29T03:15:00Z',
     is_live: true,
     ...changes,

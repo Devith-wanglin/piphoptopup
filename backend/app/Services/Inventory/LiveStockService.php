@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Cache;
 
 /**
  * The Robux that customers see on the shop page. It reads what StockSyncService has saved and never asks a supplier.
+ * Everybody can read the answer, so it must never say who the supplier is.
  */
 class LiveStockService
 {
@@ -20,7 +21,7 @@ class LiveStockService
     private const int CACHE_SECONDS = 30;
 
     /**
-     * @return array{supplier: string, available_robux: int, status: string, low_threshold: int, updated_at: string|null, is_live: bool}
+     * @return array{available_robux: int, status: string, updated_at: string|null, is_live: bool}
      */
     public function robux(): array
     {
@@ -28,7 +29,7 @@ class LiveStockService
     }
 
     /**
-     * @return array{supplier: string, available_robux: int, status: string, low_threshold: int, updated_at: string|null, is_live: bool}
+     * @return array{available_robux: int, status: string, updated_at: string|null, is_live: bool}
      */
     private function read(): array
     {
@@ -36,17 +37,14 @@ class LiveStockService
             ->whereRelation('supplier', 'code', LimbloxService::SUPPLIER)
             ->first();
         $robux = $pool->quantity ?? 0;
-        $threshold = config('inventory.limblox_low_stock');
 
         return [
-            'supplier' => LimbloxService::SUPPLIER,
             'available_robux' => $robux,
             'status' => match (true) {
                 $robux === 0 || $pool->stock_status === StockStatus::OutOfStock => 'out_of_stock',
-                $robux <= $threshold => 'low_stock',
+                $robux <= config('inventory.limblox_low_stock') => 'low_stock',
                 default => 'in_stock',
             },
-            'low_threshold' => $threshold,
             'updated_at' => $pool?->observed_at?->toIso8601ZuluString(),
             'is_live' => $pool !== null && $this->isLive($pool),
         ];

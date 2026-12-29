@@ -45,10 +45,8 @@ class LiveStockTest extends TestCase
         $this->pool(['quantity' => $quantity, 'stock_status' => $saved]);
 
         $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
-            'supplier' => 'limblox',
             'available_robux' => $quantity,
             'status' => $status,
-            'low_threshold' => 5000,
             'updated_at' => now()->toIso8601ZuluString(),
             'is_live' => true,
         ]);
@@ -72,10 +70,8 @@ class LiveStockTest extends TestCase
         SupplierProduct::where('is_shared_pool', true)->delete();
 
         $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
-            'supplier' => 'limblox',
             'available_robux' => 0,
             'status' => 'out_of_stock',
-            'low_threshold' => 5000,
             'updated_at' => null,
             'is_live' => false,
         ]);

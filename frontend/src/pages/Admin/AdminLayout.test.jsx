@@ -61,7 +61,7 @@ describe('admin menu', () => {
     ['a live number with its status', { is_live: true }, km.liveStock.low_stock, kmAdmin.stock.notLive],
     ['that a number is old', { is_live: false }, kmAdmin.stock.notLive, km.liveStock.low_stock],
   ])('shows for LimbLox %s', async (_, changes, shown, hidden) => {
-    const stock = { supplier: 'limblox', available_robux: 4500, status: 'low_stock', updated_at: '2026-12-29T03:15:00Z', ...changes };
+    const stock = { available_robux: 4500, status: 'low_stock', updated_at: '2026-12-29T03:15:00Z', ...changes };
     const { requestsTo } = openAdmin('/admin/orders', { ...ANSWERS, 'GET /stock/roblox': [ok(stock)] });
 
     expect(await screen.findAllByText('4,500 Robux')).toHaveLength(2);

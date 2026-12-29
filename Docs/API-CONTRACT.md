@@ -623,15 +623,14 @@ GET /api/stock/roblox
 **Success 200**
 ```json
 {
-  "supplier": "limblox",
   "available_robux": 14500,
   "status": "in_stock",
-  "low_threshold": 5000,
   "updated_at": "2026-12-29T03:15:00Z",
   "is_live": true
 }
 ```
-- `status`: `in_stock`, `low_stock` (`available_robux` is at or below `low_threshold`) or `out_of_stock`.
+- `status`: `in_stock`, `low_stock` (5,000 Robux or less) or `out_of_stock`.
+- Everybody can read this answer, so it never says who the supplier is. Only the admin panel does.
 - The frontend may act on the number, for example to disable a package, **only when `is_live` is `true`**. It is `false` when the last check failed, is too old or never ran, and when Topix delivers Robux. Then the sale goes on as usual.
 - `updated_at` is the time of the last good check. It is `null`, and `available_robux` is `0`, before the first check.
 - The answer is cached for 30 seconds and comes from the saved stock checks. This request never asks the supplier. A delivery by Limblox clears the cache.
