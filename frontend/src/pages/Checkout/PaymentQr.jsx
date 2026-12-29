@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import Price from '../../components/Price';
 import km from '../../locales/km';
+import { isAbaPay, PAYMENT_BRANDS } from '../../utils/paymentMethods';
 
 /**
  * The KHQR in a white frame like in the bank apps. The QR stays black on white with an empty edge of four modules, and
@@ -9,12 +10,13 @@ import km from '../../locales/km';
  */
 export default function PaymentQr({ order }) {
   const { payment } = order;
+  const { title, className } = PAYMENT_BRANDS[isAbaPay(order) ? 'aba_khqr' : 'bakong_khqr'];
   const [hasImageFailed, setHasImageFailed] = useState(false);
 
   return (
     <div className="mx-auto w-full max-w-[19rem] overflow-hidden rounded-2xl bg-white text-center text-slate-900">
-      <p aria-hidden="true" className="bg-[#E1232E] py-2 text-xl font-extrabold tracking-widest text-white">
-        KHQR
+      <p aria-hidden="true" className={`py-2 text-xl font-extrabold tracking-widest text-white ${className}`}>
+        {title}
       </p>
       <Price usd={order.amount_usd} khr={order.amount_khr} className="block py-2" />
       <div className="border-t border-dashed border-slate-300 p-3">

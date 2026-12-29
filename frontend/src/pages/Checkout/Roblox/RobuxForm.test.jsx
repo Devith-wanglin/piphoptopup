@@ -120,7 +120,7 @@ describe('stock', () => {
     await click('button', km.roblox.chooseCard);
 
     await user.click(await screen.findByRole('radio', { name: /កាត Roblox \$10/ }));
-    screen.getByRole('button', { name: /^បង់ប្រាក់/ });
+    screen.getByRole('button', { name: km.packages.pay });
   });
 
   it('leads to the group while it is empty, and nobody can go on', async () => {
@@ -223,12 +223,13 @@ describe('account', () => {
     screen.getByRole('radio', { name: /5-60 វិនាទី/ });
     expect(document.querySelector('main img').src).toBe(ACCOUNT.avatar_url);
 
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await screen.findByTitle(km.payment.qr);
     expect(requestsTo('POST /orders')[0].body).toEqual({
       game: 'roblox',
       package_id: 40,
       player_id: 'Builder_KH',
+      payment_method: 'bakong_khqr',
       age_verified: true,
     });
   });
@@ -244,9 +245,9 @@ describe('account', () => {
     await user.click(getContinue());
 
     await user.click(await screen.findByRole('radio', { name: /^500 Robux/ }));
-    screen.getByRole('button', { name: /^បង់ប្រាក់/, description: '' });
+    screen.getByRole('button', { name: km.packages.pay, description: '' });
     await click('radio', /^600 Robux/);
-    screen.getByRole('button', { name: /^បង់ប្រាក់/, description: km.robux.twoStep });
+    screen.getByRole('button', { name: km.packages.pay, description: km.robux.twoStep });
   });
 
   it.each([
@@ -360,7 +361,7 @@ describe('account', () => {
     await click('checkbox', AGE);
     await user.click(getContinue());
     await user.click(await screen.findByRole('radio', { name: /100 Robux/ }));
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     expect((await screen.findByRole('alert')).textContent).toBe(km.errors.INVALID_PLAYER);
 
     await click('button', km.packages.changePlayer);

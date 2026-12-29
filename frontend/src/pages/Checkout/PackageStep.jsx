@@ -11,12 +11,13 @@ import RobloxLiveStockBadge from '../../components/RobloxLiveStockBadge';
 import useFetch from '../../hooks/useFetch';
 import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
 import km from '../../locales/km';
-import { formatPrice } from '../../utils/format';
+import { formatKhr } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
 import { getRobuxAmount, isRobux, needsTwoStep } from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
+import PaymentMethodPicker from './PaymentMethodPicker';
 import RobloxAvatar from './Roblox/RobloxAvatar';
 import RobuxNotice from './RobuxNotice';
 
@@ -30,16 +31,20 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const loadPackages = useCallback(() => listPackages(game.slug), [game.slug]);
   const { data, error: listError, isLoading, reload } = useFetch(loadPackages);
   const [selectedId, setSelectedId] = useState(null);
+  const [chosenMethod, setChosenMethod] = useState(null);
   const [orderError, setOrderError] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
-  // The last package that the customer tried to order, and its key. When the answer got lost, the next try with the same
-  // key gets the order that already exists.
+  // The last package and payment method that the customer tried to order with, and their key. When the answer got lost,
+  // the next try with the same key gets the order that already exists.
   const lastTry = useRef(null);
 
   // Roblox has two products, and the customer has already chosen one of them.
   const wantsRobux = isRobux(game.slug, player.deliveryType);
   const packages = data?.packages.filter((pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux);
   const selected = packages?.find(({ id }) => id === selectedId);
+  // The server leaves out what is not set up. A server without this list only knows the Bakong KHQR.
+  const paymentMethods = data?.payment_methods ?? ['bakong_khqr'];
+  const paymentMethod = paymentMethods.includes(chosenMethod) ? chosenMethod : paymentMethods[0];
   const stock = useRobloxLiveStock(wantsRobux);
   // Only a live number may stop a sale. The server checks the stock of every order anyway.
   const isOutOfStock = ({ sku }) =>
@@ -52,8 +57,8 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const handleCreateOrder = async () => {
     setIsCreating(true);
     setOrderError(null);
-    if (lastTry.current?.packageId !== selected.id) {
-      lastTry.current = { packageId: selected.id, key: createIdempotencyKey() };
+    if (lastTry.current?.packageId !== selected.id || lastTry.current.paymentMethod !== paymentMethod) {
+      lastTry.current = { packageId: selected.id, paymentMethod, key: createIdempotencyKey() };
     }
     try {
       const order = await createOrder(
@@ -61,6 +66,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           game: game.slug,
           package_id: selected.id,
           player_id: player.playerId,
+          payment_method: paymentMethod,
           ...(player.zoneId && { zone_id: player.zoneId }),
           ...(player.ageVerified && { age_verified: true }),
         },
@@ -139,6 +145,14 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           </div>
         </AnimatedBackgroundGroup>
       )}
+      {packages?.length > 0 && (
+        <PaymentMethodPicker
+          methods={paymentMethods}
+          value={paymentMethod}
+          disabled={isCreating}
+          onChange={setChosenMethod}
+        />
+      )}
 
       {(selected || orderError) && (
         <div className="sticky bottom-0 z-20 -mx-4 -mb-4 space-y-3 border-t border-white/10 bg-card p-4 sm:-mx-6 sm:-mb-6 sm:px-6">
@@ -150,18 +164,21 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
             </Alert>
           )}
           {selected && (
-            <CtaButton
-              isLoading={isCreating}
-              disabled={isSelectedGone}
-              aria-describedby={isTwoStepNeeded ? 'two-step' : undefined}
-              onClick={handleCreateOrder}
-            >
-              {isCreating && km.packages.creatingOrder}
-              {!isCreating && isSelectedGone && km.liveStock.out_of_stock}
-              {!isCreating &&
-                !isSelectedGone &&
-                km.packages.pay(formatPrice(selected.sell_price_usd, selected.sell_price_khr))}
-            </CtaButton>
+            <>
+              <p className="text-center font-semibold tabular-nums">
+                {km.packages.total(selected.sell_price_usd, formatKhr(selected.sell_price_khr))}
+              </p>
+              <CtaButton
+                isLoading={isCreating}
+                disabled={isSelectedGone}
+                aria-describedby={isTwoStepNeeded ? 'two-step' : undefined}
+                onClick={handleCreateOrder}
+              >
+                {isCreating && km.packages.creatingOrder}
+                {!isCreating && isSelectedGone && km.liveStock.out_of_stock}
+                {!isCreating && !isSelectedGone && km.packages.pay}
+              </CtaButton>
+            </>
           )}
         </div>
       )}

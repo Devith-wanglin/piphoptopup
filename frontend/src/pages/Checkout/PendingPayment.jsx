@@ -1,10 +1,12 @@
-import { ChevronDownIcon } from 'lucide-react';
+import { ChevronDownIcon, SmartphoneIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '../../components/CopyButton';
 import StatusPanel from '../../components/StatusPanel';
 import useCountdown from '../../hooks/useCountdown';
 import en from '../../locales/en';
 import km from '../../locales/km';
+import { isAbaPay } from '../../utils/paymentMethods';
 import NewOrderPrompt from './NewOrderPrompt';
 import PaymentQr from './PaymentQr';
 import PaymentTimer from './PaymentTimer';
@@ -13,6 +15,7 @@ import PaymentTimer from './PaymentTimer';
 const WARN_AT_MINUTES = [1, 5];
 
 export default function PendingPayment({ order, onNewOrder }) {
+  const isAba = isAbaPay(order);
   const millisecondsLeft = useCountdown(order.localExpiresAt);
   const totalMilliseconds = Date.parse(order.payment.expires_at) - Date.parse(order.created_at);
   // The QR of some gateways only lives 3 minutes. "Less than 5 minutes" would then be there from the start.
@@ -27,9 +30,9 @@ export default function PendingPayment({ order, onNewOrder }) {
   return (
     <div className="space-y-5">
       <div className="space-y-1 text-center">
-        <h2 className="text-lg font-bold">{km.payment.scan}</h2>
+        <h2 className="text-lg font-bold">{isAba ? km.abaPay.scan : km.payment.scan}</h2>
         <p lang="en" className="text-sm text-muted-foreground">
-          {en.waiting}
+          {isAba ? en.waitingForAba : en.waiting}
         </p>
       </div>
       <div className="grid gap-5 md:grid-cols-2 md:gap-6">
@@ -43,10 +46,18 @@ export default function PendingPayment({ order, onNewOrder }) {
           <p role="status" className="sr-only">
             {warningMinutes && km.payment.almostOver(warningMinutes)}
           </p>
+          {order.payment.deeplink_url && (
+            <Button asChild variant="cta" size="lg" className="w-full px-4">
+              <a href={order.payment.deeplink_url}>
+                <SmartphoneIcon aria-hidden="true" />
+                {km.abaPay.openApp}
+              </a>
+            </Button>
+          )}
         </div>
         <div className="flex flex-col gap-4 text-sm">
           <ol className="space-y-3">
-            {km.payment.instructions.map((instruction, index) => (
+            {(isAba ? km.abaPay.instructions : km.payment.instructions).map((instruction, index) => (
               <li key={instruction} className="flex gap-3">
                 <span
                   aria-hidden="true"
@@ -58,7 +69,7 @@ export default function PendingPayment({ order, onNewOrder }) {
               </li>
             ))}
           </ol>
-          <p className="text-muted-foreground">{km.payment.samePhone}</p>
+          <p className="text-muted-foreground">{isAba ? km.abaPay.samePhone : km.payment.samePhone}</p>
           <CopyButton
             text={order.payment.qr_string}
             label={km.payment.copyText}

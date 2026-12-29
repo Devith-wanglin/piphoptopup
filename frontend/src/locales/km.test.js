@@ -43,7 +43,9 @@ describe('Khmer texts', () => {
     ['ម្តង', 'ម្ដង'],
     ['ប្តូរ', 'ប្ដូរ'],
   ])('never say %s for %s', (word) => {
-    expect(TEXTS.filter(([, text]) => text.includes(word))).toEqual([]);
+    const isOwnersChoice = (path) => path.startsWith('km.paymentMethod.');
+
+    expect(TEXTS.filter(([path, text]) => text.includes(word) && !isOwnersChoice(path))).toEqual([]);
   });
 
   it('have no invisible characters', () => {

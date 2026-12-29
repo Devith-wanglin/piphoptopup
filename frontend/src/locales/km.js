@@ -172,8 +172,28 @@ const km = {
     loading: 'កំពុងផ្ទុកកញ្ចប់...',
     none: 'ឥឡូវនេះមិនទាន់មានកញ្ចប់លក់ទេ។',
     delivery: 'ទទួលបានក្នុង',
-    pay: (price) => `បង់ប្រាក់ ${price}`,
+    total: (usd, khr) => `សរុប: $${usd} (${khr})`,
+    pay: 'បន្តទៅបង់ប្រាក់',
     creatingOrder: 'កំពុងបញ្ជាទិញ...',
+  },
+
+  // Chosen by the owner word for word, also ទូទាត់ (Docs/UI-TEXT.md).
+  paymentMethod: {
+    title: '៣. ជ្រើសរើសវិធីបង់ប្រាក់ (Payment Method)',
+    aba_khqr: 'ស្កេនទូទាត់ជាមួយកម្មវិធី ABA Mobile / Scan to pay with ABA app',
+    bakong_khqr: 'ស្កេនទូទាត់ជាមួយគ្រប់កម្មវិធីធនាគារ / Scan to pay with any banking app',
+  },
+
+  // Instead of the same texts in `payment`, when the customer has chosen ABA Pay.
+  abaPay: {
+    scan: 'ស្កេនជាមួយ ABA Mobile ដើម្បីបង់ប្រាក់',
+    openApp: 'បើកក្នុង ABA Mobile',
+    instructions: [
+      'បើក ABA Mobile រួចស្កេន KHQR នេះ។',
+      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់។',
+      'ត្រឡប់មកទំព័រនេះវិញ ហើយរង់ចាំ។',
+    ],
+    samePhone: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមថតអេក្រង់ រួចបើករូបនោះក្នុង ABA Mobile។',
   },
 
   payment: {
