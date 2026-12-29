@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Orders;
 
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\IdempotencyKeyReusedException;
@@ -75,12 +76,17 @@ class OrderService
         bool $ageVerified = false,
         ?int $userId = null,
         ?string $idempotencyKey = null,
+        PaymentMethod $paymentMethod = PaymentMethod::BakongKhqr,
     ): array {
         // First, so a repeated request asks no lookup, no gateway and no supplier again.
-        $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId);
+        $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod);
 
         if ($repeated !== null) {
             return ['created' => false, 'order' => $this->creationAnswer($repeated)];
+        }
+
+        if (! $this->bakong->isAvailable($paymentMethod)) {
+            throw new PaymentUnavailableException;
         }
 
         $package = $this->findActivePackage($gameSlug, $packageId);
@@ -106,7 +112,7 @@ class OrderService
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
             'cost_price_snapshot' => $package->cost_price,
-            'payment_method' => $this->bakong->paymentMethod(),
+            'payment_method' => $this->bakong->paymentMethod($paymentMethod),
             'expires_at' => now()->addMinutes(self::EXPIRY_MINUTES),
             'status' => OrderStatus::PendingPayment,
             'age_verified' => $gameSlug === Game::ROBLOX && $ageVerified,
@@ -132,7 +138,7 @@ class OrderService
             DB::transaction(fn (): bool => $order->save());
         } catch (UniqueConstraintViolationException $e) {
             // A parallel request with the same key was faster. Nobody has seen the QR of this one.
-            $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId) ?? throw $e;
+            $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod) ?? throw $e;
 
             return ['created' => false, 'order' => $this->creationAnswer($repeated)];
         }
@@ -205,8 +211,14 @@ class OrderService
      *
      * @throws IdempotencyKeyReusedException when the key belongs to another customer or another purchase
      */
-    private function findRepeated(?string $key, ?int $userId, int $packageId, string $playerId, ?string $zoneId): ?Order
-    {
+    private function findRepeated(
+        ?string $key,
+        ?int $userId,
+        int $packageId,
+        string $playerId,
+        ?string $zoneId,
+        PaymentMethod $paymentMethod,
+    ): ?Order {
         $order = $key === null ? null : Order::with(['game', 'package'])->where('idempotency_key', $key)->first();
 
         if ($order === null) {
@@ -217,7 +229,9 @@ class OrderService
         $isSame = $order->user_id === $userId
             && $order->package_id === $packageId
             && strcasecmp($order->player_id, $playerId) === 0
-            && $order->zone_id === $zoneId;
+            && $order->zone_id === $zoneId
+            // The gateway of a Bakong KHQR can have changed since then.
+            && ($order->payment_method === PaymentMethod::AbaKhqr->value) === ($paymentMethod === PaymentMethod::AbaKhqr);
 
         return $isSame ? $order : throw new IdempotencyKeyReusedException;
     }

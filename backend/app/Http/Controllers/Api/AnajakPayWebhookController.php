@@ -15,6 +15,6 @@ class AnajakPayWebhookController extends Controller
     {
         $payments->checkReported($request->validated('transaction_id'));
 
-        return response()->json(['ok' => true], 200);
+        return response()->json(['received' => true], 200);
     }
 }

@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesTopix;
 use Tests\Support\RunsDeliveries;
@@ -442,12 +443,16 @@ class TopixSupplierDriverTest extends TestCase
         Bus::assertNotDispatched(NotifyAdminJob::class);
     }
 
-    public function test_mock_payments_do_not_spend_real_money(): void
+    /**
+     * @param  array<string, string>  $payment
+     */
+    #[DataProvider('mockPayments')]
+    public function test_mock_payments_do_not_spend_real_money(array $payment): void
     {
         Exceptions::fake();
         $this->fakeTopix();
         config(['services.topix.allow_mock_payments' => false]);
-        $order = $this->paidOrder();
+        $order = $this->paidOrder(player: $payment);
 
         $this->deliver($order);
         $this->order($order->package)->assertStatus(503)->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
@@ -457,11 +462,24 @@ class TopixSupplierDriverTest extends TestCase
         $this->assertSame([], $this->requestsTo(self::TOP_UP));
     }
 
-    public function test_an_order_with_a_qr_of_anajakpay_is_delivered_after_a_change_to_the_mock(): void
+    /**
+     * @return array<string, array{array<string, string>}>
+     */
+    public static function mockPayments(): array
+    {
+        return [
+            'Bakong KHQR' => [[]],
+            'ABA Pay' => [['payment_method' => 'aba_khqr', 'qr_string' => 'MOCK-KHQR|TKH-20250101-0001|4000|KHR']],
+        ];
+    }
+
+    #[TestWith(['anajakpay'])]
+    #[TestWith(['aba_khqr'])]
+    public function test_an_order_with_a_qr_of_anajakpay_is_delivered_after_a_change_to_the_mock(string $paymentMethod): void
     {
         $this->fakeTopix();
         config(['services.topix.allow_mock_payments' => false]);
-        $order = $this->paidOrder(player: ['payment_method' => 'anajakpay']);
+        $order = $this->paidOrder(player: ['payment_method' => $paymentMethod]);
 
         $this->deliver($order);
 

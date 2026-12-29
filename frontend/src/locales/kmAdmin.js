@@ -67,6 +67,7 @@ const kmAdmin = {
     delivery_unclear: 'មិនច្បាស់ថាបានផ្ញើហើយឬនៅ',
     api_direct: 'តាម API',
     pin_stock: 'PIN ពីស្តុក',
+    aba_khqr: 'បង់តាម ABA Pay',
     available: 'នៅមាន',
     reserved: 'បានកក់ទុក',
     used: 'បានប្រើ',

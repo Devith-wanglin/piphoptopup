@@ -192,12 +192,14 @@ describe('player and package', () => {
     screen.getByText('ទិញបានម្ដងគត់ក្នុងមួយគណនី');
 
     await click('radio', /ពេជ្រ 56 គ្រាប់/);
-    await click('button', 'បង់ប្រាក់ $0.99 / 4,000៛');
+    screen.getByText('សរុប: $0.99 (4,000៛)');
+    await click('button', km.packages.pay);
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({
       game: 'mlbb',
       package_id: 3,
       player_id: '123456789',
+      payment_method: 'bakong_khqr',
       zone_id: '1234',
     });
     screen.getByTitle(km.payment.qr);
@@ -277,7 +279,7 @@ describe('player and package', () => {
 
   it('creates one order for a double click', async () => {
     await choosePackage();
-    await user.dblClick(screen.getByRole('button', { name: /^បង់ប្រាក់/ }));
+    await user.dblClick(screen.getByRole('button', { name: km.packages.pay }));
     await wait(0);
 
     expect(requestsTo('POST /orders')).toHaveLength(1);
@@ -286,10 +288,10 @@ describe('player and package', () => {
   it('lets the customer try again when no QR can be created', async () => {
     answers['POST /orders'] = [fail(503, 'PAYMENT_UNAVAILABLE'), ok(ORDER, 201)];
     await choosePackage();
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     expect(screen.getByRole('alert').textContent).toBe(km.errors.PAYMENT_UNAVAILABLE);
 
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     screen.getByTitle(km.payment.qr);
   });
@@ -302,7 +304,7 @@ describe('player and package', () => {
   ])('says in Khmer when it is %s, without naming the supplier', async (_, answer, message) => {
     answers['POST /orders'] = [answer];
     await choosePackage();
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
 
     const alert = screen.getByRole('alert').textContent;
@@ -315,12 +317,12 @@ describe('player and package', () => {
     answers['POST /orders'] = [fail(404, 'PACKAGE_NOT_FOUND')];
     answers['GET /packages'] = [ok(PACKAGES), ok({ packages: [PACKAGES.packages[1]] })];
     await choosePackage();
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
 
     expect(screen.getByRole('alert').textContent).toBe(km.errors.PACKAGE_NOT_FOUND);
     expect(screen.queryByRole('radio', { name: /ពេជ្រ 56 គ្រាប់/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^បង់ប្រាក់/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: km.packages.pay })).toBeNull();
   });
 });
 
@@ -345,9 +347,14 @@ describe('games', () => {
     screen.getByText('1234567890');
 
     await click('radio', /ពេជ្រ 56 គ្រាប់/);
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
-    expect(requestsTo('POST /orders')[0].body).toEqual({ game: 'freefire', package_id: 3, player_id: '1234567890' });
+    expect(requestsTo('POST /orders')[0].body).toEqual({
+      game: 'freefire',
+      package_id: 3,
+      player_id: '1234567890',
+      payment_method: 'bakong_khqr',
+    });
     screen.getByTitle(km.payment.qr);
     screen.getByText('FFPlayer7890 - 1234567890');
     expect(requestsTo('POST /mlbb/lookup')).toHaveLength(0);
@@ -431,12 +438,14 @@ describe('games', () => {
     expect(requestsTo('GET /packages')[0].params).toEqual({ game: 'roblox' });
 
     await click('radio', /កាត Roblox 1000 Robux/);
-    await click('button', 'បង់ប្រាក់ $10.79 / 43,200៛');
+    screen.getByText('សរុប: $10.79 (43,200៛)');
+    await click('button', km.packages.pay);
     await wait(0);
     expect(requestsTo('POST /orders')[0].body).toEqual({
       game: 'roblox',
       package_id: 25,
       player_id: 'Builder_KH',
+      payment_method: 'bakong_khqr',
       age_verified: true,
     });
 
@@ -525,7 +534,7 @@ describe('games', () => {
     await click('button', km.roblox.chooseCard);
     await wait(0);
     await click('radio', /កាត Roblox 1000 Robux/);
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
 
     expect(screen.getByRole('alert').textContent).toBe(km.errors.PIN_OUT_OF_STOCK);
@@ -590,7 +599,7 @@ describe('help on every step', () => {
     await choosePackage();
     expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
 
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
     expect(document.body.textContent).toContain(km.support.sendNumber);
@@ -601,7 +610,7 @@ describe('help on every step', () => {
     await choosePackage();
     expect(document.body.textContent).not.toContain(km.support.needHelp);
 
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     expect(findLink()).toBeNull();
     expect(document.body.textContent).toContain(km.support.sendNumber);
@@ -617,7 +626,7 @@ describe('help on every step', () => {
     expect(document.activeElement).toBe(findStep(2));
 
     await click('radio', /ពេជ្រ 56 គ្រាប់/);
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     expect(document.activeElement).toBe(findStep(3));
   });
@@ -720,7 +729,7 @@ describe('on a phone', () => {
     await confirmPlayer();
     await wait(0);
     await tap('radio', game === ROBLOX ? /កាត Roblox 1000 Robux/ : /ពេជ្រ 56 គ្រាប់/);
-    await tap('button', /^បង់ប្រាក់/);
+    await tap('button', km.packages.pay);
     await wait(0);
 
     expect(requestsTo('POST /orders')[0].body).toMatchObject({ game: game.slug, player_id: order.player_id });
@@ -830,6 +839,26 @@ describe('payment', () => {
     expect(screen.queryByTitle(km.payment.qr)).toBeNull();
   });
 
+  it.each([
+    ['ABA Pay', 'aba_khqr', 'ABA PAY', km.abaPay, en.waitingForAba],
+    ['a Bakong KHQR', 'bakong', 'KHQR', km.payment, en.waiting],
+    ['a Bakong KHQR of AnajakPay', 'anajakpay', 'KHQR', km.payment, en.waiting],
+  ])('has the look and the instructions of %s', async (_, method, title, texts, english) => {
+    const payment = { ...ORDER.payment, method };
+    answers[ORDER_URL] = [ok({ data: { ...ORDER, public_token: undefined, payment } })];
+    await openSavedOrder({ ...ORDER, payment });
+    await wait(4);
+
+    screen.getByText(title);
+    screen.getByText(texts.scan);
+    screen.getByText(texts.instructions[0]);
+    screen.getByText(texts.samePhone);
+    screen.getByText(english);
+    screen.getByTitle(km.payment.qr);
+    screen.getByText('$0.99');
+    screen.getByRole('timer');
+  });
+
   it('starts over when the saved order has no token', async () => {
     await openSavedOrder({ ...ORDER, public_token: undefined });
 
@@ -873,7 +902,7 @@ describe('payment', () => {
   it('shows only the time that is left when a repeated request gets an order from 20 minutes ago', async () => {
     answers['POST /orders'] = [{ ...ok(ORDER), headers: { date: 'Wed, 01 Jan 2025 12:20:00 GMT' } }];
     await choosePackage();
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     expect(secondsLeft()).toBeGreaterThan(9 * 60 + 50);
     expect(secondsLeft()).toBeLessThanOrEqual(10 * 60);
@@ -883,7 +912,7 @@ describe('payment', () => {
     const payment = { ...ORDER.payment, expires_at: '2025-01-01T12:15:00Z' };
     answers['POST /orders'] = [ok({ ...ORDER, payment }, 201)];
     await choosePackage();
-    await click('button', /^បង់ប្រាក់/);
+    await click('button', km.packages.pay);
     await wait(0);
     const atStart = secondsLeft();
     expect(atStart).toBeGreaterThan(14 * 60 + 50);
@@ -902,14 +931,14 @@ describe('payment', () => {
     expect(afterTenSeconds - secondsLeft()).toBeLessThanOrEqual(63);
   });
 
-  it('asks again 2.5 seconds after each answer, until the order is delivered', async () => {
+  it('asks again 3 seconds after each answer, until the order is delivered', async () => {
     const PROCESSING = ok({ data: { ...PAID.data.data, status: 'processing' } });
     answers[ORDER_URL] = [PENDING, PAID, PROCESSING, COMPLETED];
     await openSavedOrder();
     await wait(0.5);
 
     for (const count of [1, 2, 3]) {
-      await wait(1.5);
+      await wait(2);
       expect(requestsTo(ORDER_URL)).toHaveLength(count);
       await wait(1);
       expect(requestsTo(ORDER_URL)).toHaveLength(count + 1);
@@ -953,7 +982,7 @@ describe('payment', () => {
     screen.getByRole('timer');
     expect(englishLine()).toBe('Waiting for Bakong scan...');
 
-    for (const seconds of [3, 2.5]) {
+    for (const seconds of [3.5, 3]) {
       await wait(seconds);
       screen.getByText(km.order.paid);
       expect(englishLine()).toBe(english);
@@ -965,7 +994,7 @@ describe('payment', () => {
       ]);
     }
 
-    await wait(2.5);
+    await wait(3);
     expect(englishLine()).toBe('Delivered!');
     screen.getByText(km.order.summary);
     expect(screen.queryByTestId('pin')?.textContent).toBe(delivered.data.data.delivered_pin);

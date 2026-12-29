@@ -140,7 +140,11 @@ const openOrder = async (answers = {}) => {
   });
   await screen.findByRole('heading', { name: ORDER.order_number });
 
-  return { ...page, panel: await screen.findByRole('region', { name: TITLE }) };
+  const panel = await screen.findByRole('region', { name: TITLE });
+  // The panel is there before its candidates, which come with a request of their own.
+  await waitFor(() => expect(within(panel).queryByText(km.common.loading)).toBeNull());
+
+  return { ...page, panel };
 };
 
 const confirmButton = (panel) => within(panel).getByRole('button', { name: `${routing.confirm.submit}` });

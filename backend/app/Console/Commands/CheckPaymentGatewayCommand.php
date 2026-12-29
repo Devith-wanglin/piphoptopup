@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\PaymentMethod;
 use App\Models\Order;
 use App\Services\Payment\BakongService;
 use Illuminate\Console\Command;
@@ -14,7 +15,7 @@ use Throwable;
  */
 class CheckPaymentGatewayCommand extends Command
 {
-    protected $signature = 'payments:check-gateway';
+    protected $signature = 'payments:check-gateway {--aba : Check ABA Pay instead of the Bakong KHQR}';
 
     protected $description = 'Build a payment QR and ask the payment gateway about it, without saving or paying anything';
 
@@ -22,7 +23,7 @@ class CheckPaymentGatewayCommand extends Command
     {
         $order = new Order([
             'order_number' => 'TKH-GATEWAY-CHECK',
-            'payment_method' => $bakong->paymentMethod(),
+            'payment_method' => $bakong->paymentMethod($this->option('aba') ? PaymentMethod::AbaKhqr : PaymentMethod::BakongKhqr),
             'amount_usd' => '0.03',
             'amount_khr' => 100,
             'expires_at' => now()->addMinute(),
@@ -42,7 +43,7 @@ class CheckPaymentGatewayCommand extends Command
 
         $this->info(sprintf(
             'OK: driver %s built a QR of %d characters, and the gateway answered "%s".',
-            config('services.bakong.driver'),
+            $bakong->driverOf($order),
             strlen($order->qr_string),
             $result['found'] ? 'paid' : 'not paid',
         ));

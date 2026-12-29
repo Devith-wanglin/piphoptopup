@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api;
 
+use App\Enums\PaymentMethod;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\CreateOrderRequest;
 use App\Http\Requests\ShowOrderPinRequest;
@@ -24,6 +25,7 @@ class OrderController extends Controller
             $request->boolean('age_verified'),
             $request->user()?->id,
             $request->validated('idempotency_key'),
+            PaymentMethod::from($request->validated('payment_method', PaymentMethod::BakongKhqr->value)),
         );
 
         return response()->json($result['order'], $result['created'] ? 201 : 200);

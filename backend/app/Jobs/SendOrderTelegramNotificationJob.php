@@ -8,6 +8,7 @@ use App\Enums\AdminAlert;
 use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
+use App\Enums\PaymentMethod;
 use App\Exceptions\NotificationRateLimitedException;
 use App\Models\Order;
 use App\Services\Notification\TelegramService;
@@ -102,7 +103,11 @@ class SendOrderTelegramNotificationJob implements ShouldQueue
             return $this->format('💵', 'PAID', [
                 ...$details,
                 'Amount' => $amount,
-                'Gateway' => $order->payment_method === BakongService::ANAJAKPAY ? 'AnajakPay' : 'Bakong KHQR',
+                'Gateway' => match ($order->payment_method) {
+                    PaymentMethod::AbaKhqr->value => 'ABA Pay (AnajakPay)',
+                    BakongService::ANAJAKPAY => 'AnajakPay',
+                    default => 'Bakong KHQR',
+                },
                 'Payment ref' => $transaction?->raw_payload['transaction_hash'] ?? null,
                 'Bakong MD5' => $transaction?->md5_hash,
             ]);

@@ -64,9 +64,9 @@ class KhqrGenerator
     /**
      * What a KHQR asks for, to check one that somebody else has built.
      *
-     * @return array{account_id: string|null, currency: string|null, amount: string|null, expires_at: CarbonInterface|null}
+     * @return array{account_id: string|null, merchant_id: string|null, currency: string|null, amount: string|null, expires_at: CarbonInterface|null}
      *
-     * @throws InvalidArgumentException when the text is not a whole KHQR
+     * @throws InvalidArgumentException when the text is not a whole KHQR, or does not say clearly who gets the money
      */
     public function read(string $khqr): array
     {
@@ -75,11 +75,19 @@ class KhqrGenerator
         }
 
         $fields = $this->fields($khqr);
+
+        // 29 is the account of a person, 30 the account of a merchant. With both, a bank could pay the one we did not check.
+        if (isset($fields['29'], $fields['30'])) {
+            throw new InvalidArgumentException('The KHQR names two accounts.');
+        }
+
+        $account = $this->fields($fields['29'] ?? $fields['30'] ?? '');
         $expiresAt = $this->fields($fields['99'] ?? '')['01'] ?? null;
 
         return [
-            // 29 is the account of a person, 30 the account of a merchant.
-            'account_id' => $this->fields($fields['29'] ?? $fields['30'] ?? '')['00'] ?? null,
+            'account_id' => $account['00'] ?? null,
+            // A bank can use one account ID for all its customers. Then only this number says who gets the money.
+            'merchant_id' => $account['01'] ?? null,
             'currency' => [self::CURRENCY_KHR => 'KHR', self::CURRENCY_USD => 'USD'][$fields['53'] ?? ''] ?? null,
             'amount' => $fields['54'] ?? null,
             'expires_at' => is_numeric($expiresAt) ? Date::createFromTimestampMs($expiresAt) : null,

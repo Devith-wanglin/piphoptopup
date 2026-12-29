@@ -16,11 +16,12 @@ use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\FakesAnajakPay;
+use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
 
 class AnajakPayWebhookTest extends TestCase
 {
-    use CreatesOrders, FakesAnajakPay, RefreshDatabase;
+    use CreatesOrders, FakesAnajakPay, RefreshDatabase, RunsDeliveries;
 
     private Order $order;
 
@@ -37,8 +38,8 @@ class AnajakPayWebhookTest extends TestCase
     {
         $this->fakeAnajakPay($this->paymentIs('success'));
 
-        $this->sendAnajakPayWebhook()->assertStatus(200)->assertExactJson(['ok' => true]);
-        $this->sendAnajakPayWebhook()->assertStatus(200);
+        $this->sendAnajakPayWebhook()->assertStatus(200)->assertExactJson(['received' => true]);
+        $this->sendAnajakPayWebhook()->assertStatus(200)->assertExactJson(['received' => true]);
 
         $this->assertSame(OrderStatus::Paid, $this->order->fresh()->status);
         $this->assertDatabaseCount('transactions', 1);
@@ -46,6 +47,8 @@ class AnajakPayWebhookTest extends TestCase
         Queue::assertPushedOn('default', SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->order->is($this->order)
             && $job->notification === OrderNotification::Payment);
         Queue::assertCount(2);
+        // The second one is about an order that is already paid.
+        Http::assertSentCount(1);
     }
 
     /**
@@ -61,14 +64,24 @@ class AnajakPayWebhookTest extends TestCase
         Queue::assertNothingPushed();
     }
 
-    public function test_the_gateway_sends_the_webhook_again_when_it_could_not_be_asked(): void
+    /**
+     * The gateway does not send it again after a 200. The order had already counted as unpaid, so a run would only ask about
+     * it when it is chosen at random.
+     */
+    public function test_the_polling_goes_on_when_the_gateway_cannot_be_asked_about_a_webhook(): void
     {
-        $this->fakeAnajakPay(Http::sequence()->push('', 502)->pushResponse($this->paymentIs('success')));
+        $this->fakeAnajakPay(Http::sequence()->push('', 502)->whenEmpty($this->paymentIs('success')));
+        $this->travel(2)->hours();
+        $paid = ['status' => OrderStatus::Failed, 'failure_reason' => 'payment_expired', 'unpaid_confirmed_at' => now()->subHour()];
+        $this->order->update($paid);
+        for ($number = 1; $number <= 3; $number++) {
+            $this->anajakPayOrder("other-{$number}", [...$paid, 'expires_at' => now()->subHour()]);
+        }
 
-        $this->sendAnajakPayWebhook()->assertStatus(500);
-        $this->assertSame(OrderStatus::PendingPayment, $this->order->fresh()->status);
+        $this->sendAnajakPayWebhook()->assertStatus(200)->assertExactJson(['received' => true]);
+        $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
 
-        $this->sendAnajakPayWebhook()->assertStatus(200);
+        $this->artisan('payments:poll-pending');
         $this->assertSame(OrderStatus::Paid, $this->order->fresh()->status);
     }
 
@@ -143,17 +156,19 @@ class AnajakPayWebhookTest extends TestCase
             ->assertStatus(401);
     }
 
-    public function test_an_unknown_payment_is_not_found(): void
+    public function test_an_unknown_payment_is_received_and_only_logged(): void
     {
         Http::fake();
+        $logs = $this->recordLogs();
         $bakong = $this->createOrder(['payment_ref' => 'TKH-20250101-0002', 'qr_string' => 'qr']);
 
         foreach (['TKH-20250101-0001', 'TKH-20250101-0001-xxxxxx', $bakong->payment_ref] as $reference) {
             $this->sendAnajakPayWebhook(['transaction_id' => $reference])
-                ->assertStatus(404)
-                ->assertJsonPath('error.code', 'ORDER_NOT_FOUND');
+                ->assertStatus(200)
+                ->assertExactJson(['received' => true]);
         }
 
         Http::assertNothingSent();
+        $this->assertCount(3, array_filter((array) $logs, fn (string $line): bool => str_contains($line, 'anajakpay.webhook.unknown_order')));
     }
 }

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Requests;
 
+use App\Enums\PaymentMethod;
 use App\Models\Game;
 use App\Services\Games\RobloxService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rules\Enum;
 
 class CreateOrderRequest extends FormRequest
 {
@@ -23,7 +25,7 @@ class CreateOrderRequest extends FormRequest
     /**
      * Whether the package exists and is active is checked by OrderService, because it is a 404 and not a 400.
      *
-     * @return array<string, list<string>>
+     * @return array<string, list<string|Enum>>
      */
     public function rules(): array
     {
@@ -39,6 +41,8 @@ class CreateOrderRequest extends FormRequest
             'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],
             // The customer accepts the terms of Roblox and is old enough: 18 for Robux Send, 16 for a gift card.
             'age_verified' => ['exclude_unless:game,roblox', 'required', 'accepted'],
+            // Without it, the order gets a Bakong KHQR, like before there was a choice.
+            'payment_method' => ['sometimes', 'required', new Enum(PaymentMethod::class)],
             'idempotency_key' => $this->hasHeader('Idempotency-Key')
                 ? ['required', 'string', 'regex:/^[A-Za-z0-9_-]{16,64}$/D']
                 : ['exclude'],

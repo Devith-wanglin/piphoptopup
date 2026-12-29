@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace App\Services\Payment;
 
 use App\Enums\OrderStatus;
-use App\Exceptions\OrderNotFoundException;
+use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentGatewayException;
+use App\Exceptions\PaymentRateLimitedException;
 use App\Models\Order;
 use App\Services\Orders\OrderService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -33,7 +35,17 @@ class PaymentPollingService
      * How often a waiting customer may ask about the same order. The mock is not here, because it would report every order
      * as paid.
      */
-    private const array CHECK_NOW_SECONDS = ['real' => 5, BakongService::ANAJAKPAY => 2];
+    private const array CHECK_NOW_SECONDS = ['real' => 5, BakongService::ANAJAKPAY => 3, PaymentMethod::AbaKhqr->value => 3];
+
+    /**
+     * After the expiry, a payment can only be one that the gateway has heard about late.
+     */
+    private const int CHECK_EXPIRED_SECONDS = 10;
+
+    /**
+     * The orders.payment_method of the orders that AnajakPay is asked about.
+     */
+    private const array ANAJAKPAY_METHODS = [BakongService::ANAJAKPAY, PaymentMethod::AbaKhqr->value];
 
     public function __construct(
         private readonly BakongService $bakong,
@@ -52,8 +64,9 @@ class PaymentPollingService
         $this->orders->expireOverdue();
         $summary = ['checked' => 0, 'confirmed' => 0, 'errors' => 0];
 
-        // Each gateway has its own batch. Otherwise 50 orders of one that is down would hold up the orders of the other.
-        foreach ([BakongService::ANAJAKPAY, 'bakong'] as $paymentMethod) {
+        // Each gateway has its own batch. Otherwise 50 orders of one that is down would hold up the orders of the other. The two
+        // methods of AnajakPay share one limit, so it must not always be the same one that comes first.
+        foreach (Arr::shuffle([...self::ANAJAKPAY_METHODS, 'bakong']) as $paymentMethod) {
             $orders = $this->nextBatch($paymentMethod);
 
             foreach ($orders as $order) {
@@ -61,6 +74,12 @@ class PaymentPollingService
 
                 try {
                     $summary['confirmed'] += $this->checkOrder($order) ? 1 : 0;
+                } catch (PaymentRateLimitedException) {
+                    // Nobody was asked about this order. The next run starts with it.
+                    $summary['checked']--;
+                    Cache::put(self::CURSOR_KEY.$paymentMethod, $order->id - 1, self::CURSOR_SECONDS);
+
+                    break;
                 } catch (Throwable $e) {
                     $summary['errors']++;
                     $this->logFailure($order, $e);
@@ -96,15 +115,17 @@ class PaymentPollingService
         $gateway = $this->bakong->driverOf($order);
         $pauseKey = "payments.check-now.paused.{$gateway}";
 
-        // The page asks every 2.5 seconds, and a customer can have it open more than once.
+        // The page asks every 3 seconds, and a customer can have it open more than once.
         if (! isset(self::CHECK_NOW_SECONDS[$gateway])
             || Cache::has($pauseKey)
-            || ! Cache::add("pay_verify:{$order->id}", true, self::CHECK_NOW_SECONDS[$gateway])) {
+            || ! Cache::add("pay_verify:{$order->id}", true, $order->expires_at->isPast() ? self::CHECK_EXPIRED_SECONDS : self::CHECK_NOW_SECONDS[$gateway])) {
             return;
         }
 
         try {
             $this->checkOrder($order, isCustomerWaiting: true);
+        } catch (PaymentRateLimitedException) {
+            // The page asks again.
         } catch (Throwable $e) {
             $this->logFailure($order, $e);
 
@@ -117,16 +138,30 @@ class PaymentPollingService
 
     /**
      * AnajakPay says that something happened to a payment. That is only a reason to ask it now: an order is never paid
-     * because of a webhook alone. When the gateway does not answer, the exception makes it send the webhook again.
-     *
-     * @throws OrderNotFoundException
+     * because of a webhook alone. The gateway wants the same answer in every case, so nothing is thrown here.
      */
     public function checkReported(string $paymentRef): void
     {
-        $order = Order::where('payment_method', BakongService::ANAJAKPAY)->where('payment_ref', $paymentRef)->first()
-            ?? throw new OrderNotFoundException;
+        $order = Order::whereIn('payment_method', self::ANAJAKPAY_METHODS)->where('payment_ref', $paymentRef)->first();
 
-        $this->checkOrder($order, isCustomerWaiting: true);
+        if ($order === null) {
+            Log::warning('anajakpay.webhook.unknown_order', ['payment_ref' => $paymentRef]);
+
+            return;
+        }
+
+        // The gateway sends some webhooks more than once.
+        if (! in_array($order->status, [OrderStatus::PendingPayment, OrderStatus::Failed], true)) {
+            return;
+        }
+
+        try {
+            $this->checkOrder($order, isCustomerWaiting: true);
+        } catch (Throwable $e) {
+            $this->logFailure($order, $e);
+            // It is not reported again. So the polling must ask about it in every run, also when it counted as unpaid before.
+            $order->update(['unpaid_confirmed_at' => null]);
+        }
     }
 
     /**
@@ -147,7 +182,9 @@ class PaymentPollingService
         $reachedTheEnd = $orders->count() < self::BATCH_SIZE;
         Cache::put(self::CURSOR_KEY.$paymentMethod, $reachedTheEnd ? 0 : $orders->last()->id, self::CURSOR_SECONDS);
 
-        return $paymentMethod === BakongService::ANAJAKPAY ? $orders->concat($this->oneToAskAgain()) : $orders;
+        return in_array($paymentMethod, self::ANAJAKPAY_METHODS, true)
+            ? $orders->concat($this->oneToAskAgain($paymentMethod))
+            : $orders;
     }
 
     /**
@@ -156,10 +193,10 @@ class PaymentPollingService
      *
      * @return Collection<int, Order>
      */
-    private function oneToAskAgain(): Collection
+    private function oneToAskAgain(string $paymentMethod): Collection
     {
         return $this->withoutPayment()
-            ->where('payment_method', BakongService::ANAJAKPAY)
+            ->where('payment_method', $paymentMethod)
             ->where('unpaid_confirmed_at', '<=', now()->subMinutes(self::GRACE_MINUTES))
             ->inRandomOrder()
             ->limit(1)

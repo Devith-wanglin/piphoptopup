@@ -42,7 +42,7 @@ let onOrderCreated;
 const requestsTo = (url) => requests.filter((request) => request.url === url);
 const wait = (seconds) => act(() => vi.advanceTimersByTimeAsync(seconds * 1000));
 const getPackage = (name) => screen.getByRole('radio', { name });
-const getPayButton = () => screen.getByRole('button', { name: /^បង់ប្រាក់/ });
+const getPayButton = () => screen.getByRole('button', { name: km.packages.pay });
 const pay = async () => {
   await user.click(getPayButton());
   await wait(0);
@@ -132,7 +132,7 @@ describe('live stock of Robux', () => {
     expect(getPayButton().disabled).toBe(false);
 
     await wait(30);
-    expect(screen.queryByRole('button', { name: /^បង់ប្រាក់/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: km.packages.pay })).toBeNull();
     const button = screen.getByRole('button', { name: km.liveStock.out_of_stock });
     expect(button.disabled).toBe(true);
     await user.click(getPackage(/^100 Robux/));
@@ -174,6 +174,60 @@ describe('live stock of Robux', () => {
     await wait(31);
     expect(getPackage(/^1000 Robux/).disabled).toBe(false);
     expect(screen.queryByText(km.liveStock.low_stock)).toBeNull();
+  });
+});
+
+describe('payment method', () => {
+  const ABA = { name: 'ABA Pay (KHQR)', description: km.paymentMethod.aba_khqr };
+  const BAKONG = { name: 'Bakong KHQR', description: km.paymentMethod.bakong_khqr };
+  const BOTH = ok({ packages: PACKAGES, payment_methods: ['aba_khqr', 'bakong_khqr'] });
+  const orders = () => requestsTo('POST /orders').map(({ body, idempotencyKey }) => [body.payment_method, idempotencyKey]);
+
+  it('is ABA Pay until the customer chooses the Bakong KHQR, which is another order', async () => {
+    answers['GET /packages'] = [BOTH];
+    answers['POST /orders'] = [OFFLINE];
+    await openPackages();
+    const group = within(screen.getByRole('radiogroup', { name: km.paymentMethod.title }));
+    expect(group.getAllByRole('radio')).toHaveLength(2);
+    expect(group.getByRole('radio', ABA).checked).toBe(true);
+    await user.click(getPackage(/^100 Robux/));
+    screen.getByText('សរុប: $1.20 (4,800៛)');
+    await pay();
+    await pay();
+
+    await user.click(group.getByRole('radio', BAKONG));
+    expect(group.getByRole('radio', ABA).checked).toBe(false);
+    await pay();
+
+    const [first, again, other] = orders();
+    expect(first[0]).toBe('aba_khqr');
+    expect(again).toEqual(first);
+    expect(other[0]).toBe('bakong_khqr');
+    expect(other[1]).not.toBe(first[1]);
+  });
+
+  it.each([
+    ['the server leaves out ABA Pay', { payment_methods: ['bakong_khqr'] }],
+    ['the server does not know the choice yet', {}],
+  ])('is only the Bakong KHQR when %s', async (_, extra) => {
+    answers['GET /packages'] = [ok({ packages: PACKAGES, ...extra })];
+    await openPackages();
+    expect(screen.queryByRole('radio', ABA)).toBeNull();
+    expect(screen.getByRole('radio', BAKONG).checked).toBe(true);
+    await user.click(getPackage(/^100 Robux/));
+    await pay();
+
+    expect(orders()[0][0]).toBe('bakong_khqr');
+  });
+
+  it('cannot change while the order is being created', async () => {
+    answers['GET /packages'] = [BOTH];
+    answers['POST /orders'] = [new Promise(() => {})];
+    await openPackages();
+    await user.click(getPackage(/^100 Robux/));
+    await pay();
+
+    expect(screen.getAllByRole('radio').filter(({ disabled }) => !disabled)).toEqual([]);
   });
 });
 

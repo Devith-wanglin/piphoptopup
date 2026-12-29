@@ -110,6 +110,8 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
+| `ANAJAKPAY_ABA_ACCOUNT_ID`, `ANAJAKPAY_ABA_MERCHANT_ID` | Only for ABA Pay, together with the two keys of AnajakPay. Read `API-CONTRACT.md` Section 4.4 first. While the account is empty, customers can only choose the Bakong KHQR |
+| `ANAJAKPAY_ABA_PROFILE_ID`, `ANAJAKPAY_ABA_SECRET_KEY` | Only when ABA Pay has a profile of its own at AnajakPay |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. Leave `topix` until the migration plan of `Docs/integrations/limblox/09` says otherwise. Empty means `SUPPLIER_DRIVER` |
@@ -220,6 +222,7 @@ dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zon
 dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real` or `OK: driver anajakpay`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
+- For ABA Pay, run `payments:check-gateway --aba`. While the two `ANAJAKPAY_ABA_*` settings are empty or wrong, it fails and says which account, and then which merchant number, is in the QR. Compare both with your own ABA merchant account before you enter them. It must end with `OK: driver aba_khqr`.
 - For AnajakPay, "Merchant Profile Not Found" means that `ANAJAKPAY_API_KEY` is not the Profile ID. "BAKONG_ACCOUNT_ID is another account" means that customers would pay into another account than the one in `.env.production`: correct one of the two.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
