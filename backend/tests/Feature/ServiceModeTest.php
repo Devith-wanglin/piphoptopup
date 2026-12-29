@@ -6,7 +6,10 @@ namespace Tests\Feature;
 
 use App\Enums\OrderStatus;
 use App\Exceptions\PermanentSupplierException;
+use App\Models\Order;
 use App\Models\Package;
+use App\Models\PinCode;
+use App\Services\Orders\FulfillmentService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Support\ServiceMode;
 use Database\Seeders\DatabaseSeeder;
@@ -14,6 +17,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\StrayRequestException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Support\CreatesOrders;
@@ -112,18 +116,28 @@ class ServiceModeTest extends TestCase
         Http::get('http://127.0.0.1:9');
     }
 
-    #[DataProvider('giftCards')]
-    public function test_mock_mode_sells_no_gift_cards(string $sku): void
+    public function test_mock_mode_sells_and_delivers_a_gift_card_in_usd_from_the_stock(): void
     {
-        $package = $this->giftCard($sku);
+        $package = $this->giftCard('RBX-PIN-10');
+        $pin = PinCode::factory()->create();
         config(['services.mode' => 'mock']);
 
-        $this->postJson('/api/orders', [
-            'game' => 'roblox',
-            'package_id' => $package->id,
-            'player_id' => 'Builder_KH',
-            'age_verified' => true,
-        ])->assertStatus(503)->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
+        $this->orderGiftCard($package)->assertCreated();
+
+        $order = Order::sole();
+        $order->update(['status' => OrderStatus::Paid, 'paid_at' => now()]);
+        app(FulfillmentService::class)->fulfill($order);
+
+        $this->assertSame(OrderStatus::Completed, $order->fresh()->status);
+        $this->assertSame($order->id, $pin->fresh()->order_id);
+    }
+
+    public function test_mock_mode_sells_no_gift_card_in_robux(): void
+    {
+        $package = $this->giftCard('RBX-PIN-800 Robux');
+        config(['services.mode' => 'mock']);
+
+        $this->orderGiftCard($package)->assertStatus(503)->assertJsonPath('error.code', 'DELIVERY_UNAVAILABLE');
 
         $this->assertDatabaseCount('orders', 0);
     }
@@ -131,10 +145,12 @@ class ServiceModeTest extends TestCase
     /**
      * An order that is in the database already, for example from before the switch to mock mode.
      */
-    #[DataProvider('giftCards')]
-    public function test_mock_mode_delivers_no_gift_card_of_an_older_order(string $sku): void
+    public function test_mock_mode_delivers_no_gift_card_in_robux_of_an_older_order(): void
     {
-        $order = $this->createOrder(['zone_id' => null, 'status' => OrderStatus::Paid, 'paid_at' => now()], $this->giftCard($sku));
+        $order = $this->createOrder(
+            ['zone_id' => null, 'status' => OrderStatus::Paid, 'paid_at' => now()],
+            $this->giftCard('RBX-PIN-800 Robux'),
+        );
         config(['services.mode' => 'mock']);
 
         foreach (['fulfill', 'fulfillFromStock'] as $method) {
@@ -150,12 +166,14 @@ class ServiceModeTest extends TestCase
         $this->assertNull($order->fresh()->fulfillment_supplier);
     }
 
-    /**
-     * @return array<string, array{string}>
-     */
-    public static function giftCards(): array
+    private function orderGiftCard(Package $package): TestResponse
     {
-        return ['in USD, from the stock' => ['RBX-PIN-10'], 'in Robux, from Topix' => ['RBX-PIN-800 Robux']];
+        return $this->postJson('/api/orders', [
+            'game' => 'roblox',
+            'package_id' => $package->id,
+            'player_id' => 'Builder_KH',
+            'age_verified' => true,
+        ]);
     }
 
     private function giftCard(string $sku): Package

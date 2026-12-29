@@ -151,11 +151,12 @@ class RobloxPinDriver implements SupplierInterface
      */
     private function valueOf(Package $package): ?int
     {
-        // Cards in Robux always come from the real Topix, whatever SUPPLIER_DRIVER says. So mock mode sells no gift cards.
-        if (ServiceMode::isMock()) {
-            throw new PermanentSupplierException('Gift cards are blocked in mock mode (SERVICE_MODE).');
-        }
         if (TopixCatalog::isGiftCard($package->primary_sku)) {
+            // They always come from the real Topix, whatever SUPPLIER_DRIVER says. So mock mode does not sell them.
+            if (ServiceMode::isMock()) {
+                throw new PermanentSupplierException('Gift cards in Robux are blocked in mock mode (SERVICE_MODE).');
+            }
+
             return null;
         }
 
