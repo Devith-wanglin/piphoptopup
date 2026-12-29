@@ -308,7 +308,7 @@ project/
       │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
       │  continues after expires_at until Bakong clearly says "not paid"; a payment made too late → manual_review
       │  GET /api/orders/t/{public_token} asks the same about its own order, at most every 5 seconds
-      │  Orders with a QR of AnajakPay: POST .../check-trans instead, at most every 2 seconds
+      │  Orders with a QR of AnajakPay: POST .../check-trans instead, at most every 3 seconds
       │  (ABA Pay: POST .../check-transv2-khqrcc)
       │
 [6b] OPTIONAL: AnajakPay → POST /api/webhooks/anajakpay
@@ -389,7 +389,7 @@ users (1) ─────────< (N) admin_issue_notes         [linked to 
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
 - `orders.cost_price_snapshot` is copied from `packages.cost_price` when the order is created, so later price edits do not change past profit. Profit reports use the snapshot and fall back to `packages.cost_price` when it is null. It is never exposed to guests.
 - `orders` also stores the payment QR (`qr_string`, `qr_image_url`, `expires_at`) and `failure_reason` (for example `payment_expired`). All of these columns are nullable.
-- `orders.payment_method` is the gateway that made the QR (`bakong` or `anajakpay`), or `aba_khqr` for ABA Pay, which is always AnajakPay. `orders.payment_ref` is the name of the order there. Only AnajakPay is asked with it. `orders.payment_deeplink` opens the ABA app, when AnajakPay sent such a link.
+- `orders.payment_method` is the gateway that made the QR (`bakong` or `anajakpay`), or `aba_khqr` for ABA Pay, which is always AnajakPay. `orders.payment_ref` is the name of the order there. Only AnajakPay is asked with it.
 - `orders.telegram_notified_at` and `orders.telegram_fulfillment_notified_at` are the times when the admin chat got the message about the payment and about the result of the delivery. They are set only after Telegram has accepted the message. A new result empties the second one, because it needs a message of its own.
 - `orders.unpaid_confirmed_at` is the first time after the expiry when the gateway said that the order was not paid. While it is `null`, nobody knows, and the order is still checked (see Section 7).
 - `order_sequences` (`date` primary key, `last_number`) holds one counter per day in Cambodia. `OrderNumberService` locks the row with `lockForUpdate()`, so two orders never get the same number. A number is skipped when QR generation fails.
@@ -492,7 +492,7 @@ The worker reads the settings and the code only when it starts. After a change i
 | Guessing an admin password | `throttle:10,1` on the login. A wrong password, an unknown email and a user who is not an admin get the same answer |
 | Reading the orders of other customers | Guests use the random `public_token`. There is no address that opens an order by its number |
 | Webhook spoofing | Verify the HMAC-SHA256 of Topix, the HMAC-SHA256 of Limblox (`{webhook-id}.{webhook-timestamp}.{raw body}`, whole `whsec_` secret, base64), or the SHA-256 of AnajakPay, before anything is read from the database. AnajakPay is asked again before an order is paid, and every Limblox event makes the app read `GET /orders/{id}` instead of trusting the event |
-| QR of a gateway that pays somebody else | `AnajakPayDriver` reads the QR before the customer sees it: our account, for ABA Pay also our merchant number, our currency, the price of the order. A link to the ABA app must have this QR in it |
+| QR of a gateway that pays somebody else | `AnajakPayDriver` reads the QR before the customer sees it: our account, for ABA Pay also our merchant number, our currency, the price of the order. |
 | Old webhook sent again | Topix and Limblox sign the time too. A request more than 5 minutes from now is refused, and a report changes an order only once |
 | Real money for unpaid test orders | Topix has no test mode. With `BAKONG_DRIVER=mock`, nothing is ordered there, unless `TOPIX_ALLOW_MOCK_PAYMENTS=true`. Limblox: a live key is refused with `BAKONG_DRIVER=mock`, and a sandbox key (`lmbx_test_`) is refused in production and whenever payments are real |
 | Secret leakage | All secrets in `.env`, never committed; `.env.example` only |
@@ -630,6 +630,8 @@ ANAJAKPAY_BASE_URL=https://anajakpay.com
 ANAJAKPAY_API_KEY=               # the Profile ID
 ANAJAKPAY_SECRET_KEY=            # signs requests and webhooks
 ANAJAKPAY_TIMEOUT=10             # seconds
+ANAJAKPAY_ABA_PROFILE_ID=        # empty = ANAJAKPAY_API_KEY
+ANAJAKPAY_ABA_SECRET_KEY=        # empty = ANAJAKPAY_SECRET_KEY
 ANAJAKPAY_ABA_ACCOUNT_ID=        # ABA Pay is off while it is empty
 ANAJAKPAY_ABA_MERCHANT_ID=       # the merchant number in the QR of ABA Pay
 

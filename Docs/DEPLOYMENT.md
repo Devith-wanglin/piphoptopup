@@ -110,7 +110,8 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
-| `ANAJAKPAY_ABA_ACCOUNT_ID`, `ANAJAKPAY_ABA_MERCHANT_ID` | Only for ABA Pay, together with the two keys of AnajakPay. Leave them empty until you have read `API-CONTRACT.md` Section 4.4 and paid a test order. Customers can then only choose the Bakong KHQR |
+| `ANAJAKPAY_ABA_ACCOUNT_ID`, `ANAJAKPAY_ABA_MERCHANT_ID` | Only for ABA Pay, together with the two keys of AnajakPay. Read `API-CONTRACT.md` Section 4.4 first. While the account is empty, customers can only choose the Bakong KHQR |
+| `ANAJAKPAY_ABA_PROFILE_ID`, `ANAJAKPAY_ABA_SECRET_KEY` | Only when ABA Pay has a profile of its own at AnajakPay |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. Leave `topix` until the migration plan of `Docs/integrations/limblox/09` says otherwise. Empty means `SUPPLIER_DRIVER` |
