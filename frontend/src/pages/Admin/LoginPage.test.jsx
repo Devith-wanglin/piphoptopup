@@ -48,10 +48,10 @@ describe('login', () => {
     expect(localStorage).toHaveLength(0);
   });
 
-  it('sends the 2FA code when the owner types one', async () => {
+  it('asks for the 2FA code when the server does not say if it is needed, and sends it', async () => {
     const { user, requestsTo } = openAdmin(
       '/admin/packages',
-      { 'POST /login': [LOGIN], 'GET /packages': [PACKAGES] },
+      { 'GET /login': [OFFLINE], 'POST /login': [LOGIN], 'GET /packages': [PACKAGES] },
       { isLoggedIn: false },
     );
     await user.type(await screen.findByLabelText(kmAdmin.login.email), 'owner@topupkh.com');
@@ -102,11 +102,43 @@ describe('login', () => {
     expect(requestsTo('POST /login')[0].body).toEqual({ email: 'admin@topupkh.com', password: 'password' });
   });
 
-  it('has no field for the code in mock mode', async () => {
-    openAdmin('/admin/login', { 'GET /login': [ok({ data: { two_factor: 'off' } })] }, { isLoggedIn: false });
+  it('shows the field for the code only after the server has answered', async () => {
+    let answer;
+    const slowAnswer = new Promise((resolve) => {
+      answer = resolve;
+    });
+    openAdmin('/admin/login', { 'GET /login': [slowAnswer] }, { isLoggedIn: false });
 
     await screen.findByLabelText(kmAdmin.login.password);
-    await waitFor(() => expect(screen.queryByLabelText(kmAdmin.login.twoFactorLabel)).toBeNull());
+    expect(screen.queryByLabelText(kmAdmin.login.twoFactorLabel)).toBeNull();
+    expect(screen.queryByLabelText(kmAdmin.login.rememberDevice)).toBeNull();
+
+    answer(ok({ data: { two_factor: 'code' } }));
+    await screen.findByLabelText(kmAdmin.login.twoFactorLabel);
+    screen.getByLabelText(kmAdmin.login.rememberDevice);
+  });
+
+  it('shows the field for the code when a login fails before the server has answered', async () => {
+    const { user } = openAdmin(
+      '/admin/login',
+      { 'GET /login': [new Promise(() => {})], 'POST /login': [fail(401, 'UNAUTHENTICATED')] },
+      { isLoggedIn: false },
+    );
+    await logIn(user);
+
+    await screen.findByLabelText(kmAdmin.login.twoFactorLabel);
+  });
+
+  it('has no field for the code in mock mode, also after a failed login', async () => {
+    const { user } = openAdmin(
+      '/admin/login',
+      { 'GET /login': [ok({ data: { two_factor: 'off' } })], 'POST /login': [fail(401, 'UNAUTHENTICATED')] },
+      { isLoggedIn: false },
+    );
+    await logIn(user);
+
+    await screen.findByRole('alert');
+    expect(screen.queryByLabelText(kmAdmin.login.twoFactorLabel)).toBeNull();
     expect(screen.queryByLabelText(kmAdmin.login.rememberDevice)).toBeNull();
   });
 

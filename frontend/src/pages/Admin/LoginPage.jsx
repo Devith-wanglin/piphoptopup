@@ -18,8 +18,7 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [twoFactorCode, setTwoFactorCode] = useState('');
   const [isRemembered, setIsRemembered] = useState(true);
-  // Until the answer is here, and also without one, the page asks for the code.
-  const { data: options } = useFetch(getLoginOptions);
+  const { data: options, isLoading: isLoadingOptions } = useFetch(getLoginOptions);
   const [error, setError] = useState(null);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
@@ -30,6 +29,9 @@ export default function LoginPage() {
 
   // After a failed login, it may be another admin, who is not trusted on this device.
   const isTrusted = options?.two_factor === 'trusted_device' && !error;
+  // The field waits for the answer, so that it does not appear and vanish again in mock mode. When the request or an
+  // early login fails, the page asks for the code to be safe.
+  const isCodeShown = (!isLoadingOptions || Boolean(error)) && options?.two_factor !== 'off';
 
   const handleSubmit = async (event) => {
     event.preventDefault();
@@ -73,7 +75,7 @@ export default function LoginPage() {
             value={password}
             onChange={setPassword}
           />
-          {options?.two_factor !== 'off' && (
+          {isCodeShown && (
             <div className="space-y-1">
               <Field
                 id="two_factor_code"
