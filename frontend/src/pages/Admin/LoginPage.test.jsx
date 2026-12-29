@@ -65,6 +65,51 @@ describe('login', () => {
     });
   });
 
+  it.each([
+    ['remembers the device by default', false, true],
+    ['does not remember the device when the admin switches it off', true, false],
+  ])('%s', async (_, isSwitchedOff, expected) => {
+    const { user, requestsTo } = openAdmin(
+      '/admin/packages',
+      { 'GET /login': [ok({ data: { two_factor: 'code' } })], 'POST /login': [LOGIN], 'GET /packages': [PACKAGES] },
+      { isLoggedIn: false },
+    );
+    const checkbox = await screen.findByLabelText(kmAdmin.login.rememberDevice);
+    expect(checkbox.checked).toBe(true);
+    if (isSwitchedOff) {
+      await user.click(checkbox);
+    }
+    await user.type(screen.getByLabelText(kmAdmin.login.twoFactorLabel), '123456');
+    await logIn(user);
+
+    await screen.findByRole('heading', { name: kmAdmin.nav.packages });
+    expect(requestsTo('POST /login')[0].body.remember_device).toBe(expected);
+  });
+
+  it('needs no code on a trusted device, and asks for it again after a failed login', async () => {
+    const { user, requestsTo } = openAdmin(
+      '/admin/login',
+      { 'GET /login': [ok({ data: { two_factor: 'trusted_device' } })], 'POST /login': [fail(401, 'UNAUTHENTICATED')] },
+      { isLoggedIn: false },
+    );
+    await screen.findByLabelText(kmAdmin.login.trustedLabel);
+    screen.getByText(kmAdmin.login.trustedHint);
+    expect(screen.queryByLabelText(kmAdmin.login.rememberDevice)).toBeNull();
+    await logIn(user);
+
+    await screen.findByLabelText(kmAdmin.login.twoFactorLabel);
+    screen.getByLabelText(kmAdmin.login.rememberDevice);
+    expect(requestsTo('POST /login')[0].body).toEqual({ email: 'admin@topupkh.com', password: 'password' });
+  });
+
+  it('has no field for the code in mock mode', async () => {
+    openAdmin('/admin/login', { 'GET /login': [ok({ data: { two_factor: 'off' } })] }, { isLoggedIn: false });
+
+    await screen.findByLabelText(kmAdmin.login.password);
+    await waitFor(() => expect(screen.queryByLabelText(kmAdmin.login.twoFactorLabel)).toBeNull());
+    expect(screen.queryByLabelText(kmAdmin.login.rememberDevice)).toBeNull();
+  });
+
   it('asks for a new login when the token has expired', async () => {
     const { requestsTo } = openAdmin('/admin/orders', { 'GET /orders': [fail(401, 'UNAUTHENTICATED')] });
 
