@@ -1,5 +1,4 @@
-import { ChevronDownIcon, SmartphoneIcon } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { ChevronDownIcon } from 'lucide-react';
 import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '../../components/CopyButton';
 import StatusPanel from '../../components/StatusPanel';
@@ -46,14 +45,6 @@ export default function PendingPayment({ order, onNewOrder }) {
           <p role="status" className="sr-only">
             {warningMinutes && km.payment.almostOver(warningMinutes)}
           </p>
-          {order.payment.deeplink_url && (
-            <Button asChild variant="cta" size="lg" className="w-full px-4">
-              <a href={order.payment.deeplink_url}>
-                <SmartphoneIcon aria-hidden="true" />
-                {km.abaPay.openApp}
-              </a>
-            </Button>
-          )}
         </div>
         <div className="flex flex-col gap-4 text-sm">
           <ol className="space-y-3">

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { pollOrder } from '../api/orders';
 
-// The API allows 60 requests per minute for each order and IP address.
-const POLL_INTERVAL_MS = 2_500;
+// The API allows 60 requests per minute for each order and IP address, and AnajakPay wants one check in 3 seconds.
+const POLL_INTERVAL_MS = 3_000;
 
 const POLL_LIMIT_MS = 5 * 60 * 1000;
 

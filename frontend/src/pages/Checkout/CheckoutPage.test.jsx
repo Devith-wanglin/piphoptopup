@@ -839,35 +839,24 @@ describe('payment', () => {
     expect(screen.queryByTitle(km.payment.qr)).toBeNull();
   });
 
-  it('shows an order with ABA Pay in the look of ABA, with the button that opens the app', async () => {
-    const deeplink = 'abamobilebank://ababank.com?type=payway&qrcode=MOCK-KHQR';
-    const payment = { ...ORDER.payment, method: 'aba_khqr', deeplink_url: deeplink };
+  it.each([
+    ['ABA Pay', 'aba_khqr', 'ABA PAY', km.abaPay, en.waitingForAba],
+    ['a Bakong KHQR', 'bakong', 'KHQR', km.payment, en.waiting],
+    ['a Bakong KHQR of AnajakPay', 'anajakpay', 'KHQR', km.payment, en.waiting],
+  ])('has the look and the instructions of %s', async (_, method, title, texts, english) => {
+    const payment = { ...ORDER.payment, method };
     answers[ORDER_URL] = [ok({ data: { ...ORDER, public_token: undefined, payment } })];
     await openSavedOrder({ ...ORDER, payment });
-    await wait(3);
+    await wait(4);
 
-    screen.getByText('ABA PAY');
-    screen.getByText(km.abaPay.scan);
-    screen.getByText(en.waitingForAba);
-    screen.getByText(km.abaPay.instructions[0]);
+    screen.getByText(title);
+    screen.getByText(texts.scan);
+    screen.getByText(texts.instructions[0]);
+    screen.getByText(texts.samePhone);
+    screen.getByText(english);
     screen.getByTitle(km.payment.qr);
     screen.getByText('$0.99');
     screen.getByRole('timer');
-    expect(screen.getByRole('link', { name: km.abaPay.openApp }).getAttribute('href')).toBe(deeplink);
-    expect(screen.queryByText(en.waiting)).toBeNull();
-  });
-
-  it.each([
-    ['ABA Pay without a link', 'aba_khqr', 'ABA PAY'],
-    ['a Bakong KHQR', 'bakong', 'KHQR'],
-    ['a Bakong KHQR of AnajakPay', 'anajakpay', 'KHQR'],
-  ])('has no button for the ABA app with %s', async (_, method, title) => {
-    const payment = { ...ORDER.payment, method, deeplink_url: null };
-    answers[ORDER_URL] = [ok({ data: { ...ORDER, public_token: undefined, payment } })];
-    await openSavedOrder({ ...ORDER, payment });
-
-    screen.getByText(title);
-    expect(screen.queryByRole('link', { name: km.abaPay.openApp })).toBeNull();
   });
 
   it('starts over when the saved order has no token', async () => {
@@ -942,14 +931,14 @@ describe('payment', () => {
     expect(afterTenSeconds - secondsLeft()).toBeLessThanOrEqual(63);
   });
 
-  it('asks again 2.5 seconds after each answer, until the order is delivered', async () => {
+  it('asks again 3 seconds after each answer, until the order is delivered', async () => {
     const PROCESSING = ok({ data: { ...PAID.data.data, status: 'processing' } });
     answers[ORDER_URL] = [PENDING, PAID, PROCESSING, COMPLETED];
     await openSavedOrder();
     await wait(0.5);
 
     for (const count of [1, 2, 3]) {
-      await wait(1.5);
+      await wait(2);
       expect(requestsTo(ORDER_URL)).toHaveLength(count);
       await wait(1);
       expect(requestsTo(ORDER_URL)).toHaveLength(count + 1);
@@ -993,7 +982,7 @@ describe('payment', () => {
     screen.getByRole('timer');
     expect(englishLine()).toBe('Waiting for Bakong scan...');
 
-    for (const seconds of [3, 2.5]) {
+    for (const seconds of [3.5, 3]) {
       await wait(seconds);
       screen.getByText(km.order.paid);
       expect(englishLine()).toBe(english);
@@ -1005,7 +994,7 @@ describe('payment', () => {
       ]);
     }
 
-    await wait(2.5);
+    await wait(3);
     expect(englishLine()).toBe('Delivered!');
     screen.getByText(km.order.summary);
     expect(screen.queryByTestId('pin')?.textContent).toBe(delivered.data.data.delivered_pin);
