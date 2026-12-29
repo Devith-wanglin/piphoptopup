@@ -30,8 +30,6 @@ class AbaPayOrderTest extends TestCase
 {
     use CreatesOrders, FakesAnajakPay, RefreshDatabase, RunsDeliveries;
 
-    private const string ABA_LINK = 'abamobilebank://ababank.com?type=payway&qrcode=';
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -50,7 +48,6 @@ class AbaPayOrderTest extends TestCase
             ->assertStatus(201)
             ->assertJsonPath('payment.method', 'aba_khqr')
             ->assertJsonPath('payment.qr_string', self::ABA_KHQR)
-            ->assertJsonPath('payment.deeplink_url', null)
             ->assertJsonPath('payment.expires_at', '2030-01-01T12:03:00Z');
 
         $order = Order::sole();
@@ -63,7 +60,8 @@ class AbaPayOrderTest extends TestCase
         ];
         Http::assertSentCount(1);
         Http::assertSent(fn (Request $request): bool => $request->url() === self::ANAJAKPAY_URL.'/qr-api-khqrcc'
-            && $request->data() === [...$signed, 'currency' => 'USD', 'hash' => sha1('test-secret'.implode('', $signed))]);
+            && $request->hasHeader('Content-Type', 'application/x-www-form-urlencoded')
+            && $request->data() === [...$signed, 'hash' => sha1('test-secret'.implode('', $signed))]);
     }
 
     /**
@@ -146,45 +144,7 @@ class AbaPayOrderTest extends TestCase
      */
     public static function neededSettings(): array
     {
-        return ['profile' => ['api_key'], 'secret' => ['secret_key'], 'account' => ['aba_account_id']];
-    }
-
-    /**
-     * The customer pays whatever the link says, so a link with another QR in it is not shown.
-     *
-     * @param  array<string, mixed>  $data
-     */
-    #[DataProvider('links')]
-    public function test_only_a_link_with_our_qr_opens_the_aba_app(array $data, ?string $link, int $warnings): void
-    {
-        $logs = $this->recordLogs();
-        $this->fakeAbaPay(data: $data);
-
-        $token = $this->order()->assertStatus(201)->assertJsonPath('payment.deeplink_url', $link)->json('public_token');
-        $this->getJson("/api/orders/t/{$token}")->assertJsonPath('data.payment.deeplink_url', $link);
-
-        $lines = array_filter((array) $logs, fn (string $line): bool => str_contains($line, 'anajakpay.deeplink'));
-        $this->assertSame(array_fill(0, $warnings, 'anajakpay.deeplink.without_our_qr {"field":"other_link"} '), array_values($lines));
-    }
-
-    /**
-     * @return array<string, array{array<string, mixed>, string|null, int}>
-     */
-    public static function links(): array
-    {
-        $encoded = self::ABA_LINK.rawurlencode(self::ABA_KHQR);
-        $foreign = self::ABA_LINK.rawurlencode(self::ABA_KHQR_OF_3_CENTS);
-
-        return [
-            'encoded' => [['abapay_deeplink' => $encoded], $encoded, 0],
-            'not encoded' => [['link' => self::ABA_LINK.self::ABA_KHQR], self::ABA_LINK.self::ABA_KHQR, 0],
-            'with plus signs for spaces' => [['link' => self::ABA_LINK.urlencode(self::ABA_KHQR)], self::ABA_LINK.urlencode(self::ABA_KHQR), 0],
-            'another QR next to ours' => [['other_link' => $foreign.'&note='.rawurlencode(self::ABA_KHQR)], null, 1],
-            'another QR' => [['other_link' => $foreign], null, 1],
-            'another QR first' => [['other_link' => $foreign, 'link' => $encoded], $encoded, 1],
-            'another scheme' => [['link' => 'https://ababank.test/?qrcode='.rawurlencode(self::ABA_KHQR)], null, 0],
-            'not a text' => [['link' => [$encoded]], null, 0],
-        ];
+        return ['profile' => ['aba_profile_id'], 'secret' => ['aba_secret_key'], 'account' => ['aba_account_id']];
     }
 
     /**
@@ -212,11 +172,35 @@ class AbaPayOrderTest extends TestCase
     public static function answers(): array
     {
         return [
-            'paid' => ['success', ['amount' => '0.99', 'currency' => 'USD'], OrderStatus::Paid],
+            'paid' => ['success', ['amount' => '0.99'], OrderStatus::Paid],
             'not paid' => ['pending', [], OrderStatus::PendingPayment],
             'paid, but nobody knows how much' => ['success', [], OrderStatus::PendingPayment, AdminAlert::UnreadablePayment],
-            'the wrong amount' => ['success', ['amount' => '0.01', 'currency' => 'USD'], OrderStatus::ManualReview, AdminAlert::AmountMismatch],
+            'the wrong amount' => ['success', ['amount' => '0.01'], OrderStatus::ManualReview, AdminAlert::AmountMismatch],
         ];
+    }
+
+    public function test_aba_pay_can_have_a_profile_of_its_own(): void
+    {
+        config(['services.anajakpay.aba_profile_id' => 'aba-profile', 'services.anajakpay.aba_secret_key' => 'aba-secret']);
+        $url = str_replace('test-profile', 'aba-profile', self::ANAJAKPAY_URL);
+        Http::fake([
+            "{$url}/qr-api-khqrcc" => Http::response(['responseCode' => 0, 'data' => ['qr' => self::ABA_KHQR]]),
+            "{$url}/check-transv2-khqrcc" => Http::sequence()
+                ->push(['responseCode' => 1, 'responseMessage' => 'Invalid Security Hash of aba-profile with aba-secret'])
+                ->pushResponse($this->paymentIs('success')),
+        ]);
+        $this->order()->assertStatus(201);
+        $order = Order::sole();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
+
+        $this->sendAnajakPayWebhook(['transaction_id' => $order->payment_ref], secret: 'aba-secret')->assertStatus(200);
+
+        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
+        Http::assertSent(fn (Request $request): bool => $request['hash'] === sha1("aba-secret{$order->payment_ref}"));
+        $this->assertSame(
+            ['AnajakPay refused the request with status 200: Invalid Security Hash of *** with ***'],
+            Queue::pushed(NotifyAdminJob::class)->pluck('details.error')->all(),
+        );
     }
 
     public function test_the_polling_asks_again_about_an_expired_order(): void

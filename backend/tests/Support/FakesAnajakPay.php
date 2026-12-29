@@ -7,6 +7,7 @@ namespace Tests\Support;
 use App\Models\Order;
 use App\Models\Package;
 use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Sleep;
@@ -56,13 +57,17 @@ trait FakesAnajakPay
         ]);
     }
 
-    /**
-     * @param  array<string, mixed>  $data  more fields next to the QR
-     */
-    private function fakeAbaPay(PromiseInterface|ResponseSequence|callable|null $check = null, string $qr = self::ABA_KHQR, array $data = []): void
+    private function fakeAbaPay(PromiseInterface|ResponseSequence|callable|null $check = null, string $qr = self::ABA_KHQR): void
     {
         Http::fake([
-            self::ANAJAKPAY_URL.'/qr-api-khqrcc' => Http::response(['responseCode' => 0, 'data' => ['qr' => $qr, ...$data]]),
+            self::ANAJAKPAY_URL.'/qr-api-khqrcc' => fn (Request $request) => Http::response(['responseCode' => 0, 'responseMessage' => 'Success', 'data' => [
+                'transaction_id' => $request['transaction_id'],
+                'amount' => $request['amount'],
+                'qr' => $qr,
+                'qr_url' => "https://anajakpay.test/api/khqrcc/qr/{$request['transaction_id']}",
+                'md5' => md5($qr),
+                'hash' => 'response_signature',
+            ]]),
             self::ANAJAKPAY_URL.'/check-transv2-khqrcc' => $check ?? $this->paymentIs('pending'),
         ]);
     }

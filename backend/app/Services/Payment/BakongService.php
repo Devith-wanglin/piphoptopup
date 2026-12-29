@@ -6,6 +6,7 @@ namespace App\Services\Payment;
 
 use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentAccessDeniedException;
+use App\Exceptions\PaymentRateLimitedException;
 use App\Exceptions\PaymentUnavailableException;
 use App\Exceptions\UnreadablePaymentException;
 use App\Interfaces\PaymentInterface;
@@ -70,6 +71,8 @@ class BakongService implements PaymentInterface
 
         try {
             return $this->driver($driver)->verifyTransaction($order, $isCustomerWaiting);
+        } catch (PaymentRateLimitedException $e) {
+            throw $e;
         } catch (Throwable $e) {
             // While a customer waits, there is only one short try. That can fail without a real problem.
             if (! $isCustomerWaiting || $e instanceof PaymentAccessDeniedException) {
@@ -104,7 +107,7 @@ class BakongService implements PaymentInterface
 
         return $choice === PaymentMethod::BakongKhqr
             || config('services.bakong.driver') === 'mock'
-            || ($settings['api_key'] && $settings['secret_key'] && $settings['aba_account_id']);
+            || ($settings['aba_profile_id'] && $settings['aba_secret_key'] && $settings['aba_account_id']);
     }
 
     /**

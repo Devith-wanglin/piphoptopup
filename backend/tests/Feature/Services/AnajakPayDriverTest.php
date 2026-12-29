@@ -24,8 +24,10 @@ use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use RuntimeException;
 use Tests\Support\CreatesOrders;
@@ -54,9 +56,19 @@ class AnajakPayDriverTest extends TestCase
             'api_key' => 'test-profile',
             'secret_key' => 'test-secret',
             'timeout' => 7,
+            'aba_profile_id' => 'test-profile',
+            'aba_secret_key' => 'test-secret',
             'aba_account_id' => 'shop_kh@devb',
             'aba_merchant_id' => '123456',
         ], config('services.anajakpay'));
+    }
+
+    #[WithEnvironmentVariable('ANAJAKPAY_ABA_PROFILE_ID', 'aba-profile')]
+    #[WithEnvironmentVariable('ANAJAKPAY_ABA_SECRET_KEY', 'aba-secret')]
+    public function test_aba_pay_uses_its_own_keys_when_it_has_some(): void
+    {
+        $this->assertSame(['test-profile', 'aba-profile'], [config('services.anajakpay.api_key'), config('services.anajakpay.aba_profile_id')]);
+        $this->assertSame(['test-secret', 'aba-secret'], [config('services.anajakpay.secret_key'), config('services.anajakpay.aba_secret_key')]);
     }
 
     #[WithEnvironmentVariable('ANAJAKPAY_BASE_URL', '')]
@@ -251,7 +263,7 @@ class AnajakPayDriverTest extends TestCase
             'server error' => ['', 502, PaymentGatewayException::class, 3],
             'too many requests' => [['message' => 'Too Many Attempts.'], 429, PaymentGatewayException::class],
             'wrong profile' => [['responseCode' => 1, 'responseMessage' => 'Merchant Profile Not Found'], 404, PaymentAccessDeniedException::class],
-            'wrong secret' => [['responseCode' => 1, 'responseMessage' => 'Invalid hash'], 200, PaymentAccessDeniedException::class],
+            'wrong secret' => [['responseCode' => 1, 'responseMessage' => 'Invalid Security Hash'], 200, PaymentAccessDeniedException::class],
             'blocked' => ['<html></html>', 403, PaymentAccessDeniedException::class],
             'page instead of JSON' => ['<html></html>', 200, PaymentAccessDeniedException::class],
             'redirect without an address' => ['', 302, PaymentAccessDeniedException::class],
@@ -325,6 +337,71 @@ class AnajakPayDriverTest extends TestCase
     public static function triesOfACheck(): array
     {
         return ['background' => [false, 3], 'customer' => [true, 1]];
+    }
+
+    /**
+     * AnajakPay takes 50 requests a minute. The scheduler stops first, then the open pages, and new orders last.
+     */
+    public function test_the_checks_leave_room_for_new_orders(): void
+    {
+        $this->fakeAnajakPay();
+        for ($number = 1; $number <= 25; $number++) {
+            $last = $this->anajakPayOrder("payment-{$number}");
+        }
+
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 20, confirmed: 0, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 0, confirmed: 0, errors: 0');
+        $this->getJson("/api/orders/t/{$last->public_token}")->assertOk();
+        Http::assertSentCount(21);
+
+        RateLimiter::increment('anajakpay.requests', amount: 19);
+        $this->travel(4)->seconds();
+        $this->getJson("/api/orders/t/{$last->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        Http::assertSentCount(21);
+        $this->order()->assertStatus(201);
+        Http::assertSentCount(22);
+        Queue::assertNotPushed(NotifyAdminJob::class);
+
+        // A new minute. The next run goes on where the last one stopped.
+        $this->travel(61)->seconds();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 6, confirmed: 0, errors: 0');
+        Http::assertSent(fn (Request $request): bool => $request['transaction_id'] === 'payment-21');
+    }
+
+    public function test_nobody_can_order_when_all_requests_of_the_minute_are_used_up(): void
+    {
+        $this->fakeAnajakPay();
+        RateLimiter::increment('anajakpay.requests', amount: 50);
+
+        $this->order()->assertStatus(503)->assertJsonPath('error.code', 'PAYMENT_UNAVAILABLE');
+
+        Http::assertNothingSent();
+        Queue::assertPushed(NotifyAdminJob::class, 1);
+    }
+
+    /**
+     * @param  array<string, string>  $headers
+     */
+    #[TestWith([['Retry-After' => '45'], 45])]
+    #[TestWith([[], 60])]
+    #[TestWith([['Retry-After' => 'Wed, 21 Oct 2026 07:28:00 GMT'], 60])]
+    public function test_after_a_429_nothing_is_sent_for_as_long_as_the_gateway_wants(array $headers, int $seconds): void
+    {
+        $this->fakeAbaPay($this->paymentIs('success'));
+        $this->fakeAnajakPay(Http::sequence()->push(['message' => 'Too Many Attempts.'], 429, $headers)->pushResponse($this->paymentIs('success')));
+        config(['services.anajakpay.aba_account_id' => 'shop_kh@devb']);
+        $first = $this->anajakPayOrder('first');
+        $second = $this->abaOrder('second');
+        $this->getJson("/api/orders/t/{$first->public_token}")->assertJsonPath('data.status', 'pending_payment');
+
+        $this->travel($seconds - 1)->seconds();
+        $this->getJson("/api/orders/t/{$second->public_token}")->assertJsonPath('data.status', 'pending_payment');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 0, errors: 2');
+        $this->order()->assertStatus(503);
+        Http::assertSentCount(1);
+
+        $this->travel(2)->seconds();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 2, errors: 0');
     }
 
     /**

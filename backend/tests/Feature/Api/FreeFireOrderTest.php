@@ -34,7 +34,6 @@ class FreeFireOrderTest extends TestCase
         'method' => 'bakong',
         'qr_string' => 'MOCK-KHQR|TKH-20250101-0001|4400|KHR',
         'qr_image_url' => null,
-        'deeplink_url' => null,
         'expires_at' => '2025-01-01T12:30:00Z',
     ];
 

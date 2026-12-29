@@ -16,12 +16,14 @@ class SecretRedactorTest extends TestCase
             'services.topix.api_key' => 'topix-secret',
             'services.limblox.api_key' => 'limblox-secret',
             'services.anajakpay.secret_key' => 'anajakpay-secret',
+            'services.anajakpay.aba_profile_id' => 'aba-profile',
+            'services.anajakpay.aba_secret_key' => 'aba-secret',
             'services.telegram.bot_token' => 'telegram-secret',
         ]);
 
-        $redacted = SecretRedactor::redact('topix-secret limblox-secret anajakpay-secret telegram-secret base64:app-key-for-test ok');
+        $redacted = SecretRedactor::redact('topix-secret limblox-secret anajakpay-secret aba-profile aba-secret telegram-secret base64:app-key-for-test ok');
 
-        $this->assertSame('*** *** *** *** *** ok', $redacted);
+        $this->assertSame('*** *** *** *** *** *** *** ok', $redacted);
         $this->assertSame('aaaaaaaaaa...', SecretRedactor::redact(str_repeat('a', 50), 10));
     }
 }

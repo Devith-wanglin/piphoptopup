@@ -7,14 +7,17 @@ namespace App\Services\Payment;
 use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
+use App\Exceptions\PaymentRateLimitedException;
 use App\Exceptions\UnreadablePaymentException;
 use App\Interfaces\PaymentInterface;
 use App\Models\Order;
 use Carbon\CarbonInterface;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
@@ -28,13 +31,9 @@ class AnajakPayDriver implements PaymentInterface
     private const string CURRENCY = 'USD';
 
     /**
-     * ABA Pay ("KHQRcc") has its own addresses. Their public page says that requests are signed like for the other KHQR.
+     * ABA Pay ("KHQRcc") has its own addresses. The fields and hashes are the same.
      */
     private const array ABA_PATHS = ['qr-api' => 'qr-api-khqrcc', 'check-trans' => 'check-transv2-khqrcc'];
-
-    private const string ABA_APP = 'abamobilebank://';
-
-    private const string KHQR_START = '000201';
 
     /**
      * How long a QR can be paid when it does not say so itself.
@@ -42,6 +41,22 @@ class AnajakPayDriver implements PaymentInterface
     private const int QR_SECONDS = 180;
 
     private const int TIMEOUT_SECONDS_FOR_CUSTOMERS = 3;
+
+    /**
+     * AnajakPay allows 50 requests a minute for our whole account: new QRs and checks, ABA Pay and Bakong KHQR together.
+     * The checks stop earlier, and those that no customer waits for first, so that there is always room for a new order.
+     */
+    private const int REQUESTS_PER_MINUTE = 50;
+
+    private const int REQUESTS_BEFORE_CUSTOMER_CHECKS_STOP = 40;
+
+    private const int REQUESTS_BEFORE_BACKGROUND_CHECKS_STOP = 20;
+
+    private const string LIMIT_KEY = 'anajakpay.requests';
+
+    private const string BLOCKED_KEY = 'anajakpay.blocked';
+
+    private const int MAX_BLOCKED_SECONDS = 3600;
 
     /**
      * Waiting time before the second and the third try.
@@ -61,27 +76,25 @@ class AnajakPayDriver implements PaymentInterface
         $reference = $order->order_number.'-'.Str::lower(Str::random(6));
         $amount = number_format((float) $order->amount_usd, 2, '.', '');
 
-        ['data' => $data, 'refusal' => $refusal] = $this->post($this->path($order, 'qr-api'), [
+        ['data' => $data, 'refusal' => $refusal] = $this->post($order, 'qr-api', [
             'transaction_id' => $reference,
             'amount' => $amount,
             'success_url' => rtrim((string) config('app.url'), '/').'/api/webhooks/anajakpay',
             'remark' => $order->order_number,
-        ], ['currency' => self::CURRENCY]);
+        ], self::REQUESTS_PER_MINUTE, $this->isAba($order) ? [] : ['currency' => self::CURRENCY]);
 
         if ($refusal !== null) {
             throw new RuntimeException("AnajakPay created no QR: {$refusal}");
         }
 
         $qrString = (string) ($data['qr'] ?? '');
-        $expiresAt = $this->checkQr($order, $qrString, $amount);
 
         return [
             'qr_string' => $qrString,
             // Our page draws the QR from the text, which was checked. Nobody has checked the picture of the gateway.
             'qr_image_url' => null,
-            'deeplink_url' => $this->isAba($order) ? $this->abaDeeplink($data, $qrString) : null,
             'reference' => $reference,
-            'expires_at' => $expiresAt->min($order->expires_at),
+            'expires_at' => $this->checkQr($order, $qrString, $amount)->min($order->expires_at),
         ];
     }
 
@@ -91,8 +104,10 @@ class AnajakPayDriver implements PaymentInterface
     public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
         ['data' => $payment, 'refusal' => $refusal] = $this->post(
-            $this->path($order, 'check-trans'),
+            $order,
+            'check-trans',
             ['transaction_id' => (string) $order->payment_ref],
+            $isCustomerWaiting ? self::REQUESTS_BEFORE_CUSTOMER_CHECKS_STOP : self::REQUESTS_BEFORE_BACKGROUND_CHECKS_STOP,
             timeout: $isCustomerWaiting ? self::TIMEOUT_SECONDS_FOR_CUSTOMERS : null,
             retries: $isCustomerWaiting ? [] : self::RETRY_MILLISECONDS,
         );
@@ -146,24 +161,27 @@ class AnajakPayDriver implements PaymentInterface
      */
     public function isSignedWebhook(array $payload): bool
     {
-        $secret = (string) config('services.anajakpay.secret_key');
+        // With an empty secret, everybody could calculate the hash.
+        $secrets = array_unique(array_filter([
+            config('services.anajakpay.secret_key'),
+            config('services.anajakpay.aba_secret_key'),
+        ]));
         $fields = [$payload['req_time'] ?? null, $payload['transaction_id'] ?? null, $payload['amount'] ?? null, $payload['status'] ?? null];
         $hash = $payload['hash'] ?? null;
 
-        // With an empty secret, everybody could calculate the hash.
-        if ($secret === '' || ! is_string($hash) || count(array_filter($fields, is_scalar(...))) !== count($fields)) {
+        if (! is_string($hash) || count(array_filter($fields, is_scalar(...))) !== count($fields)) {
             return false;
         }
 
         [$time, $reference, $amount, $status] = $fields;
 
-        // As a JSON number, 12.50 arrives as 12.5. The documentation does not say which of the two is in the hash, nor if the
-        // status in it is always in capital letters.
-        foreach ([(string) $amount, number_format((float) $amount, 2, '.', '')] as $writtenAmount) {
-            foreach ([(string) $status, strtoupper((string) $status)] as $writtenStatus) {
-                if (hash_equals(hash('sha256', $secret.$time.$reference.$writtenAmount.$writtenStatus), strtolower($hash))) {
-                    return true;
-                }
+        // As a JSON number, 12.50 arrives as 12.5. The documentation does not say which of the two is in the hash.
+        $amounts = [(string) $amount, number_format((float) $amount, 2, '.', '')];
+        $statuses = [(string) $status, strtoupper((string) $status)];
+
+        foreach (Arr::crossJoin($secrets, $amounts, $statuses) as [$secret, $writtenAmount, $writtenStatus]) {
+            if (hash_equals(hash('sha256', $secret.$time.$reference.$writtenAmount.$writtenStatus), strtolower($hash))) {
+                return true;
             }
         }
 
@@ -214,48 +232,45 @@ class AnajakPayDriver implements PaymentInterface
         return $order->payment_method === PaymentMethod::AbaKhqr->value;
     }
 
-    private function path(Order $order, string $path): string
-    {
-        return $this->isAba($order) ? self::ABA_PATHS[$path] : $path;
-    }
-
     /**
-     * The public pages promise a link that opens the ABA app, but not in which field. It is only used when the QR that was
-     * checked is the only one in it, because the customer pays whatever the link says.
-     *
-     * @param  array<string, mixed>  $data
+     * @throws PaymentGatewayException
      */
-    private function abaDeeplink(array $data, string $qrString): ?string
+    private function takeRequest(int $limit): void
     {
-        foreach ($data as $field => $value) {
-            if (! is_string($value) || ! str_starts_with($value, self::ABA_APP)) {
-                continue;
-            }
-
-            parse_str((string) parse_url($value, PHP_URL_QUERY), $query);
-
-            if (in_array($qrString, $query, true) && substr_count(urldecode($value), self::KHQR_START) === 1) {
-                return $value;
-            }
-
-            Log::warning('anajakpay.deeplink.without_our_qr', ['field' => $field]);
+        if (Cache::has(self::BLOCKED_KEY)) {
+            throw new PaymentGatewayException('AnajakPay has answered with status 429 and wants no requests for a while.');
         }
 
-        return null;
+        if (RateLimiter::tooManyAttempts(self::LIMIT_KEY, $limit)) {
+            throw new PaymentRateLimitedException("{$limit} of the ".self::REQUESTS_PER_MINUTE.' requests to AnajakPay in this minute are used up.');
+        }
+
+        RateLimiter::hit(self::LIMIT_KEY);
     }
 
     /**
      * @param  array<string, string>  $signed  in the order of the hash: sha1(secret + the values)
+     * @param  int  $limit  no request is sent after so many others in the same minute
      * @param  array<string, string>  $unsigned
      * @param  list<int>  $retries
      * @return array{data: array<string, mixed>, refusal: string|null} refusal is a message about this one transaction
      *
      * @throws PaymentGatewayException when every other request would fail too
      */
-    private function post(string $path, array $signed, array $unsigned = [], ?int $timeout = null, array $retries = []): array
-    {
-        $url = rtrim($this->setting('base_url'), '/')."/api/{$this->setting('api_key')}/payment-gateway/v1/payments";
-        $hash = sha1($this->setting('secret_key').implode('', $signed));
+    private function post(
+        Order $order,
+        string $path,
+        array $signed,
+        int $limit,
+        array $unsigned = [],
+        ?int $timeout = null,
+        array $retries = [],
+    ): array {
+        $isAba = $this->isAba($order);
+        $path = $isAba ? self::ABA_PATHS[$path] : $path;
+        $url = rtrim($this->setting('base_url'), '/')."/api/{$this->setting($isAba ? 'aba_profile_id' : 'api_key')}/payment-gateway/v1/payments";
+        $hash = sha1($this->setting($isAba ? 'aba_secret_key' : 'secret_key').implode('', $signed));
+        $this->takeRequest($limit);
 
         try {
             $response = Http::baseUrl($url)
@@ -267,6 +282,12 @@ class AnajakPayDriver implements PaymentInterface
         } catch (Throwable $e) {
             // Without the original exception, because its message has the address, and the key is a part of the address.
             throw new PaymentGatewayException('AnajakPay could not be reached. '.$this->withoutKeys($e->getMessage()));
+        }
+
+        if ($response->status() === 429) {
+            $seconds = min((int) $response->header('Retry-After') ?: 60, self::MAX_BLOCKED_SECONDS);
+            Cache::put(self::BLOCKED_KEY, true, $seconds);
+            Log::warning('anajakpay.rate_limited', ['seconds' => $seconds]);
         }
 
         if ($response->serverError() || $response->status() === 429) {
@@ -289,7 +310,9 @@ class AnajakPayDriver implements PaymentInterface
 
     private function withoutKeys(string $text): string
     {
-        return str_replace([$this->setting('api_key'), $this->setting('secret_key')], '***', $text);
+        $keys = Arr::only(config('services.anajakpay'), ['api_key', 'secret_key', 'aba_profile_id', 'aba_secret_key']);
+
+        return str_replace(array_filter($keys), '***', $text);
     }
 
     private function isTemporary(?Throwable $e): bool

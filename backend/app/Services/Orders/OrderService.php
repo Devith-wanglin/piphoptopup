@@ -125,7 +125,6 @@ class OrderService
         $order->fill([
             'qr_string' => $payment['qr_string'],
             'qr_image_url' => $payment['qr_image_url'],
-            'payment_deeplink' => $payment['deeplink_url'] ?? null,
             'payment_ref' => $payment['reference'],
             'expires_at' => $payment['expires_at'],
         ]);
@@ -371,7 +370,6 @@ class OrderService
             'method' => $order->payment_method,
             'qr_string' => $order->qr_string,
             'qr_image_url' => $order->qr_image_url,
-            'deeplink_url' => $order->payment_deeplink,
             'expires_at' => $order->expires_at?->toIso8601ZuluString(),
         ];
     }
