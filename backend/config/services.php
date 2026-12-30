@@ -84,7 +84,7 @@ return [
         'api_key' => env('TOPIX_API_KEY'),
         'webhook_secret' => env('TOPIX_WEBHOOK_SECRET'),
         // Topix refuses every request from a domain that is not registered in our account there.
-        'origin' => env('TOPIX_ORIGIN') ?: 'https://preabdevith.site',
+        'origin' => env('TOPIX_ORIGIN') ?: 'https://piphoptopup.com.de',
         'prefix' => env('TOPIX_PREFIX') ?: 'TOPUKH',
         'allow_mock_payments' => env('TOPIX_ALLOW_MOCK_PAYMENTS', false),
     ],
