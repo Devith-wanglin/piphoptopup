@@ -776,8 +776,8 @@
                     "type": "text/javascript",
                     "exec": [
                       "// PayWay signs nothing, so nothing in this request is trusted. No order has this tran_id, so nothing happens.",
-                      "pm.test('status 200', () => pm.response.to.have.status(200));",
-                      "pm.test('received', () => pm.expect(pm.response.json()).to.eql({ received: true }));"
+                      "// While ABA Pay is off, as in mock mode, the answer is 503.",
+                      "pm.test('status 200 or 503', () => pm.expect(pm.response.code).to.be.oneOf([200, 503]));"
                     ]
                   }
                 }

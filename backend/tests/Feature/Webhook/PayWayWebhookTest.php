@@ -185,4 +185,19 @@ class PayWayWebhookTest extends TestCase
         // Found, but too late to be delivered without an admin.
         $this->assertSame(OrderStatus::ManualReview, $this->order->fresh()->status);
     }
+
+    #[TestWith(['services.aba.driver'])]
+    #[TestWith(['services.payway.merchant_id'])]
+    public function test_every_report_is_refused_while_aba_pay_is_off(string $setting): void
+    {
+        Http::fake();
+        config([$setting => '']);
+
+        foreach ([[], ['tran_id' => null]] as $payload) {
+            $this->sendPayWayWebhook($payload)->assertStatus(503)->assertJsonPath('error.code', 'PAYMENT_UNAVAILABLE');
+        }
+
+        Http::assertNothingSent();
+        $this->assertSame(OrderStatus::PendingPayment, $this->order->fresh()->status);
+    }
 }

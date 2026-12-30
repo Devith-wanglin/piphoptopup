@@ -120,7 +120,7 @@ class AbaPayOrderTest extends TestCase
         $this->fakeAnajakPay($this->paymentIs('success'));
 
         $this->order('bakong_khqr')->assertCreated();
-        $this->postJson('/api/webhooks/payway', ['tran_id' => 'unknown'])->assertOk();
+        $this->postJson('/api/webhooks/payway', ['tran_id' => 'unknown'])->assertStatus(503);
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
 
         $order = Order::sole();
