@@ -6,8 +6,10 @@ namespace App\Services\Orders;
 
 use App\Enums\OrderStatus;
 use App\Enums\PaymentMethod;
+use App\Enums\RobuxRoute;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
+use App\Exceptions\GamepassNotUsableException;
 use App\Exceptions\IdempotencyKeyReusedException;
 use App\Exceptions\InvalidPlayerException;
 use App\Exceptions\LookupUnavailableException;
@@ -26,6 +28,8 @@ use App\Services\Games\RobloxService;
 use App\Services\Inventory\SellabilityGuard;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Roblox\GamepassService;
+use App\Services\Roblox\RobuxRouteService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
 use Illuminate\Database\Eloquent\Builder;
@@ -49,18 +53,22 @@ class OrderService
         private readonly SmileOneService $supplier,
         private readonly OrderPinService $orderPins,
         private readonly SellabilityGuard $sellability,
+        private readonly RobuxRouteService $robuxRoutes,
+        private readonly GamepassService $gamepasses,
     ) {}
 
     /**
      * Create an order with a payment QR. Nothing is saved unless the player and the QR are both valid.
      *
      * @param  int|null  $userId  the logged-in customer, or null for a guest
+     * @param  string|null  $gamepassId  the gamepass that a seller buys, for Robux by the route Gamepass
      * @return array{created: bool, order: array<string, mixed>} `created` is false for the order of an earlier request
      *
      * @throws IdempotencyKeyReusedException
      * @throws PackageNotFoundException
      * @throws InvalidPlayerException
      * @throws AccountNotEligibleException
+     * @throws GamepassNotUsableException
      * @throws LookupUnavailableException
      * @throws PaymentUnavailableException
      * @throws DeliveryUnavailableException
@@ -77,9 +85,10 @@ class OrderService
         ?int $userId = null,
         ?string $idempotencyKey = null,
         PaymentMethod $paymentMethod = PaymentMethod::BakongKhqr,
+        ?string $gamepassId = null,
     ): array {
         // First, so a repeated request asks no lookup, no gateway and no supplier again.
-        $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod);
+        $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod, $gamepassId);
 
         if ($repeated !== null) {
             return ['created' => false, 'order' => $this->creationAnswer($repeated)];
@@ -90,8 +99,10 @@ class OrderService
         }
 
         $package = $this->findActivePackage($gameSlug, $packageId);
+        $route = $package->isGiftCard() ? null : RobuxRoute::ofSku($package->primary_sku);
 
-        if (! $package->isGiftCard() && $package->game->robux_paused) {
+        if ($route !== null
+            && (! $route->allows($package->primary_sku) || in_array($route, $this->robuxRoutes->paused($package->game), true))) {
             throw new DeliveryUnavailableException;
         }
 
@@ -104,11 +115,20 @@ class OrderService
 
         $player = $this->verifyPlayer($package, $playerId, $zoneId);
 
+        // Without the number of the account, nobody can tell whose group or gamepass it is.
+        if (in_array($route, [RobuxRoute::Group, RobuxRoute::Gamepass], true) && $player['roblox_user_id'] === null) {
+            throw new LookupUnavailableException;
+        }
+        if ($route === RobuxRoute::Gamepass) {
+            $this->verifyGamepass($package, $gamepassId, $player['roblox_user_id']);
+        }
+
         $order = new Order([
             'order_number' => $this->orderNumbers->nextFor(now()),
             'idempotency_key' => $idempotencyKey,
             'user_id' => $userId,
             ...$player,
+            'gamepass_id' => $route === RobuxRoute::Gamepass ? $gamepassId : null,
             'amount_usd' => $package->sell_price,
             'amount_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
             'cost_price_snapshot' => $package->cost_price,
@@ -139,7 +159,7 @@ class OrderService
             DB::transaction(fn (): bool => $order->save());
         } catch (UniqueConstraintViolationException $e) {
             // A parallel request with the same key was faster. Nobody has seen the QR of this one.
-            $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod) ?? throw $e;
+            $repeated = $this->findRepeated($idempotencyKey, $userId, $packageId, $playerId, $zoneId, $paymentMethod, $gamepassId) ?? throw $e;
 
             return ['created' => false, 'order' => $this->creationAnswer($repeated)];
         }
@@ -219,6 +239,7 @@ class OrderService
         string $playerId,
         ?string $zoneId,
         PaymentMethod $paymentMethod,
+        ?string $gamepassId,
     ): ?Order {
         $order = $key === null ? null : Order::with(['game', 'package'])->where('idempotency_key', $key)->first();
 
@@ -231,6 +252,7 @@ class OrderService
             && $order->package_id === $packageId
             && strcasecmp($order->player_id, $playerId) === 0
             && $order->zone_id === $zoneId
+            && in_array($order->gamepass_id, [null, (int) $gamepassId], true)
             // The gateway of a Bakong KHQR can have changed since then.
             && ($order->payment_method === PaymentMethod::AbaKhqr->value) === ($paymentMethod === PaymentMethod::AbaKhqr);
 
@@ -284,6 +306,23 @@ class OrderService
         $player = $this->mlbb->lookupPlayer($playerId, $zoneId);
 
         return ['player_id' => $player['user_id'], 'zone_id' => $player['zone_id'], 'player_name' => $player['ign']];
+    }
+
+    /**
+     * @throws GamepassNotUsableException
+     * @throws LookupUnavailableException
+     */
+    private function verifyGamepass(Package $package, ?string $gamepassId, int $robloxUserId): void
+    {
+        if ($gamepassId === null) {
+            throw GamepassNotUsableException::notFound();
+        }
+        // Roblox sells a gamepass only once to each account, and the cheapest seller may already have it.
+        if (Order::where('gamepass_id', $gamepassId)->whereNotNull('paid_at')->exists()) {
+            throw GamepassNotUsableException::usedBefore();
+        }
+
+        $this->gamepasses->assertUsable($gamepassId, $robloxUserId, RobuxRoute::gamepassPrice((int) RobuxRoute::robuxIn($package->primary_sku)));
     }
 
     private function isExpired(Order $order): bool
@@ -359,6 +398,26 @@ class OrderService
             'player_name' => $order->player_name,
             'amount_usd' => $order->amount_usd,
             'amount_khr' => $order->amount_khr,
+            ...$this->robuxBlock($order),
+        ];
+    }
+
+    /**
+     * How the Robux arrive, because every route needs another explanation.
+     *
+     * @return array<string, mixed> empty for everything that is not Robux
+     */
+    private function robuxBlock(Order $order): array
+    {
+        $route = $order->package->isGiftCard() ? null : RobuxRoute::ofSku($order->package->primary_sku);
+
+        return $route === null ? [] : [
+            'robux_route' => $route->value,
+            'gamepass' => $order->gamepass_id === null ? null : [
+                // As a text, because the numbers of Roblox can become too long for a browser.
+                'id' => (string) $order->gamepass_id,
+                'price_robux' => RobuxRoute::gamepassPrice(RobuxRoute::robuxIn($order->package->primary_sku) ?? 0),
+            ],
         ];
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Jobs\PruneInventoryJob;
 use App\Services\Inventory\StockSyncService;
+use App\Services\Inventory\SupplierBalanceService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -27,6 +28,11 @@ Schedule::call(fn () => app(StockSyncService::class)->dispatchDue())
     ->name('inventory:dispatch-due')
     ->everyMinute()
     ->when(fn (): bool => config('inventory.sync_enabled'))
+    ->withoutOverlapping(10);
+
+Schedule::call(fn () => app(SupplierBalanceService::class)->dispatchChecks())
+    ->name('suppliers:check-balances')
+    ->everyFiveMinutes()
     ->withoutOverlapping(10);
 
 Schedule::job(new PruneInventoryJob)->name('inventory:prune')->dailyAt('04:10')->timezone('Asia/Phnom_Penh');

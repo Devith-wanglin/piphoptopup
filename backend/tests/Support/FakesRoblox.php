@@ -63,6 +63,24 @@ trait FakesRoblox
         ]);
     }
 
+    /**
+     * The gamepass 777 of the account 156, for sale at the price for 100 Robux.
+     *
+     * @param  array<string, mixed>  $changes
+     */
+    private function fakeGamepass(array $changes = [], int $status = 200): void
+    {
+        Http::fake(['https://apis.roblox.com/game-passes/v1/game-passes/777/product-info' => Factory::response([
+            'TargetId' => 777,
+            'ProductType' => 'Game Pass',
+            'Name' => 'Robux',
+            'Creator' => ['Id' => 156, 'Name' => 'Builder_KH', 'CreatorType' => 'User', 'CreatorTargetId' => 156],
+            'PriceInRobux' => 143,
+            'IsForSale' => true,
+            ...$changes,
+        ], $status)]);
+    }
+
     private static function robloxAvatar(string $state = 'Completed', string $url = self::ROBLOX_AVATAR_URL): PromiseInterface
     {
         return Factory::response(['data' => [['targetId' => 156, 'state' => $state, 'imageUrl' => $url, 'version' => 'TN3']]]);

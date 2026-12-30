@@ -114,6 +114,7 @@ class LimbloxOrderService
     /**
      * The answer with the number of an order can get lost. The event does not have our order number, but Limblox returns it
      * as `externalId`. A test server with the same account can use the same order number, so the recipient must match too.
+     * An order of a gamepass has no recipient, but the gamepass belongs to one.
      *
      * @throws SupplierException
      */
@@ -123,7 +124,11 @@ class LimbloxOrderService
         $number = is_string($answer['externalId'] ?? null) ? $answer['externalId'] : '';
         $order = Order::where('order_number', $number)->whereNotNull('fulfillment_request_ref')->first();
 
-        if ($order === null || (string) $order->roblox_user_id !== ($answer['robloxUserId'] ?? null)) {
+        $isSame = $order !== null && ($order->gamepass_id === null
+            ? (string) $order->roblox_user_id === ($answer['robloxUserId'] ?? null)
+            : (string) $order->gamepass_id === ($answer['gamepassId'] ?? null));
+
+        if (! $isSame) {
             Log::warning('limblox.webhook.unknown_order', ['event' => $event, 'limblox_order' => $id]);
 
             return null;
@@ -159,9 +164,7 @@ class LimbloxOrderService
             $cost = is_numeric($answer['priceUsd'] ?? null) ? (string) $answer['priceUsd'] : null;
             $this->fulfillment->completeReported($order, $reference, $cost);
         } elseif ($status === 'failed') {
-            $failure = is_string($answer['failureReason'] ?? null) ? $answer['failureReason'] : 'no reason given';
-            $refund = is_string($answer['refundState'] ?? null) ? $answer['refundState'] : 'none';
-            $this->fulfillment->failReported($order, "UNKNOWN: Limblox could not deliver {$id} ({$failure}, refund {$refund}).");
+            $this->fulfillment->failReported($order, LimbloxService::failureText($id, $answer));
         } else {
             $this->client->reportUnderway(LimbloxService::SUPPLIER, $order, $id);
         }

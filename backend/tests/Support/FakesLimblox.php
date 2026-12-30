@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use GuzzleHttp\Promise\PromiseInterface;
+use Illuminate\Http\Client\Request;
 use Illuminate\Http\Client\ResponseSequence;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
@@ -47,7 +49,7 @@ trait FakesLimblox
                 ...$settings,
             ],
         ]);
-        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class, CheckSupplierBalanceJob::class]);
     }
 
     /**
@@ -64,6 +66,9 @@ trait FakesLimblox
             '/instant/quote' => Http::response($this->limbloxQuote()),
             '/instant/stock' => Http::response($this->limbloxStock()),
             '/stock' => Http::response($this->limbloxGroupStock()),
+            '/quote' => Http::response($this->limbloxGroupQuote()),
+            '/gamepass/quote' => fn (Request $request): PromiseInterface => Http::response($this->limbloxGamepassQuote((int) $request['robux'])),
+            '/recipients/*' => Http::response($this->limbloxGroups()),
             '/orders/smart' => $this->limbloxAccepted(),
             ...$answers,
             '/orders/*' => $wildcard,
@@ -162,7 +167,74 @@ trait FakesLimblox
             'totalAvailableRobux' => 122426,
             'maxSingleOrderRobux' => 50000,
             'lowestRateUsdPer1k' => '6.75',
-            'levels' => [['rate' => '6.23', 'availableRobux' => 146, 'maxSingleOrderRobux' => 146, 'smallestMinimumRobux' => 100, 'listingCount' => 1]],
+            'levels' => [
+                ['rate' => '6.50', 'availableRobux' => 441, 'maxSingleOrderRobux' => 441, 'smallestMinimumRobux' => 100, 'listingCount' => 1],
+                ['rate' => '6.75', 'availableRobux' => 6794, 'maxSingleOrderRobux' => 2372, 'smallestMinimumRobux' => 100, 'listingCount' => 4],
+                ['rate' => '7.99', 'availableRobux' => 18700, 'maxSingleOrderRobux' => 18700, 'smallestMinimumRobux' => 1000, 'listingCount' => 1],
+                ['rate' => '8.00', 'availableRobux' => 91797, 'maxSingleOrderRobux' => 50000, 'smallestMinimumRobux' => 100, 'listingCount' => 2],
+            ],
+            ...$changes,
+        ];
+    }
+
+    /**
+     * The real answers of 30 December 2026: a quote that is too large names the largest order.
+     *
+     * @return array<string, mixed>
+     */
+    private function limbloxGamepassQuote(int $robux): array
+    {
+        return $robux > 14206
+            ? ['kind' => 'unavailable', 'reason' => 'no_stock', 'maxRobux' => 14206]
+            : ['kind' => 'buyable', 'robux' => $robux, 'gamepassPriceRobux' => (int) ceil($robux / 0.7), 'priceUsd' => number_format($robux * 0.00857, 2, '.', '')];
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    private function limbloxGroupQuote(string $kind = 'buyable', array $changes = []): array
+    {
+        return [...match ($kind) {
+            'buyable' => ['kind' => 'buyable', 'audience' => 'eligible', 'priceUsd' => '0.68', 'otherGroups' => 0],
+            'not_eligible' => ['kind' => 'not_eligible', 'suggestions' => [], 'joinableGroups' => 9, 'preorder' => null],
+            // Without a reason, unlike the other routes.
+            'unavailable' => ['kind' => 'unavailable', 'audience' => 'not_eligible', 'largestAmount' => 50000, 'smallestMinimum' => 100],
+        }, ...$changes];
+    }
+
+    /**
+     * An account that is in no group, as Limblox really answered on 30 December 2026.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    private function limbloxGroups(array $changes = []): array
+    {
+        $group = fn (string $id, string $name, float $rate, int $robux): array => [
+            'groupId' => $id,
+            'groupName' => $name,
+            'verifiedBadge' => false,
+            'availableRobux' => $robux,
+            'minimumRobux' => 100,
+            'ratePer1kUsd' => $rate,
+            'estimatedWaitDays' => 14,
+            'joinUrl' => "https://www.roblox.com/communities/{$id}",
+        ];
+
+        return [
+            'robloxUserId' => '156',
+            'checkedAt' => '2026-12-30T21:14:04.821Z',
+            'requestedRobux' => 100,
+            'eligibleGroups' => [],
+            'pendingGroups' => [],
+            'recommendedGroupsToJoin' => [
+                $group('34241253', '~Style Savvy~', 6.75, 2372),
+                $group('33591484', '~Otaku Threads~', 6.75, 1046),
+                $group('111', 'Too expensive', 12, 50000),
+                $group('222', 'Big Group', 8, 50000),
+                $group('333', 'Fourth', 8, 41797),
+            ],
             ...$changes,
         ];
     }

@@ -26,6 +26,15 @@ use Illuminate\Support\Facades\DB;
  */
 class InventoryAlertService
 {
+    /**
+     * A low balance is repeated after this time, or at once when it has lost this much more or falls below the last dollar.
+     */
+    private const int BALANCE_REMINDER_HOURS = 6;
+
+    private const float BALANCE_DROP_USD = 1.0;
+
+    private const float BALANCE_CRITICAL_USD = 1.0;
+
     public function __construct(
         private readonly AlertOutbox $outbox,
         private readonly SupplierHealthEvaluator $health,
@@ -46,6 +55,12 @@ class InventoryAlertService
             $reason = $transition['reason'];
 
             if ($status === StockStatus::ApiError) {
+                continue;
+            }
+            if ($product->is_paused) {
+                // Nobody buys by this route, so its stock is no problem.
+                $this->resolveByOpenKey("stock:{$product->id}", 'The sale of this route is stopped.');
+
                 continue;
             }
 
@@ -187,6 +202,46 @@ class InventoryAlertService
         return $count;
     }
 
+    /**
+     * After the balance of a supplier was read.
+     *
+     * @param  float  $limit  in USD. Below it, the balance is low
+     * @param  bool  $hasNewLimit  an admin has changed the limit, so nobody has added money
+     */
+    public function recordBalance(Supplier $supplier, float $limit, bool $hasNewLimit = false): void
+    {
+        $key = "low_balance:{$supplier->id}";
+        $open = InventoryAlert::where('open_key', $key)->whereIn('status', [AlertStatus::Open, AlertStatus::Acknowledged])->first();
+        $balance = number_format((float) $supplier->balance_usd, 2, '.', '');
+        $refs = ['supplier_id' => $supplier->id];
+        $context = ['supplier' => $supplier->code, 'balance_usd' => $balance, 'limit_usd' => number_format($limit, 2, '.', '')];
+
+        if ((float) $supplier->balance_usd < $limit) {
+            if ($open?->type === AlertType::LowBalance) {
+                $this->dispatch($this->touchOpen($open, $context));
+
+                return;
+            }
+            if ($open !== null) {
+                $this->resolveOpenAlert($open, 'The balance is low again.');
+            }
+
+            $this->dispatch($this->upsertOpen($key, AlertType::LowBalance, $refs, [...$context, 'notified_balance_usd' => $balance]));
+
+            return;
+        }
+
+        if ($open?->type !== AlertType::LowBalance) {
+            return;
+        }
+
+        $this->resolveOpenAlert($open, $hasNewLimit ? 'An admin has changed the limit.' : 'The balance is above the limit again.');
+
+        if (! $hasNewLimit) {
+            $this->dispatch($this->upsertOpen($key, AlertType::BalanceRestored, $refs, $context));
+        }
+    }
+
     private function updateHealth(Supplier $supplier): void
     {
         [$previous, $current] = DB::transaction(function () use ($supplier): array {
@@ -320,6 +375,10 @@ class InventoryAlertService
             $notify = $this->reminderDue($fresh);
             if ($notify) {
                 $fresh->last_notified_at = now();
+
+                if ($fresh->type === AlertType::LowBalance) {
+                    $fresh->context = [...$fresh->context, 'notified_balance_usd' => $fresh->context['balance_usd']];
+                }
             }
             $fresh->save();
 
@@ -327,13 +386,18 @@ class InventoryAlertService
         }, 5);
     }
 
-    /**
-     * Informational alerts (stock back, supplier works again) are not reminded over and over.
-     */
     private function reminderDue(InventoryAlert $alert): bool
     {
-        if (in_array($alert->type, [AlertType::StockRestored, AlertType::SupplierRecovered], true)) {
+        if ($alert->type->isRecovery()) {
             return false;
+        }
+        if ($alert->type === AlertType::LowBalance) {
+            $balance = (float) $alert->context['balance_usd'];
+            $told = (float) $alert->context['notified_balance_usd'];
+
+            return $told - $balance >= self::BALANCE_DROP_USD
+                || ($balance < self::BALANCE_CRITICAL_USD && $told >= self::BALANCE_CRITICAL_USD)
+                || $alert->last_notified_at->lte(now()->subHours(self::BALANCE_REMINDER_HOURS));
         }
 
         $cooldown = (int) config('inventory.alerts.cooldown_minutes', 60);

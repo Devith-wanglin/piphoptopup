@@ -15,7 +15,15 @@ class Supplier extends Model
     /**
      * @var list<string>
      */
-    protected $fillable = ['code', 'name', 'health'];
+    protected $fillable = ['code', 'name', 'health', 'balance_usd', 'balance_checked_at', 'low_balance_usd'];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return ['balance_usd' => 'decimal:4', 'balance_checked_at' => 'datetime', 'low_balance_usd' => 'decimal:2'];
+    }
 
     /**
      * @return HasMany<PackageSupplierMapping, $this>

@@ -125,10 +125,16 @@ class TopixCatalog
     }
 
     /**
+     * @param  bool  $isFresh  asks Topix also when the last answer is only seconds old
+     *
      * @throws SupplierException
      */
-    public function balance(): float
+    public function balance(bool $isFresh = false): float
     {
+        if ($isFresh) {
+            Cache::forget('topix.balance');
+        }
+
         // Redis gives a number back as text.
         return (float) Cache::remember(
             'topix.balance',

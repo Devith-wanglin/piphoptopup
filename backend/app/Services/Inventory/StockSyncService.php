@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Inventory;
 
+use App\Enums\RobuxRoute;
 use App\Enums\StockStatus;
 use App\Enums\SyncRunStatus;
 use App\Exceptions\SupplierException;
@@ -32,8 +33,6 @@ use Throwable;
  */
 class StockSyncService
 {
-    public const string GROUP_STOCK_KEY = 'limblox.group_stock';
-
     /**
      * A run that takes longer has lost its worker or its queue. Another one may then take its place.
      */
@@ -79,7 +78,7 @@ class StockSyncService
     ) {}
 
     /**
-     * For the scheduler. Queues at most one question per supplier, so that the four lists of Topix do not come at once.
+     * For the scheduler. Topix allows only a few questions per minute, so its four lists never come at once.
      */
     public function dispatchDue(): void
     {
@@ -88,15 +87,15 @@ class StockSyncService
                 continue;
             }
 
-            $scope = collect(SupplierStockReader::scopesOf($supplier->code))
+            $due = collect(SupplierStockReader::scopesOf($supplier->code))
                 ->mapWithKeys(fn (string $scope): array => [$scope => $this->dueAt($supplier, $scope)])
                 ->filter(fn (CarbonImmutable $dueAt): bool => $dueAt->isPast())
                 ->sort()
-                ->keys()
-                ->first();
+                ->keys();
+            $scopes = $supplier->code === LimbloxService::SUPPLIER ? $due : $due->take(1);
 
-            if ($scope !== null) {
-                $this->start($supplier, [$scope]);
+            if ($scopes->isNotEmpty()) {
+                $this->start($supplier, $scopes->all());
             }
         }
     }
@@ -162,11 +161,10 @@ class StockSyncService
 
         try {
             if ($run->supplier->code === LimbloxService::SUPPLIER) {
-                $pool = $this->reader->pool();
+                $pool = $this->reader->pool(RobuxRoute::from($run->scope));
                 $this->save($run, $latency(), 1, fn (): array => $this->poolState($pool), $this->timeOf($pool['as_of']));
                 // Customers see the new number at once, and not when the old answer has expired.
                 rescue(fn (): bool => Cache::forget(LiveStockService::CACHE_KEY));
-                $this->rememberGroupStock();
             } else {
                 $prices = $this->reader->prices($run->scope);
                 $this->save($run, $latency(), count($prices), fn (SupplierProduct $product): array => $this->listState($product, $prices), now()->toImmutable());
@@ -369,25 +367,13 @@ class StockSyncService
         }
     }
 
-    /**
-     * Only an explanation for the admin panel, so a problem here is no failed check. An old number disappears.
-     */
-    private function rememberGroupStock(): void
-    {
-        rescue(fn (): bool => Cache::put(
-            self::GROUP_STOCK_KEY,
-            $this->reader->groupStock(),
-            now()->addMinutes(config('inventory.suppliers.limblox.fresh')),
-        ), report: false);
-    }
-
     private function isStillMine(SupplierSyncRun $run): bool
     {
         return SupplierSyncRun::whereKey($run->id)->where('status', SyncRunStatus::Running)->lockForUpdate()->exists();
     }
 
     /**
-     * Only products that a package uses.
+     * Only products that a package uses, and every route of LimbLox: the owner reads its price before there is a package.
      *
      * @return Collection<int, SupplierProduct>
      */
@@ -397,28 +383,29 @@ class StockSyncService
             ->where(fn (Builder $query): Builder => $query
                 ->where('product_code', $run->scope)
                 ->orWhere('product_code', 'like', "{$run->scope}:%"))
-            ->whereHas('mappings')
+            ->where(fn (Builder $query): Builder => $query->where('is_shared_pool', true)->orWhereHas('mappings'))
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
     }
 
     /**
-     * @param  array{total_robux: int, max_order_robux: int, lowest_rate_usd_per_1k: string|null}  $pool
+     * @param  array{total_robux: int|null, max_order_robux: int, rate_usd_per_1k: string|null}  $pool
      * @return array{0: StockStatus, 1: string, 2: array<string, mixed>}
      */
     private function poolState(array $pool): array
     {
+        $robux = $pool['total_robux'] ?? $pool['max_order_robux'];
         $status = match (true) {
-            $pool['total_robux'] === 0 || $pool['max_order_robux'] === 0 => StockStatus::OutOfStock,
-            $pool['total_robux'] <= config('inventory.limblox_low_stock') => StockStatus::LowStock,
+            $robux === 0 || $pool['max_order_robux'] === 0 => StockStatus::OutOfStock,
+            $robux <= config('inventory.limblox_low_stock') => StockStatus::LowStock,
             default => StockStatus::InStock,
         };
 
         return [$status, 'shared_pool', [
             'quantity' => $pool['total_robux'],
             'max_per_order' => $pool['max_order_robux'],
-            'cost_usd' => $this->toCost($pool['lowest_rate_usd_per_1k']),
+            'cost_usd' => $this->toCost($pool['rate_usd_per_1k']),
         ]];
     }
 

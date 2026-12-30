@@ -130,7 +130,7 @@ class ActionCenterTest extends TestCase
 
         $this->assertStringContainsString('Instant Transfer', $issue['description']);
         $this->assertStringNotContainsString('instant_transfer', $issue['description']);
-        $this->assertStringContainsString('Group payout', $issue['next_step']);
+        $this->assertStringContainsString('ផ្លូវផ្សេង', $issue['next_step']);
     }
 
     public function test_the_summary_counts_active_issues_by_severity_and_type(): void

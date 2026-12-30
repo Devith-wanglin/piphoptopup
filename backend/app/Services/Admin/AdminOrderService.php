@@ -86,6 +86,7 @@ class AdminOrderService
             'fulfillment_supplier' => $order->fulfillment_supplier,
             'fulfillment_ref' => $order->fulfillment_ref,
             'fulfillment_request_ref' => $order->fulfillment_request_ref,
+            'gamepass_id' => $order->gamepass_id === null ? null : (string) $order->gamepass_id,
             'pin' => $order->pinCode === null ? null : [
                 'id' => $order->pinCode->id,
                 'masked_code' => $order->pinCode->maskedCode(),

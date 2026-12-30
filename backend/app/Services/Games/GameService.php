@@ -4,19 +4,21 @@ declare(strict_types=1);
 
 namespace App\Services\Games;
 
+use App\Enums\RobuxRoute;
 use App\Models\Game;
-use App\Models\Package;
-use App\Services\Suppliers\TopixCatalog;
+use App\Services\Roblox\RobuxRouteService;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GameService
 {
+    public function __construct(private readonly RobuxRouteService $routes) {}
+
     /**
      * List active games with only the fields exposed to guests. `delivery_types` says how their active packages are
      * delivered, because a customer who gets a code needs other instructions than one who gets a top-up. Only Roblox has
      * `robux_send`.
      *
-     * @return list<array{slug: string, name: string, input_type: string, region_notice: string|null, is_active: bool, delivery_types: list<string>, robux_send?: array{in_stock: bool, group_url: string|null}}>
+     * @return list<array{slug: string, name: string, input_type: string, region_notice: string|null, is_active: bool, delivery_types: list<string>, robux_send?: array{in_stock: bool, routes: list<RobuxRoute>, group_url: string|null}}>
      */
     public function listActive(): array
     {
@@ -37,16 +39,18 @@ class GameService
     }
 
     /**
-     * Whether customers can buy Robux now, and where they read when they are back.
+     * By which routes customers can buy Robux now, and where they read when they are back.
      *
-     * @return array{in_stock: bool, group_url: string|null}
+     * @return array{in_stock: bool, routes: list<RobuxRoute>, group_url: string|null}
      */
     private function robuxSend(Game $roblox): array
     {
-        $isOffered = $roblox->packages->contains(fn (Package $package): bool => TopixCatalog::isRobux($package->primary_sku));
+        $routes = $this->routes->onSale($roblox, $roblox->packages);
 
         return [
-            'in_stock' => $isOffered && ! $roblox->robux_paused,
+            // For a page that was opened before there were other routes.
+            'in_stock' => in_array(RobuxRoute::Instant, $routes, true),
+            'routes' => $routes,
             'group_url' => config('services.roblox.stock_group_url') ?: null,
         ];
     }

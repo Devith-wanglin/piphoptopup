@@ -22,6 +22,14 @@ class AccountNotEligibleException extends ApiException implements ShouldntReport
     }
 
     /**
+     * Roblox lets a group send Robux only to somebody who has been a member for some days.
+     */
+    public static function notInGroup(): self
+    {
+        return new self('GROUP_NOT_ELIGIBLE', 422, 'This Roblox account has not been in the group for long enough');
+    }
+
+    /**
      * Roblox's receive limit stops this account from getting more Robux now, for the month or until the next day.
      */
     public static function receiveLimitReached(): self

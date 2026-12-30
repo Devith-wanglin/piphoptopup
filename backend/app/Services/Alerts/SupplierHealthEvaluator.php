@@ -7,10 +7,11 @@ namespace App\Services\Alerts;
 use App\Enums\SupplierHealth;
 use App\Enums\SyncRunStatus;
 use App\Models\SupplierSyncRun;
+use App\Services\Suppliers\LimbloxService;
 use Illuminate\Support\Collection;
 
 /**
- * The health of a supplier API from its latest checks. The same rule as StockMonitorService shows.
+ * The health of a supplier API from its latest checks.
  */
 class SupplierHealthEvaluator
 {
@@ -39,13 +40,15 @@ class SupplierHealthEvaluator
             return SupplierHealth::Unknown;
         }
 
-        $failures = $checks->takeUntil(fn (SupplierSyncRun $run): bool => $run->status === SyncRunStatus::Succeeded)->count();
+        $inARow = fn (Collection $runs): int => $runs->takeUntil(fn (SupplierSyncRun $run): bool => $run->status === SyncRunStatus::Succeeded)->count();
+        // All routes of LimbLox are checked at once. One bad moment must not count as three, so every route has to fail so often.
+        $failures = $code === LimbloxService::SUPPLIER ? $checks->groupBy('scope')->min($inARow) : $inARow($checks);
 
         if ($failures >= self::FAILURES_UNTIL_UNAVAILABLE || $last->error_category === 'rejected_key') {
             return SupplierHealth::Unavailable;
         }
 
-        // One of the price lists can fail while the others work.
+        // One of the price lists or routes can fail while the others work.
         return $checks->unique('scope')->contains('status', SyncRunStatus::Failed) ? SupplierHealth::Degraded : SupplierHealth::Healthy;
     }
 }

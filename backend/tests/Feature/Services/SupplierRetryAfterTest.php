@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Feature\Services;
 
+use App\Enums\RobuxRoute;
 use App\Exceptions\SupplierException;
 use App\Services\Supplier\SupplierClient;
 use App\Services\Suppliers\LimbloxService;
@@ -65,14 +66,14 @@ class SupplierRetryAfterTest extends TestCase
         ])]);
         $limblox = $this->app->make(LimbloxService::class);
 
-        $this->assertSame(10, $this->waitOf(fn () => $limblox->instantQuote(100, '156')));
+        $this->assertSame(10, $this->waitOf(fn () => $limblox->quote(RobuxRoute::Instant, 100, '156')));
         $this->travel(4)->seconds();
-        $this->assertSame(6, $this->waitOf(fn () => $limblox->instantQuote(100, '156')));
+        $this->assertSame(6, $this->waitOf(fn () => $limblox->quote(RobuxRoute::Instant, 100, '156')));
         $this->assertSame(6, $this->waitOf(fn () => $limblox->order(self::LIMBLOX_ORDER_ID)));
         Http::assertSentCount(1);
 
         $this->travel(6)->seconds();
-        $this->assertSame('buyable', $limblox->instantQuote(100, '156')['kind']);
+        $this->assertSame('buyable', $limblox->quote(RobuxRoute::Instant, 100, '156')['kind']);
     }
 
     /**
@@ -86,7 +87,7 @@ class SupplierRetryAfterTest extends TestCase
         $limblox = $this->app->make(LimbloxService::class);
 
         $this->assertSame(30, $this->waitOf(fn () => $topix->getBalance()));
-        $this->assertSame('buyable', $limblox->instantQuote(100, '156')['kind']);
+        $this->assertSame('buyable', $limblox->quote(RobuxRoute::Instant, 100, '156')['kind']);
         $this->assertSame(30, $this->waitOf(fn () => $limblox->balance()));
         $this->assertSame(30, $this->waitOf(fn () => $topix->trackOrder('TPX-1')));
         $this->assertCount(0, $this->requestsTo('/track_order'));

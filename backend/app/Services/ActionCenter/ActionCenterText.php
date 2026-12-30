@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\ActionCenter;
 
 use App\Enums\AlertType;
+use App\Enums\RobuxRoute;
 use App\Models\InventoryAlert;
 use App\Models\Order;
 
@@ -27,18 +28,23 @@ class ActionCenterText
         $reason = (string) ($context['reason'] ?? '');
         $orderNumber = $context['order_number'] ?? $alert->order?->order_number ?? '';
 
-        if ($alert->type === AlertType::OutOfStock && ($context['is_shared_pool'] ?? $alert->supplierProduct?->is_shared_pool)) {
+        // Only the stock of a Robux route has the name of one.
+        $route = RobuxRoute::tryFrom($product)?->label();
+        $product = $route === null ? $product : "Robux តាម {$route}";
+
+        if ($alert->type === AlertType::OutOfStock && $route !== null) {
             return [
                 'title' => 'Robux អស់ពីស្តុក',
-                'description' => 'ស្តុករួម Instant Transfer នៅ '.$supplier.' អស់ហើយ។ អតិថិជនទិញ Robux Send មិនបានទេ រហូតដល់មានស្តុកវិញ។',
-                'next_step' => 'មិនចាំបាច់កែអ្វីទេ។ ប្រព័ន្ធពិនិត្យរៀងរាល់ 1 នាទី ហើយបើកលក់វិញដោយស្វ័យប្រវត្តិ។ ចំនួនសរុបនៅលើគេហទំព័រ '.$supplier.' រាប់បញ្ចូល Group payout និង Gamepass ដែលយើងមិនលក់។',
+                'description' => 'ស្តុករួម '.$route.' នៅ '.$supplier.' អស់ហើយ។ អតិថិជនទិញតាមផ្លូវនេះមិនបានទេ រហូតដល់មានស្តុកវិញ។',
+                'next_step' => 'មិនចាំបាច់កែអ្វីទេ។ ប្រព័ន្ធពិនិត្យរៀងរាល់ 1 នាទី ហើយបើកលក់វិញដោយស្វ័យប្រវត្តិ។ អតិថិជននៅតែអាចទិញតាមផ្លូវផ្សេងដែលបើកលក់ និងមានស្តុក។',
             ];
         }
 
         return match ($alert->type) {
             AlertType::LowStock => [
                 'title' => 'ស្តុកជិតអស់',
-                'description' => 'ស្តុករួមក្នុងទីផ្សាររបស់ LimbLox នៅសល់តែ '.($quantity ?? 0).' Robux ដែលតិចជាង ឬស្មើនឹងកម្រិតជិតអស់។',
+                // LimbLox does not say how many Robux it has for gamepasses.
+                'description' => 'ស្តុករួម '.$route.' ក្នុងទីផ្សាររបស់ LimbLox '.($quantity === null ? 'ជិតអស់ហើយ។' : 'នៅសល់តែ '.$quantity.' Robux ដែលតិចជាង ឬស្មើនឹងកម្រិតជិតអស់។'),
                 'next_step' => 'សូមពិនិត្យស្តុកនៅទំព័រ ពិនិត្យស្តុក រួចបង្កើនសមតុល្យ ឬរង់ចាំឱ្យស្តុកកើនឡើងវិញ។ ការដោះស្រាយនៅទីនេះមិនប្ដូរការបញ្ជាទិញ ឬការបង់ប្រាក់ទេ។',
             ],
             AlertType::OutOfStock => [
@@ -70,6 +76,16 @@ class ActionCenterText
                 'title' => 'ពិនិត្យស្តុកមិនជោគជ័យ',
                 'description' => 'ការពិនិត្យស្តុករបស់ '.$supplier.' បរាជ័យ៖ '.($reason !== '' ? self::reason($reason) : 'មិនអាចអានចម្លើយបាន').'។',
                 'next_step' => 'សូមសាកល្បងពិនិត្យម្ដងទៀតនៅទំព័រ ពិនិត្យស្តុក។ បើនៅតែបរាជ័យ សូមពិនិត្យ log និង key របស់អ្នកផ្គត់ផ្គង់។',
+            ],
+            AlertType::LowBalance => [
+                'title' => 'សមតុល្យអ្នកផ្គត់ផ្គង់ជិតអស់',
+                'description' => 'នៅ '.$supplier.' យើងនៅសល់តែ $'.($context['balance_usd'] ?? '0.00').' ដែលតិចជាងកម្រិត $'.($context['limit_usd'] ?? '0.00').'។ បើអស់ អតិថិជនទិញមិនបានទេ។',
+                'next_step' => 'សូមបញ្ចូលលុយទៅ wallet របស់ '.$supplier.'។ ក្រោយបញ្ចូលរួច ការជូនដំណឹងនេះបិទដោយខ្លួនឯងក្នុងរយៈពេល 5 នាទី។ អ្នកអាចប្ដូរកម្រិតនៅទំព័រ អ្នកផ្គត់ផ្គង់។',
+            ],
+            AlertType::BalanceRestored => [
+                'title' => 'សមតុល្យត្រូវបានបញ្ចូលឡើងវិញ',
+                'description' => 'សមតុល្យនៅ '.$supplier.' គឺ $'.($context['balance_usd'] ?? '0.00').' ដែលគ្រប់គ្រាន់វិញហើយ។',
+                'next_step' => 'មិនចាំបាច់ធ្វើអ្វីទេ។ អ្នកអាចដោះស្រាយការជូនដំណឹងនេះ។',
             ],
             AlertType::OrderStuck => [
                 'title' => 'ការបញ្ជាទិញជាប់គាំង',

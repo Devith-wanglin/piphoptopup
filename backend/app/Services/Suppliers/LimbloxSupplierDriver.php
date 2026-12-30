@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Suppliers;
 
-use App\Enums\AdminAlert;
+use App\Enums\RobuxRoute;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\PermanentSupplierException;
@@ -12,19 +12,18 @@ use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\RecipientCheckInterface;
 use App\Interfaces\SupplierInterface;
-use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Inventory\SupplierBalanceService;
 use App\Services\Payment\BakongService;
 use App\Services\Supplier\SupplierClient;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 
 /**
- * Roblox Robux Send (the SKU `robux_viaid:<amount>`) through Limblox Instant Transfer. Mobile Legends, Free Fire and
- * Roblox gift cards never come here: the dispatcher sends only Robux Send to this driver.
+ * Robux through Limblox. The SKU of the package names one of its three routes, see RobuxRoute, and an order never changes to
+ * another route. Mobile Legends, Free Fire and Roblox gift cards never come here.
  *
  * The order is claimed and its own idempotency key (a UUID v4) is saved before the request. Every further try sends
  * the same key and the same body: no lock of ours can tell whether a request without an answer has arrived, so it is
@@ -34,8 +33,6 @@ use Illuminate\Support\Str;
 class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterface
 {
     private const string SANDBOX_KEY_PREFIX = 'lmbx_test_';
-
-    private const string SKU_PREFIX = 'robux_viaid:';
 
     /**
      * Limblox has not decided yet, or we sent too many requests. The same request is sent again with the same key.
@@ -53,22 +50,23 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     public function __construct(
         private readonly SupplierClient $client,
         private readonly LimbloxService $limblox,
+        private readonly SupplierBalanceService $balances,
     ) {}
 
     public function assertCanDeliver(Package $package): void
     {
         $this->assertReady();
-        $this->robuxOf($package->primary_sku);
+        $this->productOf($package->primary_sku);
         $this->assertBalance((float) $package->sell_price);
     }
 
     public function assertRecipientEligible(Package $package, string $robloxUserId): void
     {
         $this->assertReady();
-        $robux = $this->robuxOf($package->primary_sku);
+        [$route, $robux] = $this->productOf($package->primary_sku);
 
         try {
-            $quote = $this->limblox->instantQuote($robux, $robloxUserId);
+            $quote = $this->limblox->quote($route, $robux, $robloxUserId);
         } catch (SupplierException $e) {
             // Timeout, 5xx, 429, a rejected key or an answer that is not a quote: nobody knows whether it can sell now.
             report($e);
@@ -91,27 +89,35 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
                     "UNKNOWN: Limblox asks {$price} USD for {$package->primary_sku}, and we sell it for {$package->sell_price} USD.",
                 );
             }
+            if ($route === RobuxRoute::Gamepass && ($quote['gamepassPriceRobux'] ?? null) !== RobuxRoute::gamepassPrice($robux)) {
+                // We told the customer another price for the gamepass, so nobody would buy it.
+                $problem = new PermanentSupplierException("UNKNOWN: limblox wants another gamepass price for {$package->primary_sku} than we do.");
+                report($problem);
+
+                throw new SupplierCheckUnavailableException($problem);
+            }
 
             return;
         }
 
         if ($kind === 'not_eligible') {
             // The customer cannot buy now, and nothing was charged.
-            throw ($quote['reason'] ?? null) === 'receive_limit_exceeded'
-                ? AccountNotEligibleException::receiveLimitReached()
-                : AccountNotEligibleException::refusedBySupplier();
+            throw match (true) {
+                $route === RobuxRoute::Group => AccountNotEligibleException::notInGroup(),
+                ($quote['reason'] ?? null) === 'receive_limit_exceeded' => AccountNotEligibleException::receiveLimitReached(),
+                default => AccountNotEligibleException::refusedBySupplier(),
+            };
         }
 
         if ($kind === 'unavailable') {
-            $reason = is_string($quote['reason'] ?? null) ? $quote['reason'] : 'unavailable';
+            // The answer for a group has no reason: no group has so many Robux.
+            $reason = is_string($quote['reason'] ?? null) ? $quote['reason'] : ($route === RobuxRoute::Group ? 'no_stock' : 'unavailable');
+            $message = "UNKNOWN: Limblox cannot sell {$package->primary_sku} by {$route->label()} now ({$reason}).";
 
             if ($reason === 'no_stock') {
-                throw new PermanentSupplierException(
-                    "UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).",
-                    PermanentSupplierException::OUT_OF_STOCK,
-                );
+                throw new PermanentSupplierException($message, PermanentSupplierException::OUT_OF_STOCK);
             }
-            $problem = new PermanentSupplierException("UNKNOWN: Limblox cannot sell {$package->primary_sku} by Instant Transfer now ({$reason}).");
+            $problem = new PermanentSupplierException($message);
             report($problem);
 
             throw new SupplierCheckUnavailableException($problem);
@@ -149,7 +155,14 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             );
         }
 
-        $robux = $this->robuxOf($order->package->primary_sku);
+        [$route, $robux] = $this->productOf($order->package->primary_sku);
+
+        if ($route === RobuxRoute::Gamepass && $order->gamepass_id === null) {
+            throw new PermanentSupplierException(
+                "UNKNOWN: order {$order->order_number} has no gamepass, so it is not sent to Limblox.",
+            );
+        }
+
         $isFirstTry = $this->reserve($order);
 
         if ($order->fulfillment_ref !== null) {
@@ -166,7 +179,9 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             'robloxUserId' => (string) $userId,
             'robux' => $robux,
             'maxRatePer1k' => round((float) $order->amount_usd / $robux * 1000, 6),
-            'allowedRoutes' => ['instant'],
+            'allowedRoutes' => [$route->orderName()],
+            // Limblox refuses this field for the other routes.
+            ...($route === RobuxRoute::Gamepass ? ['gamepassId' => (string) $order->gamepass_id] : []),
             'externalId' => $order->order_number,
         ];
 
@@ -278,14 +293,11 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         }
 
         if ($status === 'failed') {
-            $failure = is_string($answer['failureReason'] ?? null) ? $answer['failureReason'] : 'no reason given';
-            $refund = is_string($answer['refundState'] ?? null) ? $answer['refundState'] : 'none';
-
             // The Robux were not sent. Without the supplier name the order goes to manual review as `supplier_failed`,
             // and the Limblox order ID stays in `fulfillment_ref` so that an admin can still find it.
             $order->update(['fulfillment_supplier' => null]);
 
-            throw new PermanentSupplierException("UNKNOWN: Limblox could not deliver {$id} ({$failure}, refund {$refund}).");
+            throw new PermanentSupplierException(LimbloxService::failureText($id, $answer));
         }
 
         // awaiting_payment means the payout is being sent. payout_uncertain means staff is checking: never order again.
@@ -332,8 +344,6 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     }
 
     /**
-     * At most one alert per hour, because every customer runs into the same problem.
-     *
      * @throws SupplierException
      */
     private function assertBalance(float $price): void
@@ -343,13 +353,8 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         if ((float) $balance['balanceUsd'] >= $price && (float) $balance['dailyRemainingUsd'] >= $price) {
             return;
         }
-        if (Cache::add('limblox.low_balance', true, now()->addHour())) {
-            NotifyAdminJob::dispatch(AdminAlert::LowSupplierBalance, [
-                'supplier' => LimbloxService::SUPPLIER,
-                'balance' => "{$balance['balanceUsd']} USD",
-                'needed' => "{$price} USD",
-            ]);
-        }
+
+        $this->balances->reportTooLow(LimbloxService::SUPPLIER, $balance['balanceUsd'], $price);
 
         throw new PermanentSupplierException(
             "UNKNOWN: our balance at Limblox is {$balance['balanceUsd']} USD, with {$balance['dailyRemainingUsd']} USD left for today, but {$price} USD are needed.",
@@ -357,17 +362,18 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
     }
 
     /**
+     * @return array{RobuxRoute, int} the route and the amount
+     *
      * @throws PermanentSupplierException
      */
-    private function robuxOf(string $sku): int
+    private function productOf(string $sku): array
     {
-        $amount = str_starts_with($sku, self::SKU_PREFIX) ? substr($sku, strlen(self::SKU_PREFIX)) : '';
+        $route = RobuxRoute::ofSku($sku);
+        $robux = RobuxRoute::robuxIn($sku);
 
-        if (! ctype_digit($amount) || (int) $amount < 1) {
-            throw new PermanentSupplierException("UNKNOWN: the SKU {$sku} is not a Robux product of Limblox, such as robux_viaid:100.");
-        }
-
-        return (int) $amount;
+        return $route !== null && $robux !== null
+            ? [$route, $robux]
+            : throw new PermanentSupplierException("UNKNOWN: the SKU {$sku} is not a Robux product of Limblox, such as robux_viaid:100.");
     }
 
     /**

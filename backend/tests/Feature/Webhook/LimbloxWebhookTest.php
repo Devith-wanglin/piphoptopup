@@ -9,6 +9,7 @@ use App\Enums\FulfillmentAttemptStatus;
 use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
 use App\Exceptions\DeliveryPendingException;
+use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
@@ -25,6 +26,7 @@ use Illuminate\Queue\Middleware\WithoutOverlapping;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -741,12 +743,12 @@ class LimbloxWebhookTest extends TestCase
         $work = fn (): int => Artisan::call('queue:work', ['connection' => 'database', '--once' => true, '--queue' => 'high', '--sleep' => 0]);
         $hasLostAlert = false;
         Event::listen(MessageLogged::class, function (MessageLogged $log) use (&$hasLostAlert, $order, $work, $isQueueBack): void {
-            if (! $hasLostAlert && str_contains($log->message, '[broken]')) {
+            // The check of our balance gets lost too, but earlier, when the order does not wait for an admin yet.
+            if (! $hasLostAlert && str_contains($log->message, '[broken]') && $order->fresh()->status === OrderStatus::ManualReview) {
                 $hasLostAlert = true;
-                $this->assertSame(OrderStatus::ManualReview, $order->fresh()->status);
                 $this->assertFalse(Cache::lock((new WithoutOverlapping((string) $order->id))->getLockKey(new FulfillOrderJob($order)))->get());
                 config(['queue.default' => $isQueueBack ? 'database' : 'broken']);
-                Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+                Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class, CheckSupplierBalanceJob::class]);
                 $isQueueBack ?: Bus::swap(Bus::getFacadeRoot()->dispatcher);
                 $work();
             }
@@ -760,11 +762,12 @@ class LimbloxWebhookTest extends TestCase
         config(['queue.default' => 'database']);
         if (! $isQueueBack) {
             // The job of the event has failed too, so it waits for its next try.
-            $this->assertDatabaseCount('jobs', 1);
-            Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+            $this->assertSame(1, DB::table('jobs')->where('queue', 'high')->count());
+            Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class, CheckSupplierBalanceJob::class]);
             $this->work('high');
         }
-        $this->assertDatabaseCount('jobs', 0);
+        // The check of our balance waits in another queue.
+        $this->assertSame(0, DB::table('jobs')->where('queue', '!=', 'low')->count());
         $this->assertOneAlert();
         $this->assertSame([OrderStatus::ManualReview, 'supplier_failed'], [$order->refresh()->status, $order->failure_reason]);
         $this->assertSame([], $this->requestsTo('/orders/smart'));

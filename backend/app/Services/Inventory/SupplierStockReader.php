@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Inventory;
 
+use App\Enums\RobuxRoute;
 use App\Exceptions\SupplierException;
 use App\Models\SupplierProduct;
 use App\Services\Supplier\SupplierClient;
@@ -22,18 +23,19 @@ class SupplierStockReader
         private readonly SupplierClient $client,
         private readonly TopixService $topix,
         private readonly LimbloxService $limblox,
+        private readonly TopixCatalog $catalog,
     ) {}
 
     /**
      * What has to be asked for one after the other.
      *
-     * @return list<string> the codes of the games at Topix, or the pool of LimbLox
+     * @return list<string> the codes of the games at Topix, or the routes of LimbLox
      */
     public static function scopesOf(string $supplier): array
     {
         return match ($supplier) {
             TopixService::SUPPLIER => [...array_values(TopixCatalog::GAMES), TopixCatalog::GIFT_CARDS],
-            LimbloxService::SUPPLIER => [LimbloxService::INSTANT_POOL],
+            LimbloxService::SUPPLIER => array_column(RobuxRoute::cases(), 'value'),
         };
     }
 
@@ -76,21 +78,46 @@ class SupplierStockReader
     }
 
     /**
-     * @return array{total_robux: int, min_order_robux: int, max_order_robux: int, lowest_rate_usd_per_1k: string|null, as_of: string}
+     * @return array{total_robux: int|null, max_order_robux: int, rate_usd_per_1k: string|null, as_of: string}
      *
      * @throws SupplierException
      */
-    public function pool(): array
+    public function pool(RobuxRoute $route): array
     {
-        return ServiceMode::isMock() ? $this->inventedPool() : $this->limblox->instantStock();
+        return ServiceMode::isMock() ? $this->inventedPool($route) : $this->limblox->stock($route);
     }
 
     /**
+     * @param  list<int>  $amounts
+     * @return array<int, int> US cents by amount. An amount that nobody can send now is missing
+     *
      * @throws SupplierException
      */
-    public function groupStock(): int
+    public function costs(RobuxRoute $route, array $amounts): array
     {
-        return ServiceMode::isMock() ? 120_000 : $this->limblox->groupStock();
+        if (! ServiceMode::isMock()) {
+            return $this->limblox->costs($route, $amounts);
+        }
+
+        ['max_order_robux' => $max, 'rate_usd_per_1k' => $rate] = $this->inventedPool($route);
+        $possible = array_filter($amounts, fn (int $robux): bool => $robux <= $max);
+
+        return array_combine($possible, array_map(fn (int $robux): int => (int) ceil($robux * (float) $rate / 10), $possible));
+    }
+
+    /**
+     * Our money at the supplier, in USD.
+     *
+     * @throws SupplierException
+     */
+    public function balance(string $supplier): float
+    {
+        return match (true) {
+            // Goes up and down like the pool, so that every state can be seen.
+            ServiceMode::isMock() => round(max(0, 6 + 7 * $this->wave($supplier === TopixService::SUPPLIER ? 0 : 1800)), 2),
+            $supplier === TopixService::SUPPLIER => $this->catalog->balance(isFresh: true),
+            default => (float) $this->limblox->balance(isFresh: true)['balanceUsd'],
+        };
     }
 
     /**
@@ -108,20 +135,28 @@ class SupplierStockReader
     }
 
     /**
-     * A pool that goes up and down between 0 and 14,000 Robux within two hours, so that every status can be seen.
+     * The pool of Instant Transfer goes up and down between 0 and 14,000 Robux within two hours, so that every status can be
+     * seen. The others always have some.
      *
-     * @return array{total_robux: int, min_order_robux: int, max_order_robux: int, lowest_rate_usd_per_1k: string|null, as_of: string}
+     * @return array{total_robux: int|null, max_order_robux: int, rate_usd_per_1k: string|null, as_of: string}
      */
-    private function inventedPool(): array
+    private function inventedPool(RobuxRoute $route): array
     {
-        $total = (int) max(0, 6500 + 7500 * sin(now()->timestamp / 7200 * 2 * M_PI));
+        $instant = (int) max(0, 6500 + 7500 * $this->wave());
+        [$total, $max, $rate] = match ($route) {
+            RobuxRoute::Instant => [$instant, min($instant, 5000), $instant > 0 ? '5.80' : null],
+            RobuxRoute::Group => [120_000, 50_000, '6.75'],
+            RobuxRoute::Gamepass => [null, 14_000, '8.57'],
+        };
 
-        return [
-            'total_robux' => $total,
-            'min_order_robux' => 10,
-            'max_order_robux' => min($total, 5000),
-            'lowest_rate_usd_per_1k' => $total > 0 ? '5.80' : null,
-            'as_of' => now()->toIso8601ZuluString(),
-        ];
+        return ['total_robux' => $total, 'max_order_robux' => $max, 'rate_usd_per_1k' => $rate, 'as_of' => now()->toIso8601ZuluString()];
+    }
+
+    /**
+     * Between -1 and 1 within two hours.
+     */
+    private function wave(int $delaySeconds = 0): float
+    {
+        return sin((now()->timestamp + $delaySeconds) / 7200 * 2 * M_PI);
     }
 }

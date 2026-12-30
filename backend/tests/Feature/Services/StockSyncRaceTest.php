@@ -71,7 +71,7 @@ class StockSyncRaceTest extends TestCase
 
             $this->assertSame(-1, $answers[4]);
             $this->assertNotContains(null, $answers);
-            $open = SupplierSyncRun::whereNotNull('active_key')->where('scope', '!=', 'instant_transfer')->pluck('scope');
+            $open = SupplierSyncRun::whereNotNull('active_key')->whereRelation('supplier', 'code', 'topix')->pluck('scope');
             $this->assertSame($open->unique()->count(), $open->count());
             // Either one admin has started all four lists, or the scheduler was faster with one of them.
             $this->assertSame($open->count() === 4 ? [0, 0, 0, 4] : [0, 0, 0, 0], collect($answers)->take(4)->sort()->values()->all());

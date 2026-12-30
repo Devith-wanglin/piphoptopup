@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Alerts;
 
+use App\Enums\AlertType;
 use App\Models\InventoryAlert;
 
 /**
@@ -35,9 +36,21 @@ class AlertMessage
         'age_minutes' => 'Waiting (minutes)',
     ];
 
+    /**
+     * What customers cannot buy without money at this supplier.
+     *
+     * @var array<string, string>
+     */
+    private const array GAMES = ['topix' => 'MLBB / Free Fire', 'limblox' => 'Roblox'];
+
     public static function text(InventoryAlert $alert): string
     {
         $context = $alert->context ?? [];
+
+        if ($alert->type->isBalance()) {
+            return self::balance($alert, $context);
+        }
+
         $lines = [
             '<b>'.e('🔔 ['.config('app.name').'] '.$alert->type->title()).'</b>',
             'Severity: <code>'.e($alert->severity->value).'</code>',
@@ -61,6 +74,31 @@ class AlertMessage
             }
 
             $lines[] = "{$label}: <code>".e((string) $value).'</code>';
+        }
+
+        return implode("\n", $lines);
+    }
+
+    /**
+     * In Khmer and English, because the owner reads it on the phone and has to act on it.
+     *
+     * @param  array<string, mixed>  $context
+     */
+    private static function balance(InventoryAlert $alert, array $context): string
+    {
+        $isLow = $alert->type === AlertType::LowBalance;
+        $supplier = $alert->supplier?->name ?? (string) ($context['supplier'] ?? '');
+        $lines = [
+            '<b>'.e(($isLow ? '🔴' : '🟢').' ['.config('app.name').'] '.$alert->type->title()).'</b>',
+            'អ្នកផ្គត់ផ្គង់ / Supplier: <code>'.e($supplier).'</code>',
+            'សមតុល្យ / Balance: <code>$'.e((string) $context['balance_usd']).'</code>',
+            'កម្រិតជូនដំណឹង / Alert limit: <code>$'.e((string) $context['limit_usd']).'</code>',
+            'ហ្គេម / Games: <code>'.e(self::GAMES[$context['supplier'] ?? ''] ?? '-').'</code>',
+        ];
+
+        if ($isLow) {
+            $lines[] = e("សូមបញ្ចូលលុយទៅ wallet របស់ {$supplier} ឥឡូវនេះ ដើម្បីកុំឱ្យការលក់ឈប់។");
+            $lines[] = e("Please top up the {$supplier} wallet now, so that the sale does not stop.");
         }
 
         return implode("\n", $lines);

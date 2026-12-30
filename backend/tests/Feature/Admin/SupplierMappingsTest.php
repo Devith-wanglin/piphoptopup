@@ -9,6 +9,7 @@ use App\Enums\MappingState;
 use App\Models\AdminAuditLog;
 use App\Models\Package;
 use App\Models\PackageSupplierMapping;
+use App\Models\SupplierProduct;
 use App\Models\User;
 use App\Services\Inventory\SupplierMappingService;
 use Database\Seeders\DatabaseSeeder;
@@ -90,8 +91,9 @@ class SupplierMappingsTest extends TestCase
                 ->assertSuccessful();
         }
 
-        // All amounts of Robux share one pool.
-        $this->assertDatabaseCount('supplier_products', 4);
+        // All amounts of Robux share one pool. The pools of the three routes are always there.
+        $this->assertSame(['mlbb:86', 'robux_viaid:100', 'robux_viaid:500'], SupplierProduct::where('is_shared_pool', false)->orderBy('id')->pluck('product_code')->all());
+        $this->assertDatabaseCount('supplier_products', 6);
         $this->assertDatabaseCount('admin_audit_logs', 0);
         Http::assertNothingSent();
     }

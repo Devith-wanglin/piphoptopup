@@ -41,6 +41,8 @@ class CreateOrderRequest extends FormRequest
             'zone_id' => ['exclude_unless:game,mlbb', 'required', 'string', 'digits_between:2,5'],
             // The customer accepts the terms of Roblox and is old enough: 18 for Robux Send, 16 for a gift card.
             'age_verified' => ['exclude_unless:game,roblox', 'required', 'accepted'],
+            // Only a package of the route Gamepass needs it.
+            'gamepass_id' => ['exclude_unless:game,roblox', 'sometimes', 'required', 'string', 'regex:/^[1-9]\d{0,17}$/D'],
             // Without it, the order gets a Bakong KHQR, like before there was a choice.
             'payment_method' => ['sometimes', 'required', new Enum(PaymentMethod::class)],
             'idempotency_key' => $this->hasHeader('Idempotency-Key')

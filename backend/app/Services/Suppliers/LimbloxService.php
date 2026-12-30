@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Suppliers;
 
+use App\Enums\RobuxRoute;
 use App\Exceptions\SupplierException;
 use App\Services\Supplier\SupplierClient;
 use Illuminate\Support\Facades\Cache;
@@ -19,17 +20,17 @@ class LimbloxService
 {
     public const string SUPPLIER = 'limblox';
 
-    /**
-     * The only product here: one stock of Robux for all customers of Limblox, from which every amount is taken.
-     */
-    public const string INSTANT_POOL = 'instant_transfer';
-
     private const int BALANCE_CACHE_SECONDS = 60;
 
     /**
-     * Nobody waits for this number, but the only queue worker does.
+     * The stock of gamepasses needs two questions, and the only queue worker waits for both.
      */
-    private const int GROUP_STOCK_TIMEOUT_SECONDS = 3;
+    private const int GAMEPASS_STOCK_TIMEOUT_SECONDS = 5;
+
+    /**
+     * The largest amount that the API allows in a question. Nobody can sell it, so the answer names what can be sold.
+     */
+    private const int TOO_MANY_ROBUX = 10_000_000;
 
     /**
      * Answers that carry an error body the driver reads itself: it branches on `_tag` and `reason`.
@@ -39,12 +40,17 @@ class LimbloxService
     public function __construct(private readonly SupplierClient $client) {}
 
     /**
+     * @param  bool  $isFresh  asks Limblox also when the last answer is only seconds old
      * @return array{balanceUsd: string, dailyRemainingUsd: string}
      *
      * @throws SupplierException
      */
-    public function balance(): array
+    public function balance(bool $isFresh = false): array
     {
+        if ($isFresh) {
+            Cache::forget('limblox.balance');
+        }
+
         $answer = Cache::remember(
             'limblox.balance',
             self::BALANCE_CACHE_SECONDS,
@@ -62,24 +68,28 @@ class LimbloxService
     }
 
     /**
-     * What Limblox can send by Instant Transfer now. Everybody who buys at Limblox shares this stock and nothing of it is
+     * What Limblox can send by this route now. Everybody who buys at Limblox shares this stock and nothing of it is
      * reserved for us, so it is never the number of packages that we can sell.
      *
-     * @return array{total_robux: int, min_order_robux: int, max_order_robux: int, lowest_rate_usd_per_1k: string|null, as_of: string}
+     * @return array{total_robux: int|null, max_order_robux: int, rate_usd_per_1k: string|null, as_of: string} `total_robux`
+     *                                                                                                         is null when Limblox does not say it
      *
      * @throws SupplierException
      */
-    public function instantStock(): array
+    public function stock(RobuxRoute $route): array
     {
-        $answer = $this->client->get(self::SUPPLIER, '/instant/stock');
-        $amounts = array_map(
-            fn (string $field): mixed => $answer[$field] ?? null,
-            ['totalAvailableRobux', 'minOrderRobux', 'maxSingleOrderRobux'],
-        );
-        $rate = $answer['lowestRateUsdPer1k'] ?? null;
+        if ($route === RobuxRoute::Gamepass) {
+            return $this->gamepassStock();
+        }
+
+        $answer = $this->client->get(self::SUPPLIER, $this->stockPath($route));
+        $total = $answer['totalAvailableRobux'] ?? null;
+        $max = $answer['maxSingleOrderRobux'] ?? null;
         $time = $answer['asOf'] ?? null;
-        $isUsable = ($answer['route'] ?? null) === self::INSTANT_POOL
-            && array_filter($amounts, fn (mixed $amount): bool => ! is_int($amount) || $amount < 0) === []
+        $rate = $route === RobuxRoute::Instant ? $answer['lowestRateUsdPer1k'] ?? null : $this->rateFor($route, $answer, $route->minRobux());
+        $isUsable = ($answer['route'] ?? null) === $route->value
+            && is_int($total) && $total >= 0
+            && is_int($max) && $max >= 0
             && ($rate === null || is_numeric($rate))
             && is_string($time) && strtotime($time) !== false;
 
@@ -88,41 +98,52 @@ class LimbloxService
             throw new SupplierException("UNKNOWN: limblox did not return a stock ({$this->client->errorText(self::SUPPLIER, $answer)}).");
         }
 
-        return [
-            'total_robux' => $amounts[0],
-            'min_order_robux' => $amounts[1],
-            'max_order_robux' => $amounts[2],
-            'lowest_rate_usd_per_1k' => $rate === null ? null : (string) $rate,
-            'as_of' => $time,
-        ];
+        return ['total_robux' => $total, 'max_order_robux' => $max, 'rate_usd_per_1k' => $rate === null ? null : (string) $rate, 'as_of' => $time];
     }
 
     /**
-     * The Robux for Group payout. We cannot sell them: Roblox pays only a recipient who has been in the group of the seller for
-     * 3 to 14 days. https://limblox.com/live adds them to its total, so an admin needs them to understand our own number.
+     * What we would pay for each of these amounts now, rounded up to cents. An amount that nobody can send is missing.
+     *
+     * @param  list<int>  $amounts
+     * @return array<int, int> US cents by amount
      *
      * @throws SupplierException
      */
-    public function groupStock(): int
+    public function costs(RobuxRoute $route, array $amounts): array
     {
-        $answer = $this->client->get(self::SUPPLIER, '/stock', timeout: self::GROUP_STOCK_TIMEOUT_SECONDS);
-        $total = $answer['totalAvailableRobux'] ?? null;
+        $stock = $route === RobuxRoute::Gamepass ? [] : $this->client->get(self::SUPPLIER, $this->stockPath($route));
+        $costs = [];
 
-        return ($answer['route'] ?? null) === 'group_payout' && is_int($total) && $total >= 0
-            ? $total
-            : throw new SupplierException("UNKNOWN: limblox did not return a group stock ({$this->client->errorText(self::SUPPLIER, $answer)}).");
+        foreach ($amounts as $robux) {
+            // Every amount of a gamepass has a price of its own, because one seller has to buy it with one account.
+            $price = $route === RobuxRoute::Gamepass
+                ? $this->quote($route, $robux)['priceUsd'] ?? null
+                : $this->rateFor($route, $stock, $robux);
+
+            if (is_numeric($price)) {
+                $costs[$robux] = (int) ceil(round($route === RobuxRoute::Gamepass ? $price * 100 : $price * $robux / 10, 4));
+            }
+        }
+
+        return $costs;
     }
 
     /**
+     * @param  string|null  $robloxUserId  a gamepass has the same price for everybody, so it needs none
      * @return array<string, mixed> `kind` is `buyable`, `not_eligible` or `unavailable`
      *
      * @throws SupplierException
      */
-    public function instantQuote(int $robux, string $robloxUserId): array
+    public function quote(RobuxRoute $route, int $robux, ?string $robloxUserId = null): array
     {
-        $answer = $this->client->get(self::SUPPLIER, '/instant/quote', [
+        $path = match ($route) {
+            RobuxRoute::Instant => '/instant/quote',
+            RobuxRoute::Group => '/quote',
+            RobuxRoute::Gamepass => '/gamepass/quote',
+        };
+        $answer = $this->client->get(self::SUPPLIER, $path, [
             'robux' => $robux,
-            'robloxUserId' => $robloxUserId,
+            ...($route === RobuxRoute::Gamepass ? [] : ['robloxUserId' => (string) $robloxUserId]),
         ]);
 
         return is_string($answer['kind'] ?? null)
@@ -131,7 +152,47 @@ class LimbloxService
     }
 
     /**
-     * Buy with Instant Transfer only, at most at our price ceiling. After a timeout or a 5xx, the same body must be
+     * Which groups can pay this account now, where it still has to wait, and which groups it could join.
+     *
+     * @return array{eligibleGroups: list<array<string, mixed>>, pendingGroups: list<array<string, mixed>>, recommendedGroupsToJoin: list<array<string, mixed>>}
+     *
+     * @throws SupplierException
+     */
+    public function groupsOf(string $robloxUserId): array
+    {
+        $answer = $this->client->get(
+            self::SUPPLIER,
+            '/recipients/'.rawurlencode($robloxUserId).'/eligibility',
+            ['robux' => RobuxRoute::Group->minRobux()],
+        );
+        $groups = array_intersect_key($answer, array_flip(['eligibleGroups', 'pendingGroups', 'recommendedGroupsToJoin']));
+
+        return count(array_filter($groups, is_array(...))) === 3
+            ? $groups
+            : throw new SupplierException("UNKNOWN: limblox did not return the groups ({$this->client->errorText(self::SUPPLIER, $answer)}).");
+    }
+
+    /**
+     * Why Limblox could not deliver an order. When our money is not back, somebody has to claim it there.
+     *
+     * @param  array<string, mixed>  $order  the answer of order()
+     */
+    public static function failureText(string $id, array $order): string
+    {
+        $failure = is_string($order['failureReason'] ?? null) ? $order['failureReason'] : 'no reason given';
+        $refund = is_string($order['refundState'] ?? null) ? $order['refundState'] : 'none';
+        $page = match (RobuxRoute::tryFrom((string) ($order['route'] ?? ''))) {
+            RobuxRoute::Group => 'group-payout',
+            RobuxRoute::Gamepass => 'gamepass',
+            default => 'instant',
+        };
+        $claim = $refund === 'completed' ? '' : " Claim our money within 30 days: https://limblox.com/order/{$page}/{$id}";
+
+        return "UNKNOWN: Limblox could not deliver {$id} ({$failure}, refund {$refund}).{$claim}";
+    }
+
+    /**
+     * Buy by the one route in the body, at most at our price ceiling. After a timeout or a 5xx, the same body must be
      * sent with the same key: Limblox then answers with the order that this key has created, and charges nothing again.
      *
      * @param  array<string, mixed>  $body
@@ -163,5 +224,69 @@ class LimbloxService
         return is_string($answer['status'] ?? null)
             ? $answer
             : throw new SupplierException("UNKNOWN: limblox did not return the order {$id} ({$this->client->errorText(self::SUPPLIER, $answer)}).");
+    }
+
+    /**
+     * Limblox does not say how many Robux it has for this route, only the largest order that one seller can fill.
+     *
+     * @return array{total_robux: null, max_order_robux: int, rate_usd_per_1k: string|null, as_of: string}
+     *
+     * @throws SupplierException
+     */
+    private function gamepassStock(): array
+    {
+        $ask = fn (int $robux): array => $this->client->get(
+            self::SUPPLIER,
+            '/gamepass/quote',
+            ['robux' => $robux],
+            self::GAMEPASS_STOCK_TIMEOUT_SECONDS,
+        );
+        $answer = $ask(self::TOO_MANY_ROBUX);
+        $max = match ($answer['kind'] ?? null) {
+            'buyable' => self::TOO_MANY_ROBUX,
+            // Without a number, nobody can sell anything, or this route is closed for our account.
+            'unavailable' => $answer['maxRobux'] ?? 0,
+            default => null,
+        };
+
+        if (! is_int($max) || $max < 0) {
+            throw new SupplierException("UNKNOWN: limblox did not return a stock ({$this->client->errorText(self::SUPPLIER, $answer)}).");
+        }
+
+        // Limblox names prices for 1,000 Robux, so the price of a usual order is asked for that amount.
+        $sample = min($max, 1000);
+        $price = $sample < RobuxRoute::Gamepass->minRobux() ? null : $ask($sample)['priceUsd'] ?? null;
+
+        return [
+            'total_robux' => null,
+            'max_order_robux' => $sample < RobuxRoute::Gamepass->minRobux() ? 0 : $max,
+            'rate_usd_per_1k' => is_numeric($price) ? number_format($price / $sample * 1000, 4, '.', '') : null,
+            'as_of' => now()->toIso8601ZuluString(),
+        ];
+    }
+
+    private function stockPath(RobuxRoute $route): string
+    {
+        return $route === RobuxRoute::Instant ? '/instant/stock' : '/stock';
+    }
+
+    /**
+     * The price of 1,000 Robux in an order of this size.
+     *
+     * An Instant order gets the cheapest seller. A group only pays its members, so a customer cannot choose the cheapest one.
+     * Most customers will be in the groups that have most of the stock.
+     *
+     * @param  array<string, mixed>  $stock  the answer with `levels`, one for each price
+     */
+    private function rateFor(RobuxRoute $route, array $stock, int $robux): ?string
+    {
+        $levels = collect(is_array($stock['levels'] ?? null) ? $stock['levels'] : [])->filter(fn (array $level): bool => is_numeric($level['rate'] ?? null)
+            && ($level['maxSingleOrderRobux'] ?? 0) >= $robux
+            && ($level['smallestMinimumRobux'] ?? 0) <= $robux);
+        $level = $route === RobuxRoute::Instant
+            ? $levels->sortBy(fn (array $level): float => (float) $level['rate'])->first()
+            : $levels->sortByDesc('availableRobux')->first();
+
+        return $level === null ? null : (string) $level['rate'];
     }
 }

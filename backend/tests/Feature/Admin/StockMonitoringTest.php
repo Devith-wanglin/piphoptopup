@@ -69,15 +69,20 @@ class StockMonitoringTest extends TestCase
             ->assertJsonPath('data.suppliers.1.is_syncing', false)
             ->assertJsonPath('data.suppliers.1.pool.quantity', 0)
             ->assertJsonPath('data.suppliers.1.pool.low_stock', 5000)
-            ->assertJsonPath('data.suppliers.1.pool.group_payout_robux', 122426)
-            ->assertJsonPath('data.suppliers.1.pool.is_stale', false);
+            ->assertJsonPath('data.suppliers.1.pool.is_stale', false)
+            // The other routes have a stock of their own, also before there is a package.
+            ->assertJsonPath('data.suppliers.1.pools.*.route', ['instant_transfer', 'group_payout', 'gamepass'])
+            ->assertJsonPath('data.suppliers.1.pools.*.is_paused', [false, true, true])
+            ->assertJsonPath('data.suppliers.1.pools.*.quantity', [0, 122426, null])
+            ->assertJsonPath('data.suppliers.1.pools.*.max_per_order', [0, 50000, 14206])
+            ->assertJsonPath('data.suppliers.1.pools.*.cost_usd', ['5.8000', '8.0000', '8.5700']);
 
         $this->travel(6)->minutes();
         $this->getJson(self::URL.'/summary')
             ->assertJsonPath('data.suppliers.0.health', 'HEALTHY')
             ->assertJsonPath('data.suppliers.1.health', 'UNKNOWN')
             ->assertJsonPath('data.suppliers.1.pool.is_stale', true)
-            ->assertJsonPath('data.suppliers.1.pool.group_payout_robux', null);
+            ->assertJsonPath('data.suppliers.1.pools.*.is_stale', [true, true, true]);
     }
 
     /**
@@ -172,7 +177,7 @@ class StockMonitoringTest extends TestCase
         $this->total = 3000;
         $this->dispatchDue();
 
-        $this->getJson(self::URL.'/history?supplier=limblox')->assertStatus(200)->assertJsonCount(2, 'data')
+        $this->getJson(self::URL.'/history?supplier=limblox&q=instant_transfer')->assertStatus(200)->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.previous_status', 'IN_STOCK')
             ->assertJsonPath('data.0.status', 'LOW_STOCK')
             ->assertJsonPath('data.0.quantity', 3000)
@@ -180,7 +185,7 @@ class StockMonitoringTest extends TestCase
             ->assertJsonPath('data.1.quantity', 14500);
         $this->getJson(self::URL.'/history?q=robux_viaid:500&status=LOW_STOCK')->assertJsonCount(1, 'data');
         $this->getJson(self::URL.'/history?from=2026-12-29&supplier=limblox')->assertJsonCount(1, 'data');
-        $this->getJson(self::URL.'/history?to=2026-12-28&supplier=limblox')->assertJsonCount(1, 'data');
+        $this->getJson(self::URL.'/history?to=2026-12-28&supplier=limblox&q=instant_transfer')->assertJsonCount(1, 'data');
         $this->getJson(self::URL.'/history?per_page=1&page=2')->assertJsonCount(1, 'data')->assertJsonPath('meta.per_page', 1);
     }
 
@@ -195,6 +200,8 @@ class StockMonitoringTest extends TestCase
         Http::preventStrayRequests();
         $this->fakeLimblox(['/instant/stock' => Http::response('', 503)]);
         $this->dispatchDue();
+        // Only one route for the numbers below.
+        SupplierSyncRun::whereIn('scope', ['group_payout', 'gamepass'])->delete();
 
         $trends = $this->getJson(self::URL.'/trends?range=24h')->assertStatus(200)->json('data');
 
@@ -249,7 +256,8 @@ class StockMonitoringTest extends TestCase
 
         $this->travel(61)->seconds();
         $this->postJson('/api/admin/suppliers/topix/refresh')->assertStatus(409)->assertJsonPath('error.code', 'SYNC_IN_PROGRESS');
-        Queue::assertPushed(SyncSupplierStockJob::class, 5);
+        // Four lists of Topix and three routes of LimbLox.
+        Queue::assertPushed(SyncSupplierStockJob::class, 7);
     }
 
     public function test_it_rejects_wrong_questions(): void

@@ -205,6 +205,7 @@ class AdminOrdersTest extends TestCase
                 'fulfillment_supplier' => null,
                 'fulfillment_ref' => null,
                 'fulfillment_request_ref' => null,
+                'gamepass_id' => null,
                 'pin' => null,
                 'fulfillment_attempts' => [],
                 'transactions' => [
