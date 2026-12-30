@@ -18,6 +18,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Reads what StockSyncService has saved, for the admin panel. It never asks a supplier.
@@ -229,8 +230,19 @@ class StockMonitorService
             'pool' => $pool === null ? null : [
                 ...$this->stock($pool, $supplier->code),
                 'low_stock' => config('inventory.limblox_low_stock'),
+                'group_payout_robux' => $this->groupStock(),
             ],
         ];
+    }
+
+    /**
+     * @return int|null null when it is not known. Redis gives a number back as a text
+     */
+    private function groupStock(): ?int
+    {
+        $robux = Cache::get(StockSyncService::GROUP_STOCK_KEY);
+
+        return $robux === null ? null : (int) $robux;
     }
 
     /**

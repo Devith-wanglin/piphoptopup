@@ -35,7 +35,7 @@ Route::middleware('throttle:60,1')->group(function (): void {
     Route::get('/packages', [PackageController::class, 'index']);
 });
 
-// Every open shop page asks each 30 seconds, and customers of one mobile carrier share an IP address. The answer is cached.
+// Every open shop page asks each 2 minutes, and customers of one mobile carrier share an IP address. The answer is cached.
 Route::get('/stock/roblox', LiveStockController::class)->middleware('throttle:300,1,live-stock');
 
 // These call other services or create data, so they allow less.

@@ -21,7 +21,7 @@ class LiveStockService
     private const int CACHE_SECONDS = 30;
 
     /**
-     * @return array{available_robux: int, status: string, updated_at: string|null, is_live: bool}
+     * @return array{available_robux: int, max_order_robux: int|null, status: string, updated_at: string|null, is_live: bool}
      */
     public function robux(): array
     {
@@ -29,7 +29,7 @@ class LiveStockService
     }
 
     /**
-     * @return array{available_robux: int, status: string, updated_at: string|null, is_live: bool}
+     * @return array{available_robux: int, max_order_robux: int|null, status: string, updated_at: string|null, is_live: bool}
      */
     private function read(): array
     {
@@ -40,6 +40,8 @@ class LiveStockService
 
         return [
             'available_robux' => $robux,
+            // One order can be smaller than the whole stock, because it comes from one seller.
+            'max_order_robux' => $pool?->max_per_order,
             'status' => match (true) {
                 $robux === 0 || $pool->stock_status === StockStatus::OutOfStock => 'out_of_stock',
                 $robux <= config('inventory.limblox_low_stock') => 'low_stock',

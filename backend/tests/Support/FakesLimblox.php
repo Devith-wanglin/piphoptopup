@@ -63,6 +63,7 @@ trait FakesLimblox
             '/balance' => Http::response($this->limbloxBalance()),
             '/instant/quote' => Http::response($this->limbloxQuote()),
             '/instant/stock' => Http::response($this->limbloxStock()),
+            '/stock' => Http::response($this->limbloxGroupStock()),
             '/orders/smart' => $this->limbloxAccepted(),
             ...$answers,
             '/orders/*' => $wildcard,
@@ -143,6 +144,25 @@ trait FakesLimblox
                 ['rate' => '5.80', 'availableRobux' => 9000, 'maxSingleOrderRobux' => 5000],
                 ['rate' => '6.00', 'availableRobux' => 5500, 'maxSingleOrderRobux' => 3000],
             ],
+            ...$changes,
+        ];
+    }
+
+    /**
+     * The real answer of 30 December 2026, when Instant Transfer was sold out.
+     *
+     * @param  array<string, mixed>  $changes
+     * @return array<string, mixed>
+     */
+    private function limbloxGroupStock(array $changes = []): array
+    {
+        return [
+            'asOf' => '2026-12-30T20:09:01.902Z',
+            'route' => 'group_payout',
+            'totalAvailableRobux' => 122426,
+            'maxSingleOrderRobux' => 50000,
+            'lowestRateUsdPer1k' => '6.75',
+            'levels' => [['rate' => '6.23', 'availableRobux' => 146, 'maxSingleOrderRobux' => 146, 'smallestMinimumRobux' => 100, 'listingCount' => 1]],
             ...$changes,
         ];
     }

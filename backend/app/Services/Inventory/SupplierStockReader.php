@@ -86,6 +86,14 @@ class SupplierStockReader
     }
 
     /**
+     * @throws SupplierException
+     */
+    public function groupStock(): int
+    {
+        return ServiceMode::isMock() ? 120_000 : $this->limblox->groupStock();
+    }
+
+    /**
      * Mock mode has no way to the internet. So that the admin panel has something to show, Topix lists all of our products.
      *
      * @return array<string, float>

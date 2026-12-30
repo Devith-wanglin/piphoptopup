@@ -69,13 +69,15 @@ class StockMonitoringTest extends TestCase
             ->assertJsonPath('data.suppliers.1.is_syncing', false)
             ->assertJsonPath('data.suppliers.1.pool.quantity', 0)
             ->assertJsonPath('data.suppliers.1.pool.low_stock', 5000)
+            ->assertJsonPath('data.suppliers.1.pool.group_payout_robux', 122426)
             ->assertJsonPath('data.suppliers.1.pool.is_stale', false);
 
         $this->travel(6)->minutes();
         $this->getJson(self::URL.'/summary')
             ->assertJsonPath('data.suppliers.0.health', 'HEALTHY')
             ->assertJsonPath('data.suppliers.1.health', 'UNKNOWN')
-            ->assertJsonPath('data.suppliers.1.pool.is_stale', true);
+            ->assertJsonPath('data.suppliers.1.pool.is_stale', true)
+            ->assertJsonPath('data.suppliers.1.pool.group_payout_robux', null);
     }
 
     /**

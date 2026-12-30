@@ -27,6 +27,11 @@ class LimbloxService
     private const int BALANCE_CACHE_SECONDS = 60;
 
     /**
+     * Nobody waits for this number, but the only queue worker does.
+     */
+    private const int GROUP_STOCK_TIMEOUT_SECONDS = 3;
+
+    /**
      * Answers that carry an error body the driver reads itself: it branches on `_tag` and `reason`.
      */
     private const array ORDER_ERROR_STATUSES = [400, 402, 404, 409, 422, 429];
@@ -90,6 +95,22 @@ class LimbloxService
             'lowest_rate_usd_per_1k' => $rate === null ? null : (string) $rate,
             'as_of' => $time,
         ];
+    }
+
+    /**
+     * The Robux for Group payout. We cannot sell them: Roblox pays only a recipient who has been in the group of the seller for
+     * 3 to 14 days. https://limblox.com/live adds them to its total, so an admin needs them to understand our own number.
+     *
+     * @throws SupplierException
+     */
+    public function groupStock(): int
+    {
+        $answer = $this->client->get(self::SUPPLIER, '/stock', timeout: self::GROUP_STOCK_TIMEOUT_SECONDS);
+        $total = $answer['totalAvailableRobux'] ?? null;
+
+        return ($answer['route'] ?? null) === 'group_payout' && is_int($total) && $total >= 0
+            ? $total
+            : throw new SupplierException("UNKNOWN: limblox did not return a group stock ({$this->client->errorText(self::SUPPLIER, $answer)}).");
     }
 
     /**

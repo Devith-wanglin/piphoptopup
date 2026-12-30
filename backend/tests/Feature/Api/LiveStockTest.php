@@ -46,6 +46,7 @@ class LiveStockTest extends TestCase
 
         $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
             'available_robux' => $quantity,
+            'max_order_robux' => 5000,
             'status' => $status,
             'updated_at' => now()->toIso8601ZuluString(),
             'is_live' => true,
@@ -71,6 +72,7 @@ class LiveStockTest extends TestCase
 
         $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
             'available_robux' => 0,
+            'max_order_robux' => null,
             'status' => 'out_of_stock',
             'updated_at' => null,
             'is_live' => false,
@@ -164,7 +166,7 @@ class LiveStockTest extends TestCase
     {
         SupplierProduct::updateOrCreate(
             ['supplier_id' => Supplier::where('code', 'limblox')->sole()->id, 'product_code' => 'instant_transfer'],
-            ['is_shared_pool' => true, 'quantity' => 9000, 'stock_status' => StockStatus::InStock, 'observed_at' => now(), ...$changes],
+            ['is_shared_pool' => true, 'quantity' => 9000, 'max_per_order' => 5000, 'stock_status' => StockStatus::InStock, 'observed_at' => now(), ...$changes],
         );
     }
 }

@@ -118,6 +118,21 @@ class ActionCenterTest extends TestCase
         $this->assertSame('2026-12-28T11:55:00Z', $issues[5]['detected_at']);
     }
 
+    /**
+     * The owner once took the old text for an error in our settings.
+     */
+    public function test_an_empty_pool_is_explained_and_needs_no_repair(): void
+    {
+        $this->alert();
+        $id = $this->getJson('/api/admin/action-center/issues')->assertStatus(200)->json('data.0.id');
+
+        $issue = $this->getJson("/api/admin/action-center/issues/{$id}")->assertStatus(200)->json('data');
+
+        $this->assertStringContainsString('Instant Transfer', $issue['description']);
+        $this->assertStringNotContainsString('instant_transfer', $issue['description']);
+        $this->assertStringContainsString('Group payout', $issue['next_step']);
+    }
+
     public function test_the_summary_counts_active_issues_by_severity_and_type(): void
     {
         $package = Package::where('primary_sku', 'MLBB-DIA-56')->sole();
