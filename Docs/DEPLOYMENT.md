@@ -27,7 +27,7 @@
 | | Minimum |
 |---|---|
 | CPU | 2 vCPU |
-| Memory | 4 GB. The containers may use about 3 GB together |
+| Memory | 4 GB. The containers may use about 3 GB together. Our own server has 1 CPU and 1 GB, see step 13 |
 | Disk | 40 GB SSD |
 | System | Ubuntu 24.04 LTS, or another Linux that runs Docker |
 | Place | Prefer Cambodia or Singapore, close to the customers |
@@ -248,7 +248,7 @@ dc logs --since 2m scheduler
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account. Do the same once with ABA Pay before customers can choose it: the money must arrive in the account of our merchant profile at PayWay.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
-- For Robux with Limblox, test the key first with a read-only line: `dc exec php curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. It shows the balance and the remaining daily budget. Then one small real order (`10` to `100` Robux) by the owner: the order becomes `completed` about 1 to 1.5 minutes after the payment, the Robux are in the Roblox account at once, and the admin chat gets `DELIVERED` with supplier `limblox`. A wrong key shows `INVALID_KEY` in the log and an alert `SupplierAccessDenied`.
+- For Robux with Limblox, test the key first with a read-only line: `dc exec php sh -c 'curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance'`. It shows the balance and the remaining daily budget. Then one small real order (`10` to `100` Robux) by the owner: the order becomes `completed` about 1 to 1.5 minutes after the payment, the Robux are in the Roblox account at once, and the admin chat gets `DELIVERED` with supplier `limblox`. A wrong key shows `INVALID_KEY` in the log and an alert `SupplierAccessDenied`.
 - The admin chat must get two messages about this order: `PAID` and `DELIVERED`.
 
 ---
@@ -437,6 +437,31 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
 | Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503", "AnajakPay could not be reached" and "PayWay could not be reached" mean that the gateway is down. The app asks again for 24 hours. A payment that AnajakPay or PayWay reports more than 15 minutes after the expiry goes to manual review |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found". Nobody sends a failed alert again by itself: repair the cause, then `queue:retry`. After an outage of Redis, also look for `supplier.late_delivery`, `supplier.late_acceptance` and `topix.report` in the log, because such an alert may never have been queued |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
+
+---
+
+## 13. Our Server: 1 CPU and 1 GB
+
+Production runs on a small server with Ubuntu 26.04 and 2 GB of swap. The shop needs about 370 MB of its memory. This is different from the steps above:
+
+| What | Difference |
+|---|---|
+| Project folder | `/var/www/piphoptopup`. It belongs to the user `deploy` |
+| `docker/docker-compose.small.yml` | Less memory for MySQL and PHP, and less than 1 CPU for `php`. Without it, Docker does not start `php` on this server |
+| `scripts/server/setup.sh` | Run it as root, instead of the cron jobs in steps 5 and 9. It makes the user `deploy`, the command `dc`, the nightly backup and the renewal of the certificate |
+| `scripts/server/ssh-keys-only.sh` | Run it as root after your first login as `deploy`. From then on, only SSH keys open the server |
+| `dc` | A command that works in every folder, instead of the alias in step 4 |
+| `topup-backup` | Runs every night. The backup is encrypted with `APP_KEY`, stays on the server for 14 days, and goes to the admin chat in Telegram, which takes files up to 50 MB. When it fails, the chat gets a message. The first lines of the script say how to open a backup |
+
+**Update,** as `deploy`:
+```bash
+cd /var/www/piphoptopup && git pull
+topup-backup
+dc build php && dc build nginx   # one after the other, to save memory
+dc run --rm php php artisan migrate --force
+dc up -d
+```
+When a file in `scripts/server` has changed, run `setup.sh` again as root.
 
 ---
 

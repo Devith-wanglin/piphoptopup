@@ -1,0 +1,2 @@
+#!/bin/sh
+cd /var/www/piphoptopup/docker && exec docker compose --env-file ../.env.production -f docker-compose.prod.yml -f docker-compose.small.yml "$@"

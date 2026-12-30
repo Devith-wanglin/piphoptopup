@@ -260,8 +260,10 @@ project/
 │   ├── docker-compose.yml            # Development in mock mode, no real services
 │   ├── docker-compose.live.yml       # Development computer with real services and real money
 │   ├── check-compose.php             # CI: fails when mock mode could reach a real service
-│   └── docker-compose.prod.yml       # Production
+│   ├── docker-compose.prod.yml       # Production
+│   └── docker-compose.small.yml      # Added to it on our server with 1 CPU and 1 GB
 │
+├── scripts/server/                   # Setup, backup and SSH of our server (DEPLOYMENT.md, step 13)
 ├── .env.production.example           # Every production setting, without secrets
 │
 ├── docs/
