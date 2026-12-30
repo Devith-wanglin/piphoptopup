@@ -7,6 +7,8 @@
 #   gunzip -c backup.sql.gz | dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"'
 set -euo pipefail
 umask 077
+# setup.sh starts this in a folder that deploy must not read, and find cannot go back there.
+cd /
 PATH=/usr/local/bin:/usr/bin:/bin
 settings=/var/www/piphoptopup/.env.production
 dir=$HOME/backups
