@@ -27,10 +27,11 @@ export default function SuppliersPage() {
   return (
     <>
       <h1 className="text-2xl font-bold">{kmAdmin.nav.suppliers}</h1>
+      {message && <Alert tone="success">{message}</Alert>}
       {suppliers ? (
         <div className="grid items-start gap-4 md:grid-cols-2">
           {suppliers.map((supplier) => (
-            <SupplierCard key={supplier.code} supplier={supplier} />
+            <SupplierCard key={supplier.code} supplier={supplier} onSaved={handleSaved} />
           ))}
         </div>
       ) : (
@@ -39,7 +40,6 @@ export default function SuppliersPage() {
       <h2 className="font-bold">{kmAdmin.suppliers.mappings}</h2>
       <p className="max-w-3xl text-sm text-muted-foreground">{kmAdmin.suppliers.mappingsHint}</p>
       <MappingFilters query={query} onApply={setSearchParams} />
-      {message && <Alert tone="success">{message}</Alert>}
       <MappingResults
         key={query}
         query={query}

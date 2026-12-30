@@ -45,6 +45,22 @@ describe('admin menu', () => {
     expect(screen.queryByRole('link', { name: `${kmAdmin.nav.alerts} ${kmAdmin.alerts.badge(0)}` })).toBeNull();
   });
 
+  it('warns on every page while the balance at a supplier is low', async () => {
+    const summary = (lowBalances) => ok({ data: { open: 1, acknowledged: 0, critical_open: 0, low_balances: lowBalances } });
+    openAdmin('/admin/orders', {
+      ...ANSWERS,
+      'GET /alerts/summary': [summary([{ code: 'topix', name: 'Topix', balance_usd: '4.12', low_balance_usd: '5.00' }])],
+    });
+
+    await screen.findByText(kmAdmin.balance.warning('Topix', '$4.12', '$5.00'));
+    expect(screen.getByRole('link', { name: kmAdmin.balance.open }).getAttribute('href')).toBe('/admin/suppliers');
+    cleanup();
+
+    openAdmin('/admin/orders', { ...ANSWERS, 'GET /alerts/summary': [summary([])] });
+    await screen.findByRole('link', { name: `${kmAdmin.nav.alerts} ${kmAdmin.alerts.badge(1)}` });
+    expect(screen.queryByRole('link', { name: kmAdmin.balance.open })).toBeNull();
+  });
+
   it('shows the number of actionable issues on Action Center, and nothing at zero', async () => {
     const summary = (active) =>
       ok({ data: { active, open: active, acknowledged: 0, by_severity: { CRITICAL: active, HIGH: 0, MEDIUM: 0, LOW: 0 }, by_item_type: { alert: active, order: 0 }, by_type: {} } });

@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
@@ -112,21 +112,32 @@ describe('stock monitoring', () => {
     card('LimbLox').getByText(TEXTS.apiHealth(TEXTS.healths.HEALTHY));
     card('LimbLox').getByText(TEXTS.statuses.OUT_OF_STOCK);
     card('LimbLox').getByText('0 Robux');
-    card('LimbLox').getByText(TEXTS.marketPool);
+    card('LimbLox').getByText('Instant Transfer');
     card('LimbLox').getByText(TEXTS.marketPoolHint('5,000 Robux'));
     expect(card('Topix').getByText(TEXTS.statuses.UNKNOWN).nextSibling.textContent).toBe('135');
     expect(screen.queryByText(TEXTS.notAutomatic)).toBeNull();
   });
 
-  it('names the Robux of the other route, so that nobody takes them for our stock', async () => {
-    const { groupPayout } = TEXTS;
-    await open({ 'GET /inventory/summary': [summary({ pool: { ...POOL, status: 'OUT_OF_STOCK', quantity: 0, group_payout_robux: 122426 } })] });
-    card('LimbLox').getByText('0 Robux');
-    card('LimbLox').getByText(groupPayout('122,426 Robux'));
-    cleanup();
+  it('shows the stock of every route apart, and which one is stopped', async () => {
+    const pool = (route, name, changes) => ({ ...POOL, route, name, is_paused: false, ...changes });
+    await open({
+      'GET /inventory/summary': [
+        summary({
+          pools: [
+            pool('instant_transfer', 'Instant Transfer', { status: 'OUT_OF_STOCK', quantity: 0, max_per_order: 0, cost_usd: null }),
+            pool('group_payout', 'Group Payout', { quantity: 122426, max_per_order: 50000, cost_usd: '8.0000', is_paused: true }),
+            pool('gamepass', 'Gamepass', { quantity: null, max_per_order: 14206, cost_usd: '8.5700' }),
+          ],
+        }),
+      ],
+    });
 
-    await open({ 'GET /inventory/summary': [summary({ pool: { ...POOL, group_payout_robux: null } })] });
-    expect(card('LimbLox').queryByText(/Group payout/)).toBeNull();
+    card('LimbLox').getByText('0 Robux');
+    card('LimbLox').getByText('122,426 Robux');
+    card('LimbLox').getByText(TEXTS.noQuantity);
+    card('LimbLox').getByText(`${TEXTS.maxPerOrder('14,206 Robux')} · ${TEXTS.poolCost('$8.57')}`);
+    expect(card('LimbLox').getAllByText(kmAdmin.packages.paused)).toHaveLength(1);
+    expect(card('LimbLox').getByText(kmAdmin.packages.paused).closest('p').textContent).toContain('Group Payout');
   });
 
   it('loads the cards again every minute, but not while nobody sees the page', async () => {

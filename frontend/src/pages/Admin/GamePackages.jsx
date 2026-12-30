@@ -10,11 +10,10 @@ import { getGameName } from '../../utils/games';
 import LimbloxStock from './LimbloxStock';
 import PackageFormModal from './PackageFormModal';
 import PackageTable from './PackageTable';
-import RobuxSale from './RobuxSale';
 
 export default function GamePackages({ gameSlug }) {
   const loadPackages = useCallback(() => listPackages(gameSlug), [gameSlug]);
-  const { data, error, isLoading, reload } = useFetch(loadPackages);
+  const { data, error, isLoading, reload, refresh } = useFetch(loadPackages);
   // Closed: null. New package: {}. Edit: the package.
   const [openPackage, setOpenPackage] = useState(null);
   const [message, setMessage] = useState(null);
@@ -38,15 +37,12 @@ export default function GamePackages({ gameSlug }) {
           {kmAdmin.packages.create}
         </Button>
       </div>
-      {gameSlug === 'roblox' && <LimbloxStock />}
+      {gameSlug === 'roblox' && <LimbloxStock onChanged={refresh} />}
       {message && <Alert tone="success">{message}</Alert>}
       {!data && <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />}
-      {data && gameSlug === 'roblox' && (
-        <RobuxSale isPaused={data.game.robux_paused} packages={data.data} onSaved={handleSaved} />
-      )}
       {data?.data.length === 0 && <EmptyState>{kmAdmin.packages.none}</EmptyState>}
       {data?.data.length > 0 && (
-        <PackageTable packages={data.data} isRobuxPaused={data.game.robux_paused} onEdit={handleOpen} />
+        <PackageTable packages={data.data} pausedRoutes={data.game.paused_routes ?? []} onEdit={handleOpen} />
       )}
       {openPackage && (
         <PackageFormModal

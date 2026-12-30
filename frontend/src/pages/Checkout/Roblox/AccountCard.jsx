@@ -7,9 +7,9 @@ import RobloxAvatar from './RobloxAvatar';
 
 /**
  * The account that the customer has to recognize. Roblox does not tell us whether it is a Kids, Select or unchecked
- * account, so the last line asks the customer to look.
+ * account, so the last line asks the customer to look. That only counts for Instant Transfer.
  */
-export default function AccountCard({ account, ref }) {
+export default function AccountCard({ account, isInstant, ref }) {
   const badgeId = useId();
   const details = [
     ['User ID', account.userId],
@@ -41,9 +41,9 @@ export default function AccountCard({ account, ref }) {
       </div>
       <Badge id={badgeId} variant="success" className="justify-start rounded-lg py-1 text-sm">
         <CheckIcon aria-hidden="true" strokeWidth={3} />
-        <span className="text-balance">{km.robloxAccount.valid}</span>
+        <span className="text-balance">{isInstant ? km.robloxAccount.valid : km.robloxAccount.found}</span>
       </Badge>
-      <p className="text-xs text-muted-foreground">{km.robloxAccount.kindUnknown}</p>
+      {isInstant && <p className="text-xs text-muted-foreground">{km.robloxAccount.kindUnknown}</p>}
     </div>
   );
 }

@@ -2,12 +2,14 @@ import { MenuIcon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { getActionCenterSummary } from '../../api/admin/actionCenter';
 import { getAlertSummary } from '../../api/admin/alerts';
-import { Navigate, Outlet, useLocation } from 'react-router-dom';
+import { Link, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import useAdminSession from '../../hooks/useAdminSession';
 import useRobloxLiveStock, { ADMIN_POLL_MS } from '../../hooks/useRobloxLiveStock';
+import Alert from '../../components/Alert';
 import kmAdmin from '../../locales/kmAdmin';
+import { formatUsd } from '../../utils/format';
 import AdminNav from './AdminNav';
 import LimbloxIndicator from './LimbloxIndicator';
 
@@ -20,6 +22,7 @@ export default function AdminLayout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [alertCount, setAlertCount] = useState(0);
   const [actionCount, setActionCount] = useState(0);
+  const [lowBalances, setLowBalances] = useState([]);
   const { stock, reload: reloadStock } = useRobloxLiveStock(Boolean(session), ADMIN_POLL_MS);
 
   useEffect(() => {
@@ -36,6 +39,7 @@ export default function AdminLayout() {
         .then((summary) => {
           if (isCurrent) {
             setAlertCount(Number(summary?.open) || 0);
+            setLowBalances(summary?.low_balances ?? []);
           }
         })
         .catch(() => {});
@@ -86,6 +90,16 @@ export default function AdminLayout() {
           <LimbloxIndicator stock={stock} className="ml-auto shrink-0 flex-col items-end [&_time]:hidden" />
         </header>
         <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
+          {lowBalances.length > 0 && (
+            <Alert tone="warning">
+              {lowBalances.map(({ code, name, balance_usd: balance, low_balance_usd: limit }) => (
+                <p key={code}>{kmAdmin.balance.warning(name, formatUsd(balance), formatUsd(limit))}</p>
+              ))}
+              <Link to="/admin/suppliers" className="font-semibold underline underline-offset-4">
+                {kmAdmin.balance.open}
+              </Link>
+            </Alert>
+          )}
           <Outlet context={{ stock, reloadStock }} />
         </main>
       </div>
