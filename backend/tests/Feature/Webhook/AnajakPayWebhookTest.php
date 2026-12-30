@@ -82,7 +82,23 @@ class AnajakPayWebhookTest extends TestCase
         $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
 
         $this->artisan('payments:poll-pending');
-        $this->assertSame(OrderStatus::Paid, $this->order->fresh()->status);
+        // Found, but too late to be delivered without an admin.
+        $this->assertSame(OrderStatus::ManualReview, $this->order->fresh()->status);
+    }
+
+    /**
+     * While the scheduler is down, nobody marks an order as expired.
+     */
+    public function test_a_late_report_about_an_order_that_is_still_pending_goes_to_an_admin(): void
+    {
+        $this->fakeAnajakPay($this->paymentIs('success'));
+        $this->travelTo($this->order->expires_at->addMinutes(16));
+
+        $this->sendAnajakPayWebhook()->assertStatus(200);
+
+        $order = $this->order->fresh();
+        $this->assertSame([OrderStatus::ManualReview, 'late_payment'], [$order->status, $order->failure_reason]);
+        Queue::assertNotPushed(FulfillOrderJob::class);
     }
 
     /**

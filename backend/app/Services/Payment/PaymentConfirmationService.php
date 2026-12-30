@@ -12,6 +12,7 @@ use App\Models\Order;
 use App\Models\Transaction;
 use App\Services\Orders\OrderNotificationService;
 use App\Services\Orders\OrderService;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
@@ -22,11 +23,24 @@ class PaymentConfirmationService
 {
     public const array CURRENCIES = ['USD', 'KHR'];
 
+    private const int FOUND_IN_TIME_MINUTES = 15;
+
     public function __construct(
         private readonly PaymentAlertService $alerts,
         private readonly PaymentMismatchService $mismatches,
         private readonly OrderNotificationService $notifications,
     ) {}
+
+    /**
+     * For a gateway that does not say when the customer paid. An expired QR takes no money, so a payment that is found soon
+     * after the expiry was made in time. One that is found later counts as late, and an admin decides.
+     */
+    public static function assumedPaidAt(Order $order): CarbonInterface
+    {
+        return now()->subMinutes(self::FOUND_IN_TIME_MINUTES)->greaterThan($order->expires_at)
+            ? now()
+            : now()->min($order->expires_at);
+    }
 
     /**
      * Record a payment that the gateway confirmed. Every payment for a known order is stored.
@@ -102,7 +116,10 @@ class PaymentConfirmationService
         }
 
         return match ($order->status) {
-            OrderStatus::PendingPayment => $this->recordPayment($order, $payload, $raw),
+            // Nobody has marked the order as expired yet, for example while the scheduler was down.
+            OrderStatus::PendingPayment => $this->wasPaidAfterItExpired($order, $payload)
+                ? $this->recordLatePayment($order, $payload, $raw)
+                : $this->recordPayment($order, $payload, $raw),
             OrderStatus::Failed, OrderStatus::ManualReview => $this->recordLatePayment($order, $payload, $raw),
             OrderStatus::Paid, OrderStatus::Processing, OrderStatus::Completed => $this->recordDuplicatePayment(
                 $order,
@@ -123,6 +140,14 @@ class PaymentConfirmationService
         return $order->status === OrderStatus::Failed
             && $order->failure_reason === OrderService::REASON_PAYMENT_EXPIRED
             && ($payload['paid_at'] ?? null)?->lessThanOrEqualTo($order->expires_at) === true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     */
+    private function wasPaidAfterItExpired(Order $order, array $payload): bool
+    {
+        return ($payload['paid_at'] ?? null)?->greaterThan($order->expires_at) === true;
     }
 
     /**

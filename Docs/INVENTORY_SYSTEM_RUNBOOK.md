@@ -65,7 +65,7 @@ Run the steps in order. After each step verify the result before changing the ne
    dc build
    dc run --rm php php artisan migrate --force
    dc up -d
-   curl -s https://topupkh.com/healthz
+   curl -s https://api.piphoptopup.com.de/healthz
    ```
 4. On a database from before 29 December 2026, run once:
    ```bash
@@ -170,7 +170,7 @@ Rollback: set `INVENTORY_ROUTING_ENABLED=false` and run `dc up -d`. New approval
 
 | Check | Command / page | Expected |
 |---|---|---|
-| Health | `curl -s https://topupkh.com/healthz` | 200, database and Redis `ok` |
+| Health | `curl -s https://api.piphoptopup.com.de/healthz` | 200, database and Redis `ok` |
 | Containers | `dc ps` | All running; `mysql`, `redis`, `php`, `nginx` healthy |
 | Queue failures | `dc exec php php artisan queue:failed` | Empty, or only understood failures with a recovery note |
 | Scheduler / queue logs | `dc logs --since 10m scheduler`; `dc logs --tail 50 queue` | No repeated errors; payments and Topix polls running |

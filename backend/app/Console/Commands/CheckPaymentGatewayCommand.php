@@ -21,6 +21,15 @@ class CheckPaymentGatewayCommand extends Command
 
     public function handle(BakongService $bakong): int
     {
+        // Not a problem of the gateway, so no admin gets an alert about it.
+        $problem = $this->option('aba') ? $bakong->payWayProblem() : null;
+
+        if ($problem !== null) {
+            $this->error("Failed: {$problem}");
+
+            return self::FAILURE;
+        }
+
         $order = new Order([
             'order_number' => 'TKH-GATEWAY-CHECK',
             'payment_method' => $bakong->paymentMethod($this->option('aba') ? PaymentMethod::AbaKhqr : PaymentMethod::BakongKhqr),

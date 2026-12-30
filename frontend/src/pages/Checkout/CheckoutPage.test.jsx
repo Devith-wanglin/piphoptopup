@@ -859,6 +859,32 @@ describe('payment', () => {
     screen.getByRole('timer');
   });
 
+  it('opens the ABA app with the link of an ABA Pay order, and still draws the QR', async () => {
+    const deeplink = 'abamobilebank://ababank.com?type=payway&qrcode=MOCK-KHQR';
+    const payment = { ...ORDER.payment, method: 'aba_khqr', deeplink_url: deeplink };
+    answers[ORDER_URL] = [ok({ data: { ...ORDER, public_token: undefined, payment } })];
+    await openSavedOrder({ ...ORDER, payment });
+
+    expect(screen.getByRole('link', { name: km.abaPay.openApp }).getAttribute('href')).toBe(deeplink);
+    screen.getByText(km.abaPay.samePhoneWithApp);
+    expect(screen.queryByText(km.abaPay.samePhone)).toBeNull();
+    screen.getByTitle(km.payment.qr);
+  });
+
+  it.each([
+    ['ABA Pay without a link', 'aba_khqr', null],
+    ['a Bakong KHQR', 'bakong', 'https://link.test/pay'],
+    ['a Bakong KHQR of AnajakPay', 'anajakpay', 'https://link.test/pay'],
+  ])('has no button for the ABA app with %s', async (_, method, deeplink) => {
+    const payment = { ...ORDER.payment, method, deeplink_url: deeplink };
+    answers[ORDER_URL] = [ok({ data: { ...ORDER, public_token: undefined, payment } })];
+    await openSavedOrder({ ...ORDER, payment });
+
+    screen.getByTitle(km.payment.qr);
+    expect(screen.queryByRole('link', { name: km.abaPay.openApp })).toBeNull();
+    screen.getByText(method === 'aba_khqr' ? km.abaPay.samePhone : km.payment.samePhone);
+  });
+
   it('starts over when the saved order has no token', async () => {
     await openSavedOrder({ ...ORDER, public_token: undefined });
 

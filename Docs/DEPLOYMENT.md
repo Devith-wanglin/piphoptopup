@@ -3,9 +3,11 @@
 > One Linux server, Docker, HTTPS. Follow the steps from top to bottom.
 > Nothing here deploys by itself. The files are only prepared.
 
+**Two places:** the shop is on Vercel (`piphoptopup.com.de` and `www`). This server has the API and the admin panel (`api.piphoptopup.com.de`). In this guide, `<domain>` is the domain of this server.
+
 **Before you start:** read the launch blockers in `PRD-Phase1-MLBB.md`. The most important one: the player lookup and the delivery need a real supplier. This guide uses Topix, which has MLBB, Free Fire and Robux. Robux Send can also come from Limblox (`ROBLOX_SUPPLIER_DRIVER=limblox`); see `Docs/integrations/limblox/09-topix-to-limblox-migration-plan.md` before you set it. In production the mock drivers are refused, so without the settings of a supplier the site opens, but every player check answers 503.
 
-**Payments:** `BAKONG_DRIVER=real` asks the Bakong Open API. `BAKONG_DRIVER=anajakpay` uses AnajakPay instead (`API-CONTRACT.md` Section 4.4), which nobody has tested with a real payment yet. Some parts of `PRD-Phase1-MLBB.md` still describe the old plan (`BAKONG_DRIVER=bakong`). For the server, this guide is right.
+**Payments:** `BAKONG_DRIVER=real` asks the Bakong Open API. `BAKONG_DRIVER=anajakpay` uses AnajakPay instead (`API-CONTRACT.md` Section 4.4). Production uses AnajakPay, and ABA Pay is off. Some parts of `PRD-Phase1-MLBB.md` still describe the old plan (`BAKONG_DRIVER=bakong`). For the server, this guide is right.
 
 | File | Purpose |
 |---|---|
@@ -70,17 +72,20 @@ ufw enable
 
 ## 3. Domain and DNS
 
-At your domain company, create one record:
+At your domain company, create these records. At Cloudflare, set all of them to "DNS only".
 
 | Type | Name | Value |
 |---|---|---|
-| `A` | `@` (or a subdomain such as `shop`) | The IPv4 address of the server |
+| `A` | `api` | The IPv4 address of the server |
+| What Vercel shows | `@` and `www` | The shop on Vercel |
 
 Wait until it works. This must print the address of the server:
 ```bash
-getent hosts topupkh.com
+getent hosts api.piphoptopup.com.de
 ```
 Do not create an `AAAA` record (IPv6). Docker passes IPv6 visitors on with its own address, so all of them would share one rate limit.
+
+**The shop on Vercel:** Root Directory `frontend`, and the environment variables `VITE_API_BASE_URL=https://api.piphoptopup.com.de/api` and `VITE_SUPPORT_URL`. They are built into the pages, so a change needs a new deployment. `frontend/vercel.json` opens the app for every address and sends the same security headers as Nginx here. Its CSP names the domain of the API: without it, the browser blocks every request of the shop.
 
 ---
 
@@ -103,27 +108,33 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 
 | Key | Value |
 |---|---|
-| `DOMAIN`, `APP_URL` | `topupkh.com` and `https://topupkh.com` |
+| `DOMAIN`, `APP_URL` | `api.piphoptopup.com.de` and `https://api.piphoptopup.com.de` |
+| `SERVICE_MODE` | Leave `live`. With `mock`, the app does not start next to a real driver |
+| `SANCTUM_STATEFUL_DOMAINS`, `CORS_ALLOWED_ORIGINS`, `SESSION_DOMAIN` | Leave the domains of the shop as they are in the template. Without the first two, the shop cannot log in or read the API. Without `SESSION_DOMAIN`, every order answers 419 |
 | `APP_KEY` | Keep a copy in your password manager. Encrypted data, such as gift card codes, cannot be read without it |
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
 | `QUEUE_CONNECTION`, `CACHE_STORE` | Leave both `redis`. They must be paired: the cache remembers which alerts are in the queue. With the queue in the database and the cache in Redis, a crash can lose an alert about a paid order, and nobody hears about it |
-| `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
+| `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link. The shop on Vercel needs it too |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
-| `ANAJAKPAY_ABA_ACCOUNT_ID`, `ANAJAKPAY_ABA_MERCHANT_ID` | Only for ABA Pay, together with the two keys of AnajakPay. Read `API-CONTRACT.md` Section 4.4 first. While the account is empty, customers can only choose the Bakong KHQR |
-| `ANAJAKPAY_ABA_PROFILE_ID`, `ANAJAKPAY_ABA_SECRET_KEY` | Only when ABA Pay has a profile of its own at AnajakPay |
+| `ABA_DRIVER` | `payway` for ABA Pay, or empty to turn it off. Read `API-CONTRACT.md` Section 4.6 first: no payment was made yet |
+| `PAYWAY_BASE_URL` | Leave `https://checkout.payway.com.kh`. With the sandbox, production does not offer ABA Pay |
+| `PAYWAY_MERCHANT_ID`, `PAYWAY_API_KEY` | From ABA Bank, for the real address. Those of the sandbox are other ones. While one is empty, customers can only choose the Bakong KHQR |
+| `PAYWAY_CALLBACK_URL`, `PAYWAY_SUCCESS_URL` | `https://<domain>/api/webhooks/payway` and `https://piphoptopup.com.de/orders` |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
-| `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. Leave `topix` until the migration plan of `Docs/integrations/limblox/09` says otherwise. Empty means `SUPPLIER_DRIVER` |
+| `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. The template has `limblox`, together with `ROBLOX_LOOKUP_DRIVER=roblox`. See the migration plan in `Docs/integrations/limblox/09`. Empty means `SUPPLIER_DRIVER` |
 | `ROBLOX_LOOKUP_DRIVER` | `topix` with Topix. Set `roblox` together with `ROBLOX_SUPPLIER_DRIVER=limblox`: Limblox checks the recipient with a quote before the payment |
 | `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` | Only for Limblox. Default address `https://limblox.com/api/v1`. The key stays on the server. Do not send an `Origin` header to Limblox |
 | `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | Without them, every alert fails and nobody hears about paid orders with a problem |
 | `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` sends a message for every paid and every delivered order. A failed delivery is always reported |
 
-**In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
+**In the Config tab at Topix,** enter the domain of `TOPIX_ORIGIN`, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
 
 **In the portal of AnajakPay,** enter this webhook address: `https://<domain>/api/webhooks/anajakpay`. Without it, payments are still found, but a customer who has closed the page waits up to 10 seconds longer.
+
+**For ABA Pay, ask ABA PayWay** (checklist: [aba-payway-onboarding.md](aba-payway-onboarding.md)) to put the domain of both `PAYWAY_*_URL` addresses into the whitelist of the merchant profile, and to enable ABA Pay with the link to the app (`abapay_khqr_deeplink`). Without that, PayWay refuses every payment: code 6 or 81 for the domain, code 23 for the payment option.
 
 **On the Developer page of Limblox** (only with `ROBLOX_SUPPLIER_DRIVER=limblox`), create a webhook endpoint for `https://<domain>/api/webhooks/limblox` with the five order events, and put its signing secret into `LIMBLOX_WEBHOOK_SECRET`. Without the webhook, results still arrive, about a minute after the payment.
 
@@ -146,7 +157,7 @@ When a required value is missing, this command names it.
 Nginx does not start without a certificate, so get it first. Port 80 must be free, and the DNS record from step 3 must work.
 ```bash
 dc run --rm -p 80:80 certbot certonly --standalone \
-  -d topupkh.com --email you@example.com --agree-tos --no-eff-email
+  -d api.piphoptopup.com.de --email you@example.com --agree-tos --no-eff-email
 ```
 Try it with `--dry-run` first. Let's Encrypt blocks a domain for some time after too many failed tries.
 
@@ -194,8 +205,14 @@ dc exec php php artisan db:seed --class=TopixPackageSeeder --force
 ```
 You can run it again when Topix has new products. It keeps your prices, what you have switched off stays off, and a paused sale stays paused. After an update from a version before 25 December 2026, run it once: it also adds the Roblox gift cards. While `ROBLOX_SUPPLIER_DRIVER` is `limblox`, the seeder leaves `robux_viaid` packages as they are.
 
+**Robux Send with Limblox:** so a new database has no `robux_viaid` package, and customers read that Robux are out of stock. Add them once with the list of Topix. Limblox still delivers them:
+```bash
+dc run --rm -e ROBLOX_SUPPLIER_DRIVER=topix php php artisan db:seed --class=TopixPackageSeeder --force
+```
+The prices are those of Topix plus `SUPPLIER_MARKUP_PERCENT`, so compare them with Limblox at once. An order is refused before the payment when the quote of Limblox is above the sell price.
+
 **Right after the first start**
-1. Log in at `https://<domain>/admin`.
+1. Log in at `https://<domain>/admin`. The admin panel also opens on the domain of the shop, but a trusted device is only remembered here.
 2. Check the names and prices of the packages, and switch off what you do not want to sell. If you do not sell Robux yet, press `ផ្អាកលក់` on `/admin/packages?game=roblox`. Read "Robux Send" in `PRD-Phase3-Roblox.md` first.
 3. Remove the value of `ADMIN_INITIAL_PASSWORD` from `.env.production` and run `dc up -d`.
 4. To change the admin password, see "First admin in production" in `ARCHITECTURE.md` Section 11. Open the console with `dc exec php php artisan tinker`.
@@ -205,11 +222,15 @@ You can run it again when Topix has new products. It keeps your prices, what you
 ## 7. Check Before You Open the Shop
 
 ```bash
-curl -s https://topupkh.com/healthz
+curl -s https://api.piphoptopup.com.de/healthz
 # {"status":"ok","checks":{"database":"ok","redis":"ok"}}
 
-curl -sI http://topupkh.com | head -3          # 301 to https
-curl -sI https://topupkh.com/admin/orders      # 200, with Strict-Transport-Security
+curl -sI http://api.piphoptopup.com.de | head -3          # 301 to https
+curl -sI https://api.piphoptopup.com.de/admin/orders      # 200, with Strict-Transport-Security
+
+# The shop may read the API, and it can read its CSRF token. This must print three lines
+curl -si -H 'Origin: https://www.piphoptopup.com.de' https://api.piphoptopup.com.de/sanctum/csrf-cookie \
+  | grep -ioE 'access-control-allow-origin: https://www.*|XSRF-TOKEN|domain=\.piphoptopup\.com\.de' | sort -u
 
 # Payments: asks about a new, unpaid QR. It costs nothing and saves nothing here.
 # AnajakPay lists it as an open payment of 0.03 USD, which nobody pays
@@ -222,10 +243,10 @@ dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zon
 dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real` or `OK: driver anajakpay`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
-- For ABA Pay, run `payments:check-gateway --aba`. While the two `ANAJAKPAY_ABA_*` settings are empty or wrong, it fails and says which account, and then which merchant number, is in the QR. Compare both with your own ABA merchant account before you enter them. It must end with `OK: driver aba_khqr`.
+- For ABA Pay, run `payments:check-gateway --aba`. It must end with `OK: driver payway`. "PAYWAY_MERCHANT_ID is not set" or "PAYWAY_API_KEY is not set" means that ABA Pay is off and customers can only choose the Bakong KHQR. That is right until ABA Bank has sent the keys. "Wrong hash" means that the key does not belong to `PAYWAY_MERCHANT_ID` or to this address. PayWay gets an open payment of 0.03 USD, which nobody pays.
 - For AnajakPay, "Merchant Profile Not Found" means that `ANAJAKPAY_API_KEY` is not the Profile ID. "BAKONG_ACCOUNT_ID is another account" means that customers would pay into another account than the one in `.env.production`: correct one of the two.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
-- Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
+- Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account. Do the same once with ABA Pay before customers can choose it: the money must arrive in the account of our merchant profile at PayWay.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
 - For Robux with Limblox, test the key first with a read-only line: `dc exec php curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. It shows the balance and the remaining daily budget. Then one small real order (`10` to `100` Robux) by the owner: the order becomes `completed` about 1 to 1.5 minutes after the payment, the Robux are in the Roblox account at once, and the admin chat gets `DELIVERED` with supplier `limblox`. A wrong key shows `INVALID_KEY` in the log and an alert `SupplierAccessDenied`.
 - The admin chat must get two messages about this order: `PAID` and `DELIVERED`.
@@ -346,7 +367,7 @@ cd docker
 dc build
 dc run --rm php php artisan migrate --force
 dc up -d
-curl -s https://topupkh.com/healthz
+curl -s https://api.piphoptopup.com.de/healthz
 ```
 
 **Inventory System flags and safe rollout order (Phases 3–7)**
@@ -381,12 +402,15 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
   4. Set `INVENTORY_ROUTING_ENABLED=true` in `.env.production` and run `dc up -d`; the owner signs in again with a 2FA code. Roll back with `false`.
   Trusted devices of admins need the migration `trusted_devices` and no setting. The owner must enter a 2FA code at the login to route orders, also on a trusted device.
   No automatic failover exists. A decision that is `reconciliation_required` means the supplier may have the order: check the supplier portal before anything else; the app does not retry it.
+- ABA Pay with ABA PayWay (30 December 2026) needs the migration for `orders.payment_deeplink`, which `migrate --force` runs, and the settings `ABA_DRIVER` and `PAYWAY_*`. Without the settings, customers can only choose the Bakong KHQR. The settings `ANAJAKPAY_ABA_*` are not read any more, so remove them.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
 
 **Back to the version before:** `git checkout <old commit>`, then `dc build && dc up -d`. The old code must still work with the new tables. If it does not, restore the backup from before the update.
 
 **Change a setting:** edit `.env.production`, then run `dc up -d`. It starts the containers again that use the setting. `VITE_SUPPORT_URL` is built into the pages and needs `dc build nginx` first.
+
+**Stop new orders at once:** set `BAKONG_DRIVER=mock` and run `dc up -d`. New orders answer 503, and open orders are still checked and delivered. Never use `SERVICE_MODE=mock` for this: the app would not start, and customers who have paid would get nothing.
 
 ---
 
@@ -397,17 +421,20 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
 | `nginx` restarts again and again | `dc logs nginx`. Usually the certificate is missing (step 5), or `DOMAIN` is not the name in the certificate |
 | "Set DOMAIN in .env.production" | The option `--env-file ../.env.production` is missing. Use the alias `dc` |
 | 502 Bad Gateway | `dc ps php` and `dc logs php` |
+| The shop shows no games | `VITE_API_BASE_URL` is missing on Vercel, or the domain of the shop is not in `CORS_ALLOWED_ORIGINS`. Run the check of the shop in step 7 |
+| Every order on the shop answers 419 | `SESSION_DOMAIN` is not `.piphoptopup.com.de` |
 | Every player check answers 503 | The lookup driver is `mock`, or a setting of the supplier is missing or wrong. Run `topix:check` |
 | Only the check of Roblox accounts answers 503, for a moment | Roblox allows about 30 new accounts per minute for one server. It works again in the next minute |
-| Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: run `TopixPackageSeeder` |
+| Customers read that Robux are out of stock | Somebody has paused the sale, or no `robux_viaid:` package is active. Press `បើកលក់វិញ` on `/admin/packages?game=roblox`. Without this button, there is no package yet: see "Robux Send with Limblox" in step 6 |
 | New orders answer 503 `DELIVERY_UNAVAILABLE` | `dc exec php grep SupplierException storage/logs/laravel-$(date -u +%F).log`. The reason is there: an SKU that the supplier does not know, a balance or a price that is too low, or a missing key. With Limblox also: no Instant stock (`no_stock`), an amount above the current maximum (`above_maximum`), the quote above our sell price, or `LIMBLOX_API_KEY` missing |
 | Robux orders answer 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT` | With Limblox: the quote of `GET /instant/quote` says the account has not done Roblox's one-time age check, or has reached Roblox's receive limit for this amount. Nothing was charged. The customer can try with another account or wait |
 | Paid Robux orders with Limblox stay `processing` | The job asks `GET /orders/{id}` after 60 seconds and then 60, 60, 120, 300, 300, 300 seconds. After 20 minutes the order goes to `manual_review` (`delivery_unclear`) and the admin chat gets `DELIVERY UNCLEAR`. Look at the order at Limblox first and never place a replacement order (`Docs/integrations/limblox/05-payment-to-fulfillment-workflow.md`, section 12) |
 | Routing panel answers 403 `ROUTING_OWNER_ONLY` / `ROUTING_2FA_REQUIRED` / `ROUTING_DISABLED` | Only the owner with a verified 2FA login may route, and `INVENTORY_ROUTING_ENABLED=true` must be set. Run the Phase 7 steps of Section 11; sign out and in again with a 2FA code |
 | A routing decision says `reconciliation_required` | The supplier was claimed and the answer was not clear. Do not approve again and do not send a replacement. Check the supplier portal, then settle the order by hand with a note (5.4) |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux on Topix: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code. If Roblox Send is on Limblox, see the Limblox row above |
-| New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
-| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" and "AnajakPay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
+| New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`, and with `--aba` when it is only ABA Pay. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
+| The page does not offer ABA Pay | `ABA_DRIVER` is not `payway`, `PAYWAY_BASE_URL` is the sandbox, or `PAYWAY_MERCHANT_ID`, `PAYWAY_API_KEY` or `PAYWAY_CALLBACK_URL` is empty |
+| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503", "AnajakPay could not be reached" and "PayWay could not be reached" mean that the gateway is down. The app asks again for 24 hours. A payment that AnajakPay or PayWay reports more than 15 minutes after the expiry goes to manual review |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found". Nobody sends a failed alert again by itself: repair the cause, then `queue:retry`. After an outage of Redis, also look for `supplier.late_delivery`, `supplier.late_acceptance` and `topix.report` in the log, because such an alert may never have been queued |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 

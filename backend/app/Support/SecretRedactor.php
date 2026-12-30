@@ -25,8 +25,7 @@ class SecretRedactor
             config('services.nexus.api_key'),
             config('services.anajakpay.api_key'),
             config('services.anajakpay.secret_key'),
-            config('services.anajakpay.aba_profile_id'),
-            config('services.anajakpay.aba_secret_key'),
+            config('services.payway.api_key'),
             config('services.bakong.token'),
             config('services.telegram.bot_token'),
         ], fn (mixed $secret): bool => is_string($secret) && $secret !== '');

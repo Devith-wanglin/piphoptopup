@@ -17,6 +17,7 @@ use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PinCode;
+use App\Services\Payment\BakongService;
 use App\Services\Roblox\PinStockService;
 use App\Services\Roblox\Suppliers\FazerCardsPinSupplier;
 use App\Services\Roblox\Suppliers\TopixPinSupplier;
@@ -94,7 +95,7 @@ class RobloxPinDriver implements SupplierInterface
      */
     public function fulfill(Order $order): array
     {
-        $value = $this->valueOf($order->package);
+        $value = $this->valueOf($order->package, $order);
         // A purchase that was started must be finished, even when someone has refilled our stock since.
         $pin = $order->fulfillment_supplier === null
             ? $this->pins->reserve($value, $order)
@@ -118,7 +119,7 @@ class RobloxPinDriver implements SupplierInterface
      */
     public function fulfillFromStock(Order $order): array
     {
-        $value = $this->valueOf($order->package);
+        $value = $this->valueOf($order->package, $order);
 
         return $this->delivered($order, $this->pins->reserve($value, $order) ?? throw $this->outOfStock($value));
     }
@@ -149,7 +150,7 @@ class RobloxPinDriver implements SupplierInterface
      *
      * @throws PermanentSupplierException
      */
-    private function valueOf(Package $package): ?int
+    private function valueOf(Package $package, ?Order $order = null): ?int
     {
         if (TopixCatalog::isGiftCard($package->primary_sku)) {
             // They always come from the real Topix, whatever SUPPLIER_DRIVER says. So mock mode does not sell them.
@@ -171,6 +172,9 @@ class RobloxPinDriver implements SupplierInterface
             throw new PermanentSupplierException(
                 'The codes of the mock PIN driver are invented, but customers pay with real money. Set ROBLOX_PIN_DRIVER=stock.',
             );
+        }
+        if ($driver !== 'mock' && $order !== null && BakongService::isPaidInPayWaySandbox($order)) {
+            throw new PermanentSupplierException('The codes in our stock are real, but this order was paid in the sandbox of PayWay.');
         }
         if (! in_array($driver, self::DRIVERS, true)) {
             throw new PermanentSupplierException("PIN driver [{$driver}] is not implemented.");

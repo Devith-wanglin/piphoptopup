@@ -182,6 +182,34 @@ class CustomerAuthTest extends TestCase
         $this->postJson('/api/admin/logout', [], [...self::SHOP, 'Authorization' => "Bearer {$token}"])->assertStatus(200);
     }
 
+    /**
+     * In production, the shop and the API are on two subdomains.
+     */
+    public function test_a_shop_on_another_subdomain_gets_a_csrf_token_that_it_can_read(): void
+    {
+        $origin = 'https://www.piphoptopup.com.de';
+        config([
+            'cors.allowed_origins' => [$origin],
+            'sanctum.stateful' => ['www.piphoptopup.com.de'],
+            'session.domain' => '.piphoptopup.com.de',
+        ]);
+        // Laravel skips the check in the environment "testing".
+        $this->app->detectEnvironment(fn (): string => 'local');
+
+        $response = $this->get('/sanctum/csrf-cookie', ['Origin' => $origin])
+            ->assertNoContent()
+            ->assertHeader('Access-Control-Allow-Origin', $origin)
+            ->assertHeader('Access-Control-Allow-Credentials', 'true')
+            ->assertHeader('Access-Control-Expose-Headers', 'Date, Retry-After');
+        $token = $response->getCookie('XSRF-TOKEN', decrypt: false);
+        $this->assertSame(['.piphoptopup.com.de', false], [$token->getDomain(), $token->isHttpOnly()]);
+
+        $this->sendCookiesOf($response)
+            ->postJson('/api/orders', [], ['Origin' => $origin, 'X-XSRF-TOKEN' => $token->getValue()])
+            ->assertStatus(400)
+            ->assertJsonPath('error.code', 'VALIDATION_FAILED');
+    }
+
     public function test_a_guest_gets_401(): void
     {
         $this->getJson('/api/auth/me', self::SHOP)->assertStatus(401);

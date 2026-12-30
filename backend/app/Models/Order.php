@@ -36,6 +36,7 @@ class Order extends Model
         'payment_ref',
         'qr_string',
         'qr_image_url',
+        'payment_deeplink',
         'expires_at',
         'unpaid_confirmed_at',
         'status',

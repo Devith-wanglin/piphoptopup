@@ -56,19 +56,7 @@ class AnajakPayDriverTest extends TestCase
             'api_key' => 'test-profile',
             'secret_key' => 'test-secret',
             'timeout' => 7,
-            'aba_profile_id' => 'test-profile',
-            'aba_secret_key' => 'test-secret',
-            'aba_account_id' => 'shop_kh@devb',
-            'aba_merchant_id' => '123456',
         ], config('services.anajakpay'));
-    }
-
-    #[WithEnvironmentVariable('ANAJAKPAY_ABA_PROFILE_ID', 'aba-profile')]
-    #[WithEnvironmentVariable('ANAJAKPAY_ABA_SECRET_KEY', 'aba-secret')]
-    public function test_aba_pay_uses_its_own_keys_when_it_has_some(): void
-    {
-        $this->assertSame(['test-profile', 'aba-profile'], [config('services.anajakpay.api_key'), config('services.anajakpay.aba_profile_id')]);
-        $this->assertSame(['test-secret', 'aba-secret'], [config('services.anajakpay.secret_key'), config('services.anajakpay.aba_secret_key')]);
     }
 
     #[WithEnvironmentVariable('ANAJAKPAY_BASE_URL', '')]
@@ -387,21 +375,21 @@ class AnajakPayDriverTest extends TestCase
     #[TestWith([['Retry-After' => 'Wed, 21 Oct 2026 07:28:00 GMT'], 60])]
     public function test_after_a_429_nothing_is_sent_for_as_long_as_the_gateway_wants(array $headers, int $seconds): void
     {
-        $this->fakeAbaPay($this->paymentIs('success'));
-        $this->fakeAnajakPay(Http::sequence()->push(['message' => 'Too Many Attempts.'], 429, $headers)->pushResponse($this->paymentIs('success')));
-        config(['services.anajakpay.aba_account_id' => 'shop_kh@devb']);
+        $this->fakeAnajakPay(Http::sequence()->push(['message' => 'Too Many Attempts.'], 429, $headers)->whenEmpty($this->paymentIs('success')));
         $first = $this->anajakPayOrder('first');
-        $second = $this->abaOrder('second');
+        $second = $this->anajakPayOrder('second');
         $this->getJson("/api/orders/t/{$first->public_token}")->assertJsonPath('data.status', 'pending_payment');
 
         $this->travel($seconds - 1)->seconds();
         $this->getJson("/api/orders/t/{$second->public_token}")->assertJsonPath('data.status', 'pending_payment');
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 0, errors: 2');
+        // The other order would fail too, so the next run starts with it.
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
         $this->order()->assertStatus(503);
         Http::assertSentCount(1);
 
         $this->travel(2)->seconds();
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 2, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
     }
 
     /**
@@ -495,34 +483,41 @@ class AnajakPayDriverTest extends TestCase
     }
 
     /**
-     * AnajakPay asks Bakong itself, and on 25 December 2026 Bakong was down for more than 12 hours.
+     * AnajakPay asks Bakong itself, and on 25 December 2026 Bakong was down for more than 12 hours. A payment that is found soon
+     * after the expiry was made in time, and an admin decides about the others.
      */
     #[DataProvider('lateNews')]
-    public function test_a_payment_that_the_gateway_itself_finds_late_is_delivered(string $statusBefore, int $minutes): void
+    public function test_a_payment_that_the_gateway_itself_finds_late(string $statusBefore, int $seconds, OrderStatus $expected): void
     {
         $isKnown = false;
         $this->fakeAnajakPay(function () use (&$isKnown, $statusBefore) {
             return $this->paymentIs($isKnown ? 'success' : $statusBefore);
         });
         $order = $this->anajakPayOrder();
-        $this->travel(4)->minutes();
+        $this->travelTo($order->expires_at->addMinute());
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
-        $this->travel($minutes)->minutes();
+        $this->travelTo($order->expires_at->addSeconds($seconds));
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
 
         $isKnown = true;
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
 
-        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
-        Queue::assertPushed(FulfillOrderJob::class, 1);
+        $isDelivered = $expected === OrderStatus::Paid;
+        $this->assertSame([$expected, $isDelivered ? null : 'late_payment'], [$order->fresh()->status, $order->fresh()->failure_reason]);
+        Queue::assertPushed(FulfillOrderJob::class, $isDelivered ? 1 : 0);
+        $this->assertSame($isDelivered ? [] : [AdminAlert::LatePayment], Queue::pushed(NotifyAdminJob::class)->pluck('alert')->all());
     }
 
     /**
-     * @return array<string, array{string, int}>
+     * @return array<string, array{string, int, OrderStatus}>
      */
     public static function lateNews(): array
     {
-        return ['20 minutes' => ['pending', 20], '23 hours' => ['expired', 23 * 60]];
+        return [
+            '15 minutes after the expiry' => ['pending', 900, OrderStatus::Paid],
+            'one second later' => ['pending', 901, OrderStatus::ManualReview],
+            '23 hours after the expiry' => ['expired', 23 * 3600, OrderStatus::ManualReview],
+        ];
     }
 
     public function test_every_run_asks_again_about_one_expired_order_for_a_day(): void

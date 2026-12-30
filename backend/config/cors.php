@@ -19,9 +19,11 @@ return [
 
     'allowed_headers' => ['*'],
 
-    'exposed_headers' => [],
+    // The shop is on another domain than the API. It reads the time of the server and how long to wait after a 429.
+    'exposed_headers' => ['Date', 'Retry-After'],
 
-    'max_age' => 0,
+    // Seconds. Without it, the browser asks for permission again before every request of a waiting customer.
+    'max_age' => 7200,
 
     'supports_credentials' => true,
 

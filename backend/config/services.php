@@ -84,7 +84,7 @@ return [
         'api_key' => env('TOPIX_API_KEY'),
         'webhook_secret' => env('TOPIX_WEBHOOK_SECRET'),
         // Topix refuses every request from a domain that is not registered in our account there.
-        'origin' => env('TOPIX_ORIGIN') ?: 'https://preabdevith.site',
+        'origin' => env('TOPIX_ORIGIN') ?: 'https://piphoptopup.com.de',
         'prefix' => env('TOPIX_PREFIX') ?: 'TOPUKH',
         'allow_mock_payments' => env('TOPIX_ALLOW_MOCK_PAYMENTS', false),
     ],
@@ -117,6 +117,21 @@ return [
         'exchange_rate' => (float) env('BAKONG_EXCHANGE_RATE', 4000),
     ],
 
+    // Who takes the payments with ABA Pay: payway, or empty to turn it off.
+    'aba' => [
+        'driver' => env('ABA_DRIVER', 'payway'),
+    ],
+
+    // ABA PayWay. The money goes to the account of this merchant profile.
+    'payway' => [
+        'base_url' => env('PAYWAY_BASE_URL') ?: 'https://checkout-sandbox.payway.com.kh',
+        'merchant_id' => env('PAYWAY_MERCHANT_ID'),
+        // Signs every request. PayWay calls it the public key, but it is a secret.
+        'api_key' => env('PAYWAY_API_KEY'),
+        'callback_url' => env('PAYWAY_CALLBACK_URL'),
+        'success_url' => env('PAYWAY_SUCCESS_URL'),
+    ],
+
     // Used with BAKONG_DRIVER=anajakpay. Its QR must pay into BAKONG_ACCOUNT_ID.
     'anajakpay' => [
         'base_url' => env('ANAJAKPAY_BASE_URL') ?: 'https://anajakpay.com',
@@ -124,12 +139,6 @@ return [
         'api_key' => env('ANAJAKPAY_API_KEY'),
         'secret_key' => env('ANAJAKPAY_SECRET_KEY'),
         'timeout' => (int) (env('ANAJAKPAY_TIMEOUT') ?: 10),
-        // ABA Pay can have a profile of its own. Without one, it uses the profile above.
-        'aba_profile_id' => env('ANAJAKPAY_ABA_PROFILE_ID') ?: env('ANAJAKPAY_API_KEY'),
-        'aba_secret_key' => env('ANAJAKPAY_ABA_SECRET_KEY') ?: env('ANAJAKPAY_SECRET_KEY'),
-        // ABA Pay is off while the account is empty. Its QR must pay this account, and this merchant when it names one.
-        'aba_account_id' => env('ANAJAKPAY_ABA_ACCOUNT_ID'),
-        'aba_merchant_id' => env('ANAJAKPAY_ABA_MERCHANT_ID'),
     ],
 
 ];

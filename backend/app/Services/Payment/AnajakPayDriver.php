@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Payment;
 
-use App\Enums\PaymentMethod;
 use App\Exceptions\PaymentAccessDeniedException;
 use App\Exceptions\PaymentGatewayException;
 use App\Exceptions\PaymentRateLimitedException;
@@ -31,11 +30,6 @@ class AnajakPayDriver implements PaymentInterface
     private const string CURRENCY = 'USD';
 
     /**
-     * ABA Pay ("KHQRcc") has its own addresses. The fields and hashes are the same.
-     */
-    private const array ABA_PATHS = ['qr-api' => 'qr-api-khqrcc', 'check-trans' => 'check-transv2-khqrcc'];
-
-    /**
      * How long a QR can be paid when it does not say so itself.
      */
     private const int QR_SECONDS = 180;
@@ -43,7 +37,7 @@ class AnajakPayDriver implements PaymentInterface
     private const int TIMEOUT_SECONDS_FOR_CUSTOMERS = 3;
 
     /**
-     * AnajakPay allows 50 requests a minute for our whole account: new QRs and checks, ABA Pay and Bakong KHQR together.
+     * AnajakPay allows 50 requests a minute for our whole account, new QRs and checks together.
      * The checks stop earlier, and those that no customer waits for first, so that there is always room for a new order.
      */
     private const int REQUESTS_PER_MINUTE = 50;
@@ -76,12 +70,12 @@ class AnajakPayDriver implements PaymentInterface
         $reference = $order->order_number.'-'.Str::lower(Str::random(6));
         $amount = number_format((float) $order->amount_usd, 2, '.', '');
 
-        ['data' => $data, 'refusal' => $refusal] = $this->post($order, 'qr-api', [
+        ['data' => $data, 'refusal' => $refusal] = $this->post('qr-api', [
             'transaction_id' => $reference,
             'amount' => $amount,
             'success_url' => rtrim((string) config('app.url'), '/').'/api/webhooks/anajakpay',
             'remark' => $order->order_number,
-        ], self::REQUESTS_PER_MINUTE, $this->isAba($order) ? [] : ['currency' => self::CURRENCY]);
+        ], self::REQUESTS_PER_MINUTE, ['currency' => self::CURRENCY]);
 
         if ($refusal !== null) {
             throw new RuntimeException("AnajakPay created no QR: {$refusal}");
@@ -94,7 +88,7 @@ class AnajakPayDriver implements PaymentInterface
             // Our page draws the QR from the text, which was checked. Nobody has checked the picture of the gateway.
             'qr_image_url' => null,
             'reference' => $reference,
-            'expires_at' => $this->checkQr($order, $qrString, $amount)->min($order->expires_at),
+            'expires_at' => $this->checkQr($qrString, $amount)->min($order->expires_at),
         ];
     }
 
@@ -104,7 +98,6 @@ class AnajakPayDriver implements PaymentInterface
     public function verifyTransaction(Order $order, bool $isCustomerWaiting = false): array
     {
         ['data' => $payment, 'refusal' => $refusal] = $this->post(
-            $order,
             'check-trans',
             ['transaction_id' => (string) $order->payment_ref],
             $isCustomerWaiting ? self::REQUESTS_BEFORE_CUSTOMER_CHECKS_STOP : self::REQUESTS_BEFORE_BACKGROUND_CHECKS_STOP,
@@ -127,8 +120,8 @@ class AnajakPayDriver implements PaymentInterface
                 'currency' => $currency,
                 // The gateway takes one payment per transaction ID, and names no hash of the bank.
                 'transaction_hash' => $order->payment_ref,
-                // It does not say when the customer paid. A QR expires, so we take it as paid in time.
-                'paid_at' => now()->min($order->expires_at),
+                // It does not say when the customer paid.
+                'paid_at' => PaymentConfirmationService::assumedPaidAt($order),
                 'raw' => $payment,
             ];
         }
@@ -161,15 +154,12 @@ class AnajakPayDriver implements PaymentInterface
      */
     public function isSignedWebhook(array $payload): bool
     {
-        // With an empty secret, everybody could calculate the hash.
-        $secrets = array_unique(array_filter([
-            config('services.anajakpay.secret_key'),
-            config('services.anajakpay.aba_secret_key'),
-        ]));
+        $secret = (string) config('services.anajakpay.secret_key');
         $fields = [$payload['req_time'] ?? null, $payload['transaction_id'] ?? null, $payload['amount'] ?? null, $payload['status'] ?? null];
         $hash = $payload['hash'] ?? null;
 
-        if (! is_string($hash) || count(array_filter($fields, is_scalar(...))) !== count($fields)) {
+        // With an empty secret, everybody could calculate the hash.
+        if ($secret === '' || ! is_string($hash) || count(array_filter($fields, is_scalar(...))) !== count($fields)) {
             return false;
         }
 
@@ -179,7 +169,7 @@ class AnajakPayDriver implements PaymentInterface
         $amounts = [(string) $amount, number_format((float) $amount, 2, '.', '')];
         $statuses = [(string) $status, strtoupper((string) $status)];
 
-        foreach (Arr::crossJoin($secrets, $amounts, $statuses) as [$secret, $writtenAmount, $writtenStatus]) {
+        foreach (Arr::crossJoin($amounts, $statuses) as [$writtenAmount, $writtenStatus]) {
             if (hash_equals(hash('sha256', $secret.$time.$reference.$writtenAmount.$writtenStatus), strtolower($hash))) {
                 return true;
             }
@@ -193,20 +183,12 @@ class AnajakPayDriver implements PaymentInterface
      *
      * @return CarbonInterface when the QR expires
      */
-    private function checkQr(Order $order, string $qrString, string $amount): CarbonInterface
+    private function checkQr(string $qrString, string $amount): CarbonInterface
     {
         $qr = $this->khqr->read($qrString);
-        $isAba = $this->isAba($order);
-        $account = (string) config($isAba ? 'services.anajakpay.aba_account_id' : 'services.bakong.account_id');
 
-        if (strcasecmp((string) $qr['account_id'], $account) !== 0) {
-            $setting = $isAba ? 'ANAJAKPAY_ABA_ACCOUNT_ID' : 'BAKONG_ACCOUNT_ID';
-
-            throw new RuntimeException("The QR of AnajakPay pays into \"{$qr['account_id']}\", but {$setting} is another account.");
-        }
-
-        if ($isAba && (string) $qr['merchant_id'] !== (string) config('services.anajakpay.aba_merchant_id')) {
-            throw new RuntimeException("The QR of AnajakPay pays the merchant \"{$qr['merchant_id']}\" of \"{$account}\", but ANAJAKPAY_ABA_MERCHANT_ID is another one.");
+        if (strcasecmp((string) $qr['account_id'], (string) config('services.bakong.account_id')) !== 0) {
+            throw new RuntimeException("The QR of AnajakPay pays into \"{$qr['account_id']}\", but BAKONG_ACCOUNT_ID is another account.");
         }
 
         if ($qr['currency'] !== self::CURRENCY || (float) $qr['amount'] !== (float) $amount) {
@@ -225,11 +207,6 @@ class AnajakPayDriver implements PaymentInterface
         }
 
         return $expiresAt;
-    }
-
-    private function isAba(Order $order): bool
-    {
-        return $order->payment_method === PaymentMethod::AbaKhqr->value;
     }
 
     /**
@@ -258,7 +235,6 @@ class AnajakPayDriver implements PaymentInterface
      * @throws PaymentGatewayException when every other request would fail too
      */
     private function post(
-        Order $order,
         string $path,
         array $signed,
         int $limit,
@@ -266,10 +242,8 @@ class AnajakPayDriver implements PaymentInterface
         ?int $timeout = null,
         array $retries = [],
     ): array {
-        $isAba = $this->isAba($order);
-        $path = $isAba ? self::ABA_PATHS[$path] : $path;
-        $url = rtrim($this->setting('base_url'), '/')."/api/{$this->setting($isAba ? 'aba_profile_id' : 'api_key')}/payment-gateway/v1/payments";
-        $hash = sha1($this->setting($isAba ? 'aba_secret_key' : 'secret_key').implode('', $signed));
+        $url = rtrim($this->setting('base_url'), '/')."/api/{$this->setting('api_key')}/payment-gateway/v1/payments";
+        $hash = sha1($this->setting('secret_key').implode('', $signed));
         $this->takeRequest($limit);
 
         try {
@@ -310,7 +284,7 @@ class AnajakPayDriver implements PaymentInterface
 
     private function withoutKeys(string $text): string
     {
-        $keys = Arr::only(config('services.anajakpay'), ['api_key', 'secret_key', 'aba_profile_id', 'aba_secret_key']);
+        $keys = Arr::only(config('services.anajakpay'), ['api_key', 'secret_key']);
 
         return str_replace(array_filter($keys), '***', $text);
     }
