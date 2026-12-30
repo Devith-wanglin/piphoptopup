@@ -179,7 +179,7 @@ class BakongService implements PaymentInterface
     /**
      * Why PayWay must not take new payments, or null when it can.
      */
-    private function payWayProblem(): ?string
+    public function payWayProblem(): ?string
     {
         $missing = Arr::first(
             ['merchant_id', 'api_key', 'callback_url'],

@@ -111,6 +111,23 @@ class AbaPayOrderTest extends TestCase
         Http::assertNothingSent();
     }
 
+    /**
+     * The shop before ABA Bank has sent the keys.
+     */
+    public function test_the_bakong_khqr_works_while_payway_has_no_keys(): void
+    {
+        config(['services.payway.merchant_id' => null, 'services.payway.api_key' => null]);
+        $this->fakeAnajakPay($this->paymentIs('success'));
+
+        $this->order('bakong_khqr')->assertCreated();
+        $this->postJson('/api/webhooks/payway', ['tran_id' => 'unknown'])->assertOk();
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+
+        $order = Order::sole();
+        $this->assertSame(['anajakpay', OrderStatus::Paid], [$order->payment_method, $order->status]);
+        Queue::assertNotPushed(NotifyAdminJob::class);
+    }
+
     public function test_production_does_not_offer_aba_pay_in_the_sandbox(): void
     {
         config(['services.payway.base_url' => self::PAYWAY_SANDBOX]);
@@ -360,29 +377,31 @@ class AbaPayOrderTest extends TestCase
     }
 
     /**
-     * An empty key is not a problem of the gateway, so no admin hears about it.
+     * An empty setting is not a problem of the gateway, so no admin hears about it.
      */
-    #[TestWith(['anajakpay'])]
-    #[TestWith(['mock'])]
-    public function test_the_gateway_check_command_says_that_the_key_is_missing(string $bakongDriver): void
+    #[TestWith(['anajakpay', 'services.payway.api_key', 'PAYWAY_API_KEY is not set'])]
+    #[TestWith(['mock', 'services.payway.api_key', 'PAYWAY_API_KEY is not set'])]
+    #[TestWith(['anajakpay', 'services.payway.merchant_id', 'PAYWAY_MERCHANT_ID is not set'])]
+    #[TestWith(['anajakpay', 'services.aba.driver', 'ABA_DRIVER is not payway'])]
+    public function test_the_gateway_check_command_says_which_setting_is_missing(string $bakongDriver, string $setting, string $error): void
     {
         Http::fake();
-        config(['services.bakong.driver' => $bakongDriver, 'services.payway.api_key' => '']);
+        config(['services.bakong.driver' => $bakongDriver, $setting => '']);
 
-        $this->artisan('payments:check-gateway --aba')->expectsOutputToContain('PAYWAY_API_KEY is empty')->assertFailed();
+        $this->artisan('payments:check-gateway --aba')->expectsOutputToContain($error)->assertFailed();
 
         Http::assertNothingSent();
         Queue::assertNothingPushed();
     }
 
-    private function order(): TestResponse
+    private function order(string $method = 'aba_khqr'): TestResponse
     {
         return $this->postJson('/api/orders', [
             'game' => 'mlbb',
             'package_id' => Package::where('primary_sku', 'MLBB-DIA-56')->value('id'),
             'player_id' => '123456789',
             'zone_id' => '1234',
-            'payment_method' => 'aba_khqr',
+            'payment_method' => $method,
         ]);
     }
 }
