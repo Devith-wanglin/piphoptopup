@@ -457,9 +457,22 @@ Production runs on a small server with Ubuntu 26.04 and 2 GB of swap. The shop n
 ```bash
 cd /var/www/piphoptopup && git pull
 topup-backup
-dc build php && dc build nginx   # one after the other, to save memory
+docker tag topupkh-app topupkh-app:before   # for the way back
+dc build php
 dc run --rm php php artisan migrate --force
-dc up -d
+dc up -d --no-deps queue scheduler          # up to a minute, and the shop stays open
+dc up -d --no-deps --wait php               # the API is away for a moment
+curl -s https://api.piphoptopup.com.de/healthz
+```
+- **Do not use `dc up -d` alone for an update.** It stops every container of the old version first, and the new `php` starts only after the old scheduler has ended. In a rehearsal with 1 CPU, the shop was away for 55 seconds, and for less than one second with the steps above.
+- Vercel updates the shop and the admin panel by itself. Run `dc build nginx && dc up -d --no-deps nginx` only when `docker/nginx` has changed, or to update the copy of the pages on the API domain.
+- `optimize:clear` is not needed, because every start builds the cache of the settings again. It would also delete the locks and the limits in Redis, for example the protection against using one QR code twice. `dc restart` starts the old code again.
+
+**Back to the version before,** when it had the same tables:
+```bash
+docker tag topupkh-app:before topupkh-app:latest
+dc up -d --no-deps queue scheduler
+dc up -d --no-deps --wait php
 ```
 When a file in `scripts/server` has changed, run `setup.sh` again as root.
 
