@@ -632,16 +632,19 @@ GET /api/stock/roblox
 ```json
 {
   "available_robux": 14500,
+  "max_order_robux": 5000,
   "status": "in_stock",
   "updated_at": "2026-12-29T03:15:00Z",
   "is_live": true
 }
 ```
 - `status`: `in_stock`, `low_stock` (5,000 Robux or less) or `out_of_stock`.
+- `max_order_robux` is the most that one order can have now, because one seller has to send all of it. A larger package is out of stock, also when `available_robux` would be enough. `null` when it is not known.
 - Everybody can read this answer, so it never says who the supplier is. Only the admin panel does.
 - The frontend may act on the number, for example to disable a package, **only when `is_live` is `true`**. It is `false` when the last check failed, is too old or never ran, and when Topix delivers Robux. Then the sale goes on as usual.
 - `updated_at` is the time of the last good check. It is `null`, and `available_robux` is `0`, before the first check.
-- The answer is cached for 30 seconds and comes from the saved stock checks. This request never asks the supplier. A delivery by Limblox clears the cache.
+- The answer is cached for 30 seconds and comes from the saved stock checks. This request never asks the supplier. A stock check and a delivery by Limblox clear the cache, so a new number is seen at once.
+- The shop asks every 2 minutes, on the Robux form and next to the packages. The admin panel asks every minute.
 - Limit: `300 requests / minute / IP`, with its own counter.
 
 ---
@@ -1798,13 +1801,15 @@ GET /admin/inventory/summary
           "observed_at": "2026-12-28T12:00:00Z",
           "attempted_at": "2026-12-28T12:00:00Z",
           "is_stale": false,
-          "low_stock": 5000
+          "low_stock": 5000,
+          "group_payout_robux": 122426
         }
       }
     ]
   }
 }
 ```
+- `pool.group_payout_robux` are the Robux of Limblox for Group payout (`GET /stock` there), or `null` when they are not known. **We do not sell them:** Roblox pays only a recipient who has been in the group of the seller for 3 to 14 days. https://limblox.com/live adds them to its total, so its number is larger than ours. A problem with this question never fails a stock check.
 - `is_automatic` is `INVENTORY_SYNC_ENABLED` of the server. `pool` is `null` for Topix. For Topix, `counts` has one entry for each status.
 - `cost_usd` of a pool is the price of 1,000 Robux (`lowestRateUsdPer1k`), because every package takes another amount.
 
@@ -2431,6 +2436,7 @@ sequenceDiagram
 | v1.17 | 2026-12-29 | 3 | The customer chooses how to pay: `payment_method` (`aba_khqr` or `bakong_khqr`) in `POST /api/orders` (2.3), and `payment_methods` in `GET /api/packages` (2.2). `payment.method`, `payment_method` and `gateway` can now be `aba_khqr`. Settings `ANAJAKPAY_ABA_*` (4.4). The webhook of AnajakPay always answers 200 `{ "received": true }` after a right hash, and we send at most 50 requests a minute there. A request without the new field works as before |
 | v1.18 | 2026-12-30 | 3 | ABA Pay goes directly to ABA PayWay instead of AnajakPay (4.6). New field `payment.deeplink_url` in `POST /api/orders` and the order status (2.3, 2.4), `null` when there is no link. New `POST /api/webhooks/payway`, without a signature. Settings `ABA_DRIVER` and `PAYWAY_*` replace `ANAJAKPAY_ABA_*`. Orders that were paid in the sandbox of PayWay never reach a real supplier or our PIN stock. An open ABA Pay order from before this version has a QR of AnajakPay and is not found at PayWay |
 | v1.19 | 2026-12-30 | 3 | A payment of AnajakPay or PayWay that is found more than 15 minutes after `expires_at` goes to `manual_review` as `late_payment` and is not delivered automatically (4.2). `POST /api/webhooks/payway` answers 503 while ABA Pay is off (4.6). For a shop on another subdomain than the API: the setting `SESSION_DOMAIN`, and pages may read the headers `Date` and `Retry-After` (2.8) |
+| v1.20 | 2026-12-31 | 3 | `max_order_robux` in `GET /api/stock/roblox` (2.7), and `pool.group_payout_robux` in `GET /admin/inventory/summary`. The shop asks for the stock every 2 minutes and the admin panel every minute. An empty Instant pool closes the Robux form before the customer enters a name |
 
 ---
 
