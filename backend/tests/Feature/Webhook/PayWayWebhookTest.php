@@ -182,6 +182,7 @@ class PayWayWebhookTest extends TestCase
         $this->assertSame(OrderStatus::Failed, $this->order->fresh()->status);
 
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
-        $this->assertSame(OrderStatus::Paid, $this->order->fresh()->status);
+        // Found, but too late to be delivered without an admin.
+        $this->assertSame(OrderStatus::ManualReview, $this->order->fresh()->status);
     }
 }

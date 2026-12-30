@@ -120,8 +120,8 @@ class AnajakPayDriver implements PaymentInterface
                 'currency' => $currency,
                 // The gateway takes one payment per transaction ID, and names no hash of the bank.
                 'transaction_hash' => $order->payment_ref,
-                // It does not say when the customer paid. A QR expires, so we take it as paid in time.
-                'paid_at' => now()->min($order->expires_at),
+                // It does not say when the customer paid.
+                'paid_at' => PaymentConfirmationService::assumedPaidAt($order),
                 'raw' => $payment,
             ];
         }

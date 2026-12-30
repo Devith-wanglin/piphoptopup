@@ -483,34 +483,41 @@ class AnajakPayDriverTest extends TestCase
     }
 
     /**
-     * AnajakPay asks Bakong itself, and on 25 December 2026 Bakong was down for more than 12 hours.
+     * AnajakPay asks Bakong itself, and on 25 December 2026 Bakong was down for more than 12 hours. A payment that is found soon
+     * after the expiry was made in time, and an admin decides about the others.
      */
     #[DataProvider('lateNews')]
-    public function test_a_payment_that_the_gateway_itself_finds_late_is_delivered(string $statusBefore, int $minutes): void
+    public function test_a_payment_that_the_gateway_itself_finds_late(string $statusBefore, int $seconds, OrderStatus $expected): void
     {
         $isKnown = false;
         $this->fakeAnajakPay(function () use (&$isKnown, $statusBefore) {
             return $this->paymentIs($isKnown ? 'success' : $statusBefore);
         });
         $order = $this->anajakPayOrder();
-        $this->travel(4)->minutes();
+        $this->travelTo($order->expires_at->addMinute());
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
-        $this->travel($minutes)->minutes();
+        $this->travelTo($order->expires_at->addSeconds($seconds));
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 0');
 
         $isKnown = true;
         $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
 
-        $this->assertSame(OrderStatus::Paid, $order->fresh()->status);
-        Queue::assertPushed(FulfillOrderJob::class, 1);
+        $isDelivered = $expected === OrderStatus::Paid;
+        $this->assertSame([$expected, $isDelivered ? null : 'late_payment'], [$order->fresh()->status, $order->fresh()->failure_reason]);
+        Queue::assertPushed(FulfillOrderJob::class, $isDelivered ? 1 : 0);
+        $this->assertSame($isDelivered ? [] : [AdminAlert::LatePayment], Queue::pushed(NotifyAdminJob::class)->pluck('alert')->all());
     }
 
     /**
-     * @return array<string, array{string, int}>
+     * @return array<string, array{string, int, OrderStatus}>
      */
     public static function lateNews(): array
     {
-        return ['20 minutes' => ['pending', 20], '23 hours' => ['expired', 23 * 60]];
+        return [
+            '15 minutes after the expiry' => ['pending', 900, OrderStatus::Paid],
+            'one second later' => ['pending', 901, OrderStatus::ManualReview],
+            '23 hours after the expiry' => ['expired', 23 * 3600, OrderStatus::ManualReview],
+        ];
     }
 
     public function test_every_run_asks_again_about_one_expired_order_for_a_day(): void

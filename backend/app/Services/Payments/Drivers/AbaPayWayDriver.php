@@ -153,9 +153,8 @@ class AbaPayWayDriver implements PaymentInterface
                 'currency' => $currency,
                 // One transaction is paid once, and PayWay names no hash of the bank.
                 'transaction_hash' => $order->payment_ref,
-                // The documentation does not say which timezone transaction_date has. PayWay takes no money after the lifetime,
-                // so we take it as paid in time.
-                'paid_at' => now()->min($order->expires_at),
+                // The documentation does not say which timezone transaction_date has.
+                'paid_at' => PaymentConfirmationService::assumedPaidAt($order),
                 // BakongService::isPaidInPayWaySandbox() reads "sandbox", because the settings can change before the delivery.
                 'raw' => [...$payment, 'sandbox' => self::isSandbox()],
             ];
