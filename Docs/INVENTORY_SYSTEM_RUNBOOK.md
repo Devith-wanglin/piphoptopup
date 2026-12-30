@@ -44,6 +44,7 @@ Keep these values in `.env.production` until the matching rollout step is comple
 | `INVENTORY_ROUTING_ENABLED` | `false` | Manual supplier routing API and panel answer 403 `ROUTING_DISABLED` |
 | `INVENTORY_ALERT_COOLDOWN_MINUTES` | `60` | An open alert seen again does not send another Telegram message before these minutes |
 | `INVENTORY_STUCK_ORDER_MINUTES` | `25` | A paid/processing order waiting longer opens an `order_stuck` alert |
+| `TOPIX_LOW_BALANCE_THRESHOLD`, `LIMBLOX_LOW_BALANCE_THRESHOLD` | `5.00` | Below this balance (USD) the owner gets a Telegram message. The limit on `/admin/suppliers` counts instead, once it is saved there |
 | `QUEUE_CONNECTION`, `CACHE_STORE` | `redis` | Keep both on Redis. They must stay paired so an order alert is not lost during a crash |
 
 Never set `INVENTORY_GUARD=enforce` with stale stock data or unverified mappings. Never set `INVENTORY_ROUTING_ENABLED=true` before the owner has confirmed 2FA.
@@ -237,7 +238,7 @@ Do not: bypass the guard by editing database stock rows to fake fresh data, or p
 | `SUPPLIER_CHECK_UNAVAILABLE` (503) | Nobody can prove availability right now | Stale/failed data, unverified/disabled mapping, failed price list or live quote | Try again later |
 | `DELIVERY_UNAVAILABLE` (503) | Package cannot be delivered for another reason | Mock driver in production, wrong SKU, supplier balance/price problem; not the guard | Try later or contact support |
 
-**limblox.com/live shows many Robux, but our panel says 0.** Both can be right. We sell only Instant Transfer, and that page adds Group payout and Gamepass to its total. Group payout needs a recipient who has been in the group of the seller for 3 to 14 days, and Gamepass Robux stay pending for 5 to 7 days. The LimbLox card on `/admin/inventory` shows Group payout apart. To see the truth without our app: `curl -sN -m 5 https://limblox.com/api/v1/stream/market | head -c 400`, and look at `totalAvailableRobux` of `instant`. There is nothing to repair. The sale opens again within a minute after Limblox has Instant stock.
+**limblox.com/live shows more Robux than one route in our panel.** That page adds all routes. `/admin/packages?game=roblox` and `/admin/inventory` show them apart: Instant Transfer (seconds), Group Payout (only for members of 3 to 14 days) and Gamepass (pending for 5 to 7 days, without a total). To see the truth without our app: `curl -sN -m 5 https://limblox.com/api/v1/stream/market | head -c 400`, and look at `totalAvailableRobux` of `instant` and `group`. When a route is empty, there is nothing to repair. Its sale opens again within a minute after Limblox has stock, and customers can buy by another route meanwhile.
 
 An API failure must never be shown as out of stock. Never change an `OUT_OF_STOCK` alert to a check failure by hand; let the next sync decide.
 
@@ -336,7 +337,15 @@ Fix:
 
 Order alerts use a separate path (`AlertQueue` / `SendOrderTelegramNotificationJob`), see Section 7. Failure of an inventory alert must not block customer checkout or delivery.
 
-### 5.7 Stock sync failures, keys, balance and limits
+### 5.7 Low balance at Topix or LimbLox
+
+The app reads both balances every 5 minutes and after every order. Below the limit, Telegram gets `សមតុល្យអ្នកផ្គត់ផ្គង់ជិតអស់ / Low supplier balance`, and every page of the admin panel has a yellow warning.
+
+1. Add money to the wallet at the supplier. Within 5 minutes Telegram gets `Balance Restored`, and the warning disappears.
+2. Too many or too late messages: change the limit on `/admin/suppliers` (`អ្នកផ្គត់ផ្គង់`).
+3. The balance there is old: the supplier does not answer, or its key is missing. See 5.8.
+
+### 5.8 Stock sync failures, keys, balance and limits
 
 | Symptom | Check / action |
 |---|---|
@@ -350,6 +359,15 @@ Order alerts use a separate path (`AlertQueue` / `SendOrderTelegramNotificationJ
 Never put supplier keys in the frontend, an admin note, a ticket or a chat. Change keys only in `.env.production` and restart with `dc up -d`.
 
 ---
+
+### 5.9 Robux by Group Payout or Gamepass: start, stop, failed orders
+
+**Start a route:** open `/admin/packages?game=roblox`. Press `កំណត់តម្លៃ` and enter the markup in percent. This makes the packages. Look at the prices in the list below, then press `បើកលក់`. **Stop it:** `ផ្អាកលក់`. Orders that are already paid are still delivered.
+
+- Prices do not follow Limblox by themselves. When Limblox becomes more expensive than our price, orders are refused before the payment (503). Set the prices again.
+- Group Payout: the customer must be a member of the group already, so few new customers can buy at once. The page shows them which groups to join and when to come back.
+- **A failed Group Payout does not give our money back by itself.** The error of the order has a link to limblox.com. Claim it there within 30 days, and pay the customer back.
+- **A failed Gamepass** is refunded to our balance. Usually the customer has changed or deleted the gamepass. Pay the customer back, or ask for a new gamepass and a new order.
 
 ## 6. Emergency rollback flags
 

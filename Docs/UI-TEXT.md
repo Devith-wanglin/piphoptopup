@@ -55,11 +55,15 @@ No component contains Khmer words of its own.
 | how a game is delivered, on its card | `តាម ID` (into the account), `លេខកូដ` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
 | how fast a gift card can be used | `1–3 នាទី • គ្មានជាប់ Pending` | | Badge on "Roblox Gift Card". Chosen by the owner word for word |
 | how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 5–60 វិនាទី • ចូលគណនីភ្លាមៗ` | | Badge on "Robux Send". The owner chose the old badge word for word. The new badge follows Limblox Instant Transfer and waits for the owner's approval (O-11 in `Docs/integrations/limblox/10-unresolved-questions-and-risks.md`) |
+| the three ways to get Robux | `Instant Transfer`, `Group Payout`, `Gamepass`, under `ជ្រើសរើសវិធីទទួល Robux` | | The English names of limblox.com and Roblox. The texts of each way are in `km.robuxRoutes`. Never promise seconds for the last two |
+| Robux that Roblox still holds back | `Pending` | | The word on the page of Roblox. Up to 10 days after Group Payout, 5 to 7 days after Gamepass. Always say it before the payment |
+| the gamepass that we buy from the customer | `Gamepass` | | `km.gamepass`. `Creator Dashboard`, `Passes`, `Sales`, `On Sale` and `Managed Pricing` are the words of Roblox |
 | what a Robux customer reads before paying | No `Gamepass` and no `Pending` any more. Four points: the username, Roblox's one-time age check, the receive limit with and without 2-Step Verification (5,000 a day / 10,000 a month with it, 500 / 1,000 without), and that we check with Roblox before the payment whether the account can receive this amount | | `km.robux` in `km.js`, shown by `RobuxNotice.jsx`. With Topix these texts were rules of Topix |
 | how the order page talks about Robux in progress | `km.robux.pending`: the Robux enter the account in 5 to 60 seconds and can be used at once | | Shown while an order is `paid`, `processing` or `completed`. The key name is old; the text describes Limblox Instant Transfer |
 | when a package is out of stock | `OUT_OF_STOCK`: `កញ្ចប់នេះអស់ពីស្តុកហើយ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង ឬព្យាយាមម្ដងទៀតពេលក្រោយ។` | | `km.errors`. Never the name of the supplier |
 | when the stock cannot be checked | `SUPPLIER_CHECK_UNAVAILABLE`: `ឥឡូវនេះយើងមិនអាចពិនិត្យស្តុករបស់កញ្ចប់នេះបានទេ។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។` | | `km.errors`. Never the name of the supplier |
 | after a wrong or refused account | `ACCOUNT_NOT_ELIGIBLE`: the account cannot receive Robux now (age check). `ACCOUNT_RECEIVE_LIMIT`: the account reached the amount of Robux it can receive now | | `km.errors`, by the error code of the API |
+| when a gamepass or a group does not fit | `GAMEPASS_...`, `GROUP_NOT_ELIGIBLE` | | `km.errors`. Each one says what to change |
 | KHQR | `KHQR` | `QR`, `កូដ QR` | The bank apps use this name |
 | bank app | `App ធនាគារ` | | |
 | the choice of the payment, ABA Pay, Bakong KHQR | `km.paymentMethod` | | Chosen by the owner word for word: the only customer texts with `ទូទាត់`, a Khmer digit, `កម្មវិធីធនាគារ` and an English half. `km.test.js` lets them pass |
@@ -108,7 +112,8 @@ No component contains Khmer words of its own.
 | the number of LimbLox in the menu is not live | `ចាស់ ឬមិនដឹង` |
 | to refresh, old data | `ផ្ទុកឡើងវិញ`, `ទិន្នន័យចាស់` |
 | a package is on sale, off, paused | `កំពុងលក់`, `ឈប់លក់`, `បានផ្អាកលក់` |
-| to pause the sale of Robux, to start it again | `ផ្អាកលក់`, `បើកលក់វិញ` |
+| to pause the sale of a route of Robux, to start it | `ផ្អាកលក់`, `បើកលក់` |
+| our money at a supplier, its limit for a message | `សមតុល្យ`, `កម្រិតជូនដំណឹង` |
 | to mark as ... | `កំណត់ថា...` |
 | payment problem, settled | `បញ្ហាការបង់ប្រាក់`, `ដោះស្រាយរួច` |
 | optional field | `(បើមាន)` after the label |
@@ -135,7 +140,7 @@ In the order history (`/my-orders`) customers read a short status, from `km.myOr
 | Stage | English line |
 |---|---|
 | `pending_payment` | `Waiting for Bakong scan...`, for ABA Pay `Waiting for ABA scan...` |
-| `paid`, `processing` | `Payment confirmed! Sending 56 Diamonds to your account (about 30 seconds to 2 minutes)...`, for a Roblox gift card `Payment confirmed! Preparing your gift card code (about 30 seconds to 2 minutes)...` |
+| `paid`, `processing` | `Payment confirmed! Sending 56 Diamonds to your account (about 30 seconds to 2 minutes)...`, for a Roblox gift card `Payment confirmed! Preparing your gift card code (about 30 seconds to 2 minutes)...`, for Robux by Group Payout or Gamepass `Payment confirmed! Sending 100 Robux (Gamepass)...` without a time |
 | `completed` | `Delivered!` |
 
 While the order is `paid` or `processing`, a list shows how far it is:

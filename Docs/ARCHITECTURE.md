@@ -390,6 +390,8 @@ users (1) ─────────< (N) admin_issue_notes         [linked to 
 - **One queue worker:** `SyncSupplierStockJob` runs on `low` with one request of at most 10 seconds and one try. The scheduler only queues jobs. The four price lists of Topix come one per minute, so its shared 20-per-minute budget stays with order polling, which gets 12 of them (`inventory.topix_reserved_questions`).
 - `packages.delivery_type` says what the customer gets: `pin_stock` is a gift card code, `api_direct` goes into the account of the player. Roblox has both, so look at the package (`Package::isGiftCard()`) and not at the game.
 - `games.robux_paused` is only used by Roblox. It stops the sale of Robux without a change of the packages, so gift cards stay on sale. When the sale starts again and every Robux package is inactive, all of them become active.
+- **Routes of Robux** (`RobuxRoute`): the SKU names the route, `robux_viaid:` (Instant Transfer), `robux_group:` or `robux_gamepass:`. Each route has a shared stock in `supplier_products`. `supplier_products.is_paused` stops the sale of the last two, `games.robux_paused` that of Instant Transfer. `orders.gamepass_id` is the gamepass of the customer that a seller buys.
+- `suppliers.balance_usd` is our money there from the last check, and `low_balance_usd` the limit for an alert (`SupplierBalanceService`). `null` means the limit of the settings.
 - `orders.age_verified` is `true` when a Roblox customer confirmed the age: 18 for Robux Send, 16 for a gift card. The column `orders.delivered_pin` is not used, because it is not encrypted. The field `delivered_pin` of the API shows the code from `pin_codes`.
 - `user_id` on `orders` is nullable (guest checkout). `users` table is admin-only in MVP.
 - `packages` stores both `cost_price` (from supplier) and `sell_price` (shown to user) → profit calculated per order.
@@ -563,7 +565,7 @@ interface SupplierInterface {
 - `SmileOneService` picks its driver from `SUPPLIER_DRIVER` (`mock`, `topix`, `smileone` or `nexus`, default `mock`). `topix` delivers MLBB, Free Fire and Robux. The other real drivers only deliver MLBB. Gift cards do not go through `SmileOneService`, see `RobloxPinDriver` below. `supplierNameFor()` returns `ROBLOX_SUPPLIER_DRIVER` (`limblox`, `topix` or `mock`) for Robux Send (`robux_viaid:`) when it is set, and `SUPPLIER_DRIVER` for everything else; `fulfill()` and `driverFor()` both use it. Limblox can deliver only `roblox`, so a wrong global `SUPPLIER_DRIVER=limblox` refuses MLBB and Free Fire before the payment.
 - `MockSmileOneDriver` returns `MOCK-SMLE-<order_number>`, and fails for any SKU that contains `FAIL`.
 - `TopixSupplierDriver` follows the public documentation of Topix. Two of its answers are special: 409 means that Topix already has this order, and a success only means that Topix has accepted it. The result comes later (Section 7, step 6).
-- `LimbloxSupplierDriver` implements `SupplierInterface` and `RecipientCheckInterface`. Before the payment it checks the guards, the balance, and `GET /instant/quote` for the numeric user ID of the order (age check and receive limit; `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`). After the payment it claims the order, buys with `POST /orders/smart` (`allowedRoutes: ["instant"]`, price ceiling from the order), and reads the status only from `GET /orders/{id}`. A refused order goes to `manual_review` as `supplier_failed`; an unclear result as `delivery_unclear`. It never falls back to Topix. See `Docs/integrations/limblox/04-roblox-fulfillment-architecture.md`.
+- `LimbloxSupplierDriver` implements `SupplierInterface` and `RecipientCheckInterface`. Before the payment it checks the guards, the balance, and `GET /instant/quote` for the numeric user ID of the order (age check and receive limit; `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`). After the payment it claims the order, buys with `POST /orders/smart` (the one route of the package in `allowedRoutes`, price ceiling from the order), and reads the status only from `GET /orders/{id}`. A refused order goes to `manual_review` as `supplier_failed`; an unclear result as `delivery_unclear`. It never falls back to Topix. See `Docs/integrations/limblox/04-roblox-fulfillment-architecture.md`.
 - `TheNexusSupplierDriver` and `FazerCardsPinSupplier` follow the public OpenAPI descriptions of these suppliers. `SmileOneSupplierDriver` is **unverified**: Smile.one publishes no documentation for resellers. None of them was tried with a real account yet. Settings and SKUs are in `API-CONTRACT.md` Section 7.1.
 - Player lookup is separate: see `GameLookupInterface`. A driver answers `valid: false` when the player does not exist, and throws `AccountNotEligibleException` when the player exists but must not buy. Any other exception means that the lookup does not work now (503).
 - For Robux, `TopixRobloxLookupDriver` reads the account at Roblox and then asks Topix about the same username. The first answer shows customers their own picture and finds banned accounts, the second one says whether our supplier can deliver. With Limblox, `ROBLOX_LOOKUP_DRIVER=roblox` asks only Roblox: Limblox checks the recipient at the quote before the payment.
@@ -914,10 +916,14 @@ php artisan db:seed --class=TopixPackageSeeder  # put everything on sale that To
 | `POST` | `/api/admin/packages` | Create a package |
 | `PATCH` | `/api/admin/packages/{id}` | Edit a package |
 | `PATCH` | `/api/admin/roblox/robux` | Pause the sale of Robux, or start it again |
+| `GET` | `/api/admin/roblox/routes` | The three routes of Robux with stock, cost and packages |
+| `PATCH` | `/api/admin/roblox/routes/{route}` | Stop or start the sale of one route |
+| `POST` | `/api/admin/roblox/routes/{route}/prices` | Set the prices of all packages of a route from the price of Limblox and a markup |
 | `GET` | `/api/admin/reports/daily?date={YYYY-MM-DD}` | Daily profit report |
 | `GET` | `/api/admin/roblox/pins` | List Roblox PINs with masked codes, and the stock per value |
 | `POST` | `/api/admin/roblox/pins` | Add Roblox PINs |
 | `GET` | `/api/admin/suppliers` | What each supplier can tell us, and how many mappings it has |
+| `PATCH` | `/api/admin/suppliers/{code}` | The balance below which the admin gets an alert |
 | `GET` | `/api/admin/inventory/mappings` | List and filter the products of the suppliers that our packages are |
 | `PATCH` | `/api/admin/inventory/mappings/{id}` | Verify or disable a mapping |
 | `GET` | `/api/admin/inventory/summary` | Health of each supplier and its stock counts |

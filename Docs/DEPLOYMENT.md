@@ -211,6 +211,8 @@ dc run --rm -e ROBLOX_SUPPLIER_DRIVER=topix php php artisan db:seed --class=Topi
 ```
 The prices are those of Topix plus `SUPPLIER_MARKUP_PERCENT`, so compare them with Limblox at once. An order is refused before the payment when the quote of Limblox is above the sell price.
 
+**Robux by Group Payout and Gamepass:** both routes are stopped after the migration. Set their prices and start them on `/admin/packages?game=roblox`, see `INVENTORY_SYSTEM_RUNBOOK.md`, section 5.9. They need `ROBLOX_SUPPLIER_DRIVER=limblox` and `ROBLOX_LOOKUP_DRIVER=roblox`, and the stock checks (`INVENTORY_SYNC_ENABLED=true`) to show live numbers.
+
 **Right after the first start**
 1. Log in at `https://<domain>/admin`. The admin panel also opens on the domain of the shop, but a trusted device is only remembered here.
 2. Check the names and prices of the packages, and switch off what you do not want to sell. If you do not sell Robux yet, press `ផ្អាកលក់` on `/admin/packages?game=roblox`. Read "Robux Send" in `PRD-Phase3-Roblox.md` first.
