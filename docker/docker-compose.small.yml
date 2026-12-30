@@ -1,0 +1,12 @@
+# Only for a server with 1 CPU, 1 GB of memory and swap. Use it together with docker-compose.prod.yml.
+services:
+  php:
+    volumes:
+      - app_logs:/var/www/backend/storage/logs
+      - ./php/small-fpm.conf:/usr/local/etc/php-fpm.d/zzz-small.conf:ro
+    deploy:
+      resources:
+        # Docker refuses more than the server has, and docker-compose.prod.yml asks for 1.50.
+        limits: { cpus: "0.85" }
+  mysql:
+    command: --innodb-buffer-pool-size=128M --performance-schema=OFF --max-connections=40

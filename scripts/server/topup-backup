@@ -1,0 +1,45 @@
+#!/bin/bash
+# Saves the database, encrypted with the APP_KEY, and sends a copy to the admin chat in Telegram. Cron runs it every night.
+#
+# Open a backup. It asks for the key, which is the whole value of APP_KEY with "base64:":
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in <file> -out backup.sql.gz
+# Put it into the database:
+#   gunzip -c backup.sql.gz | dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -u root "$MYSQL_DATABASE"'
+set -euo pipefail
+umask 077
+PATH=/usr/local/bin:/usr/bin:/bin
+settings=/var/www/piphoptopup/.env.production
+dir=$HOME/backups
+file=$dir/topupkh-$(date -u +%F-%H%M%S).sql.gz.enc
+
+value() {
+  sed -n "s/^$1=//p" "$settings" | tail -n 1
+}
+
+# telegram <method> <options for curl ...>. The address has the token, so it must not be in the list of processes.
+telegram() {
+  curl -fsS --max-time 120 -o /dev/null -K - --form-string "chat_id=$(value TELEGRAM_ADMIN_CHAT_ID)" "${@:2}" \
+    <<< "url = \"https://api.telegram.org/bot$(value TELEGRAM_BOT_TOKEN)/$1\""
+}
+
+failed() {
+  rm -f "$file.part"
+  echo "$(date -u +'%F %H:%M') BACKUP FAILED"
+  telegram sendMessage --form-string 'text=❌ [TopUpKH] BACKUP FAILED. Look at backup.log of the user deploy.' || true
+}
+trap failed ERR
+
+BACKUP_KEY=$(value APP_KEY)
+export BACKUP_KEY
+[[ -n $BACKUP_KEY ]]
+cipher=(openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -pass env:BACKUP_KEY)
+
+mkdir -p "$dir"
+dc exec -T mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" exec mysqldump -u root --single-transaction --routines "$MYSQL_DATABASE"' < /dev/null \
+  | gzip | "${cipher[@]}" > "$file.part"
+# Open it again at once. mysqldump writes this line at the end, and only when nothing went wrong.
+"${cipher[@]}" -d -in "$file.part" | gunzip | tail -n 1 | grep '^-- Dump completed' > /dev/null
+mv "$file.part" "$file"
+telegram sendDocument --form-string 'caption=💾 [TopUpKH] Backup' -F "document=@$file"
+find "$dir" -name 'topupkh-*.sql.gz.enc' -mtime +14 -delete
+echo "$(date -u +'%F %H:%M') backup ok: $(basename "$file"), $(du -h "$file" | cut -f 1)"

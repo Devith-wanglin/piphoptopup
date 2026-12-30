@@ -1,0 +1,4 @@
+# The clock of the server is UTC. In Cambodia this is 02:00 (backup) and 03:15 (certificate).
+PATH=/usr/local/bin:/usr/bin:/bin
+0 19 * * * deploy topup-backup >> /home/deploy/backup.log 2>&1
+15 20 * * * deploy { dc run --rm -T certbot renew --webroot -w /var/www/certbot --quiet && dc exec -T nginx nginx -s reload; } >> /home/deploy/certbot.log 2>&1
