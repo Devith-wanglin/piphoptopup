@@ -9,7 +9,7 @@ Contacts named in the PayWay documentation: `paywaysales@ababank.com` (productio
 ABA may open these addresses, and PayWay must be able to reach the webhook.
 
 - [ ] `https://preabdevith.site` shows the shop. On 30 December 2026 it answered 404.
-- [ ] `https://preabdevith.site/orders` opens the shop too, not a 404. The app has no page of its own there: it goes to `/` and shows the open order. The web host must send every unknown address to `index.html`.
+- [ ] `https://preabdevith.site/orders` opens the shop too, not a 404. The app has no page of its own there: it goes to `/` and shows the open order. On Vercel, `frontend/vercel.json` sends unknown addresses to the app.
 - [ ] `https://api.preabdevith.site/healthz` answers 200. On 30 December 2026 the DNS record still named another server.
 - [ ] `curl -4 https://ifconfig.me` on the server prints `139.180.153.238`.
 
