@@ -309,7 +309,7 @@ project/
       ▼
 [6a] PRIMARY: scheduler runs payments:poll-pending every 10 seconds
       │  Laravel → Bakong POST /v1/check_transaction_by_md5  (md5 of the QR string)
-      │  continues after expires_at until Bakong clearly says "not paid"; a payment made too late → manual_review
+      │  continues after expires_at until Bakong clearly says "not paid"; a payment found too late → manual_review
       │  GET /api/orders/t/{public_token} asks the same about its own order, at most every 5 seconds
       │  Orders with a QR of AnajakPay: POST .../check-trans instead, at most every 3 seconds
       │  Orders with ABA Pay: PayWay POST .../check-transaction-2 instead, at most every 3 seconds
@@ -441,7 +441,7 @@ users (1) ─────────< (N) admin_issue_notes         [linked to 
 - **Never start `schedule:work` or `queue:work` by hand next to these containers.** Such a scheduler shares the lock with the container and takes its turns, but with the settings from its own start: on 25 December 2026, more than half of the checks asked a driver that did not exist any more. And a plain `queue:work` only takes the queue `default`, so it never delivers an order.
 - **No PHP process of its own for every run:** on a Windows drive, starting PHP can take many seconds. So `routes/console.php` runs both commands with `Schedule::call()` inside the scheduler. An exception then also says what went wrong, and not only "failed with exit code [1]".
 - The overlap lock is stored in the cache and expires after 10 minutes. A stop of the container can kill a run that holds it, so the scheduler releases it when it starts (`schedule:clear-cache`). Overlapping runs and a webhook at the same moment are still safe, because `PaymentConfirmationService` locks the order row.
-- **Grace period:** the QR still expires after 30 minutes, about 3 with AnajakPay, or when the QR of PayWay says so (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of the gateway (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. AnajakPay asks Bakong itself and can hear late about a payment, so after its "not paid" every run still asks again about one of its expired orders, for 24 hours. PayWay takes no money after the expiry, so it is not asked after the 15 minutes. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. AnajakPay and PayWay name no clear time, so their payments always count as made before. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
+- **Grace period:** the QR still expires after 30 minutes, about 3 with AnajakPay, or when the QR of PayWay says so (`expires_at` does not change). Polling continues until 15 minutes after the first clear "not paid" of the gateway (`orders.unpaid_confirmed_at`), and for 24 hours at most. So an outage does not lose a payment. AnajakPay asks Bakong itself and can hear late about a payment, so after its "not paid" every run still asks again about one of its expired orders, for 24 hours. PayWay takes no money after the expiry, so it is not asked after the 15 minutes. When Bakong says that the payment was made before `expires_at`, the order becomes `paid` and is delivered. AnajakPay and PayWay name no clear time. Nobody can pay an expired QR, so their payments count as made before when they are found at most 15 minutes after `expires_at`. Otherwise it takes the `late_payment` case: the order becomes `manual_review`, the admin gets an alert, and nothing is delivered automatically.
 - **Wrong amount or second payment:** `PaymentConfirmationService` sets `orders.payment_mismatch_flag`, adds a line to `payment_mismatch_notes` and alerts the admin. The flag stays until an admin settles it with a note.
 - **Known limitation, launch blocker:** polling alone cannot fully prevent or detect a double payment (the same QR paid twice). An order is no longer checked once it is paid, and the gateway is asked per QR. Before launch, confirm with NBC whether a dynamic KHQR can be paid twice. If it can, compare the Bakong account statement with `transactions` every day until Phase 2 adds automatic reconciliation.
 
@@ -607,7 +607,7 @@ INVENTORY_STUCK_ORDER_MINUTES=25    # paid order waiting longer opens an order_s
 APP_NAME=TopUpKH
 APP_ENV=local
 APP_KEY=
-APP_URL=https://topupkh.example.com
+APP_URL=https://api.piphoptopup.com.de # the domain of the API
 APP_DEBUG=false
 ADMIN_INITIAL_PASSWORD=          # first admin in production, at least 12 characters; remove it after the first seed
 
@@ -625,6 +625,11 @@ REDIS_PORT=6379
 QUEUE_CONNECTION=redis
 CACHE_STORE=redis                # always the same store as QUEUE_CONNECTION, see AlertQueue
 
+# Only when the shop and the API are on two subdomains, as in production
+SANCTUM_STATEFUL_DOMAINS=        # domains of the shop, without https://
+CORS_ALLOWED_ORIGINS=            # the same, with https://
+SESSION_DOMAIN=                  # .piphoptopup.com.de; without it, every order of the shop answers 419
+
 # Bakong Payment
 BAKONG_DRIVER=mock               # mock | real | anajakpay; a mock QR cannot be paid
 BAKONG_MOCK_PAID=false           # mock only: true = polling reports every unpaid order as paid
@@ -641,8 +646,8 @@ ABA_DRIVER=payway                # payway | empty = off
 PAYWAY_BASE_URL=https://checkout-sandbox.payway.com.kh # production needs https://checkout.payway.com.kh
 PAYWAY_MERCHANT_ID=              # ABA Pay is off while this, the key or the callback address is empty
 PAYWAY_API_KEY=                  # signs requests; a secret, although PayWay calls it the public key
-PAYWAY_CALLBACK_URL=https://topupkh.example.com/api/webhooks/payway # its domain must be in the whitelist at PayWay
-PAYWAY_SUCCESS_URL=https://topupkh.example.com/orders
+PAYWAY_CALLBACK_URL=https://api.piphoptopup.com.de/api/webhooks/payway # its domain must be in the whitelist at PayWay
+PAYWAY_SUCCESS_URL=https://piphoptopup.com.de/orders
 
 # Supplier
 MLBB_LOOKUP_DRIVER=mock          # mock | topix | smileone | nexus; production refuses mock, nexus has no lookup
@@ -654,7 +659,7 @@ SUPPLIER_MARKUP_PERCENT=10       # first sell price of the packages from TopixPa
 TOPIX_BASE_URL=https://api.topix.one
 TOPIX_API_KEY=
 TOPIX_WEBHOOK_SECRET=            # empty = every webhook is rejected, results are found by polling
-TOPIX_ORIGIN=https://preabdevith.site # a domain that is registered at Topix
+TOPIX_ORIGIN=https://piphoptopup.com.de # a domain that is registered at Topix
 TOPIX_PREFIX=TOPUKH
 TOPIX_ALLOW_MOCK_PAYMENTS=false  # true = Topix delivers for real money while BAKONG_DRIVER=mock, and for payments in the sandbox of PayWay
 NEXUS_BASE_URL=https://thenexus.store/api/reseller/v1
@@ -675,7 +680,7 @@ TELEGRAM_ADMIN_CHAT_ID=
 TELEGRAM_ORDER_ALERTS_ENABLED=true  # a message for every paid and every delivered order
 
 # Frontend (frontend/.env, read when Vite starts or builds)
-VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development
+VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development. On Vercel: https://api.piphoptopup.com.de/api
 VITE_SUPPORT_URL=                # link to customer support, for example https://t.me/your_support
 ```
 

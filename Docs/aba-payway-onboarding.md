@@ -8,19 +8,19 @@ Contacts named in the PayWay documentation: `paywaysales@ababank.com` (productio
 
 ABA may open these addresses, and PayWay must be able to reach the webhook.
 
-- [ ] `https://preabdevith.site` shows the shop. On 30 December 2026 it answered 404.
-- [ ] `https://preabdevith.site/orders` opens the shop too, not a 404. The app has no page of its own there: it goes to `/` and shows the open order. On Vercel, `frontend/vercel.json` sends unknown addresses to the app.
-- [ ] `https://api.preabdevith.site/healthz` answers 200. On 30 December 2026 the DNS record still named another server.
+- [ ] `https://piphoptopup.com.de` shows the shop.
+- [ ] `https://piphoptopup.com.de/orders` opens the shop too, not a 404. The app has no page of its own there: it goes to `/` and shows the open order. On Vercel, `frontend/vercel.json` sends unknown addresses to the app.
+- [ ] `https://api.piphoptopup.com.de/healthz` answers 200.
 - [ ] `curl -4 https://ifconfig.me` on the server prints `139.180.153.238`.
 
 ## 2. Details to submit
 
 | Detail | Value |
 |---|---|
-| Storefront domain | `https://preabdevith.site` |
-| API / webhook domain | `https://api.preabdevith.site` |
-| Webhook callback URL (`return_url`) | `https://api.preabdevith.site/api/webhooks/payway` |
-| Redirect / success URL (`continue_success_url`) | `https://preabdevith.site/orders` |
+| Storefront domain | `https://piphoptopup.com.de` |
+| API / webhook domain | `https://api.piphoptopup.com.de` |
+| Webhook callback URL (`return_url`) | `https://api.piphoptopup.com.de/api/webhooks/payway` |
+| Redirect / success URL (`continue_success_url`) | `https://piphoptopup.com.de/orders` |
 | Outbound IPv4 of the server | `139.180.153.238` |
 | Currency | USD |
 | API calls we make | `purchase` and `check-transaction-2` |
@@ -48,8 +48,8 @@ The version on the server must contain the PayWay driver.
    PAYWAY_BASE_URL=https://checkout.payway.com.kh
    PAYWAY_MERCHANT_ID=
    PAYWAY_API_KEY=
-   PAYWAY_CALLBACK_URL=https://api.preabdevith.site/api/webhooks/payway
-   PAYWAY_SUCCESS_URL=https://preabdevith.site/orders
+   PAYWAY_CALLBACK_URL=https://api.piphoptopup.com.de/api/webhooks/payway
+   PAYWAY_SUCCESS_URL=https://piphoptopup.com.de/orders
    ```
 2. Test the keys. This must end with `OK: driver payway`:
    ```bash

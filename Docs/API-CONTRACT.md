@@ -692,7 +692,8 @@ POST /api/auth/logout
 | Setting | Values | Meaning |
 |---|---|---|
 | `SANCTUM_STATEFUL_DOMAINS` | domains without a scheme, separated by commas | Pages that may use the session. In production, the domain of the shop. The default is `localhost` and `127.0.0.1`, with and without port 5173, and the host of `APP_URL` |
-| `CORS_ALLOWED_ORIGINS` | origins with a scheme, separated by commas | Other origins that may read the API in a browser. Empty means none. A `*` is ignored. The default is `http://localhost:5173` |
+| `CORS_ALLOWED_ORIGINS` | origins with a scheme, separated by commas | Other origins that may read the API in a browser, with the headers `Date` and `Retry-After`. Empty means none. A `*` is ignored. The default is `http://localhost:5173` |
+| `SESSION_DOMAIN` | a domain with a dot, for example `.piphoptopup.com.de` | Only when the shop and the API are on two subdomains, as in production. Without it, the page of the shop cannot read the CSRF token, and every `POST` answers 419. Empty: only the host of the API gets the cookies |
 | `SESSION_HTTP_ONLY`, `SESSION_SAME_SITE` | `true`, `lax` | JavaScript cannot read the session cookie, and other websites cannot send a `POST` with it |
 
 ---
@@ -901,7 +902,7 @@ The first matching case counts. All of it happens in one `DB::transaction()` wit
 | Same `external_ref` stored with another `transaction_hash` (customer paid twice) | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
 | `pending_payment`, amount matches | `verified` | `paid`, `paid_at = now` | `FulfillOrderJob`, and `SendOrderTelegramNotificationJob` after the commit |
 | `pending_payment`, amount differs from `amount_usd` or `amount_khr` | `amount_mismatch` | `manual_review`, flagged | `NotifyAdminJob` |
-| `failed` or `manual_review` (late payment) | `late_payment` | `manual_review`, flagged when the amount is wrong | `NotifyAdminJob` |
+| `failed` or `manual_review` (late payment), or `pending_payment` when the payment was made or found too late (4.2) | `late_payment` | `manual_review`, flagged when the amount is wrong | `NotifyAdminJob` |
 | `paid`, `processing` or `completed` without a stored payment | `duplicate_payment` | status unchanged, flagged | `NotifyAdminJob` |
 
 **Flagged** means `orders.payment_mismatch_flag = true`: we received more or less money than was due, and an admin has to settle the difference (Section 5.4.1). A line in `orders.payment_mismatch_notes` says what was received. An order that is already paid keeps its status, so its delivery goes on.
@@ -912,7 +913,7 @@ The first payment is stored with `external_ref = order_number`. A second payment
 | Value | Order status | Meaning |
 |---|---|---|
 | `payment_expired` | `failed` | Not paid before `expires_at` |
-| `late_payment` | `manual_review` | Paid after the order had failed |
+| `late_payment` | `manual_review` | Paid after `expires_at`, or found too late to know (4.2) |
 | `amount_mismatch` | `manual_review` | Paid amount or currency does not match the order |
 | `supplier_failed` | `manual_review` | The supplier refused the order or could not deliver it. Nothing was delivered |
 | `supplier_failed` | `failed` | Topix accepted the order and then reported that it could not deliver it (4.3). Nothing was delivered. **Pay the money back to the customer** |
@@ -940,7 +941,7 @@ php artisan payments:poll-pending      # scheduled every 10 seconds
 - **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` or `ABA_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
 - An expired order is checked for 15 more minutes from the first clear "not paid" of the gateway after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of the gateway or of the scheduler does not lose a payment.
 - AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: after the 15 minutes, every run asks again about one of its expired orders, chosen at random, until 24 hours after `expires_at`.
-- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay and PayWay name no clear time, so their payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
+- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay and PayWay name no clear time. Nobody can pay an expired QR, so their payments count as made before when they are found at most 15 minutes after `expires_at`. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
 - One failed check is logged and does not stop the others. When a gateway itself does not answer, the run skips its other orders, and the next run starts with the next order. The orders of the other gateways are still checked. The admin gets one alert per hour (`payment_gateway_down`, or `payment_access_denied` for a wrong key).
 - An answer that we cannot read, such as "paid" without an amount, is never "paid" and never "not paid". The admin gets one alert for each such order (`unreadable_payment`), because its customer may have paid.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
@@ -1198,7 +1199,7 @@ hash = base64(HMAC-SHA512(req_time + merchant_id + tran_id, PAYWAY_API_KEY))
 
 - A new payment has other codes for a wrong setting: 1 (hash), 6 (our domain is not in the whitelist), 23 (payment option not enabled), 26 (merchant profile), 81 (the return URL is not in the whitelist). They are `payment_access_denied` too. Every other error is `payment_gateway_down`.
 - `payment_status_code` is never read when there is a `payment_status`.
-- PayWay takes no money after `lifetime`, so a payment always counts as made in time.
+- PayWay takes no money after `lifetime`, so a payment counts as made in time when it is found at most 15 minutes after `expires_at` (4.2).
 - A problem of PayWay neither hides nor pauses the Bakong KHQR, and the other way round. The alerts name the gateway `payway`.
 
 **Webhook**
@@ -1208,10 +1209,11 @@ POST /api/webhooks/payway
 ```
 **This request has no signature, so anybody can send it, and nothing in it is trusted.** It is only a reason to ask PayWay.
 
-1. Validate the body: `tran_id` is a text of at most 20 characters → otherwise **400** `VALIDATION_FAILED`. The other fields are ignored.
-2. Find the order with ABA Pay by its `payment_ref`. An unknown one, or one of another gateway, is only logged. Nothing is asked about an order that is already paid.
-3. Ask PayWay as above, at most once in 3 seconds about the same order. **A webhook alone never marks an order as paid.**
-4. Return **200** `{ "received": true }` in every case. When PayWay could not be asked, `payments:poll-pending` asks about this order in every run again.
+1. While ABA Pay is off, every request answers **503** `PAYMENT_UNAVAILABLE`. Open orders are still found by the polling.
+2. Validate the body: `tran_id` is a text of at most 20 characters → otherwise **400** `VALIDATION_FAILED`. The other fields are ignored.
+3. Find the order with ABA Pay by its `payment_ref`. An unknown one, or one of another gateway, is only logged. Nothing is asked about an order that is already paid.
+4. Ask PayWay as above, at most once in 3 seconds about the same order. **A webhook alone never marks an order as paid.**
+5. Return **200** `{ "received": true }` in every other case. When PayWay could not be asked, `payments:poll-pending` asks about this order in every run again.
 
 **The sandbox takes no real money**, but reports orders as paid. So:
 - Production does not offer ABA Pay while `PAYWAY_BASE_URL` is the sandbox.
@@ -2185,7 +2187,7 @@ Environment variables per collection:
 
 | Supplier | Required settings | Where the protocol comes from |
 |---|---|---|
-| Topix | `TOPIX_API_KEY`. Defaults: `TOPIX_BASE_URL` (`https://api.topix.one`), `TOPIX_ORIGIN` (`https://preabdevith.site`) and `TOPIX_PREFIX` (`TOPUKH`). `TOPIX_WEBHOOK_SECRET` for the webhook (4.3) | Their [public documentation](https://topix.one/topix-api-docs.pdf) of 29 October 2026. Prices and the balance were read with our real account on 25 December 2026. No gift card was bought yet |
+| Topix | `TOPIX_API_KEY`. Defaults: `TOPIX_BASE_URL` (`https://api.topix.one`), `TOPIX_ORIGIN` (`https://piphoptopup.com.de`) and `TOPIX_PREFIX` (`TOPUKH`). `TOPIX_WEBHOOK_SECRET` for the webhook (4.3) | Their [public documentation](https://topix.one/topix-api-docs.pdf) of 29 October 2026. Prices and the balance were read with our real account on 25 December 2026. No gift card was bought yet |
 | Limblox | `LIMBLOX_API_KEY`. Default: `LIMBLOX_BASE_URL` (`https://limblox.com/api/v1`). `LIMBLOX_WEBHOOK_SECRET` for the webhook. The key needs the scopes `orders.read` and `orders.write` | Their public API guide and OpenAPI document (read 27 December 2026). Not tried with a real account yet. See `Docs/integrations/limblox/03-limblox-api-specification.md` |
 | FazerCards | `FAZERCARDS_API_KEY`. `FAZERCARDS_BASE_URL` has a default | Their public OpenAPI description. Not tried with a real account yet |
 | The Nexus | `NEXUS_API_KEY`. `NEXUS_BASE_URL` has a default. The key needs the scopes `products.read`, `batches.read` and `batches.create`. The last one is off in a new key | Their public OpenAPI description. Not tried with a real account yet |
@@ -2428,6 +2430,7 @@ sequenceDiagram
 | v1.16 | 2026-12-29 | 3 | Trusted devices for admins with 2FA (5.1): optional `remember_device` on `POST /admin/login`, the cookie `topupkh_trusted_device`, and `GET /admin/login`. Mock mode asks for no 2FA code (5.1, 5.14). Nothing changes for customers |
 | v1.17 | 2026-12-29 | 3 | The customer chooses how to pay: `payment_method` (`aba_khqr` or `bakong_khqr`) in `POST /api/orders` (2.3), and `payment_methods` in `GET /api/packages` (2.2). `payment.method`, `payment_method` and `gateway` can now be `aba_khqr`. Settings `ANAJAKPAY_ABA_*` (4.4). The webhook of AnajakPay always answers 200 `{ "received": true }` after a right hash, and we send at most 50 requests a minute there. A request without the new field works as before |
 | v1.18 | 2026-12-30 | 3 | ABA Pay goes directly to ABA PayWay instead of AnajakPay (4.6). New field `payment.deeplink_url` in `POST /api/orders` and the order status (2.3, 2.4), `null` when there is no link. New `POST /api/webhooks/payway`, without a signature. Settings `ABA_DRIVER` and `PAYWAY_*` replace `ANAJAKPAY_ABA_*`. Orders that were paid in the sandbox of PayWay never reach a real supplier or our PIN stock. An open ABA Pay order from before this version has a QR of AnajakPay and is not found at PayWay |
+| v1.19 | 2026-12-30 | 3 | A payment of AnajakPay or PayWay that is found more than 15 minutes after `expires_at` goes to `manual_review` as `late_payment` and is not delivered automatically (4.2). `POST /api/webhooks/payway` answers 503 while ABA Pay is off (4.6). For a shop on another subdomain than the API: the setting `SESSION_DOMAIN`, and pages may read the headers `Date` and `Retry-After` (2.8) |
 
 ---
 
