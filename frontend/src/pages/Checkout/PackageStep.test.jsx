@@ -100,6 +100,13 @@ describe('live stock of Robux', () => {
     expect(screen.getAllByText(km.liveStock.out_of_stock)).toHaveLength(1);
   });
 
+  it('closes a package that no single seller can send, although the whole stock is larger', async () => {
+    answers[STOCK] = [stock({ status: 'in_stock', available_robux: 14500, max_order_robux: 500 })];
+    await openPackages();
+
+    expect([/^100 Robux/, /^500 Robux/, /^1000 Robux/].map((name) => getPackage(name).disabled)).toEqual([false, false, true]);
+  });
+
   it.each([
     ['is not live', stock({ is_live: false, available_robux: 0, status: 'out_of_stock' })],
     ['cannot be loaded', fail(500, 'SERVER_ERROR')],
@@ -119,7 +126,7 @@ describe('live stock of Robux', () => {
   ])('is neither asked for nor used for %s', async (_, player, game, name) => {
     answers[STOCK] = [stock({ available_robux: 0, status: 'out_of_stock' })];
     await openPackages(player, game);
-    await wait(60);
+    await wait(240);
 
     expect(getPackage(name).disabled).toBe(false);
     expect(requestsTo(STOCK)).toHaveLength(0);
@@ -131,7 +138,7 @@ describe('live stock of Robux', () => {
     await user.click(getPackage(/^500 Robux/));
     expect(getPayButton().disabled).toBe(false);
 
-    await wait(30);
+    await wait(120);
     expect(screen.queryByRole('button', { name: km.packages.pay })).toBeNull();
     const button = screen.getByRole('button', { name: km.liveStock.out_of_stock });
     expect(button.disabled).toBe(true);
@@ -139,10 +146,12 @@ describe('live stock of Robux', () => {
     expect(getPayButton().disabled).toBe(false);
   });
 
-  it('is asked for every 30 seconds, but not while nobody sees the page', async () => {
+  it('is asked for every 2 minutes, but not while nobody sees the page', async () => {
     const { unmount } = await openPackages();
     expect(requestsTo(STOCK)).toHaveLength(1);
-    await wait(30);
+    await wait(119);
+    expect(requestsTo(STOCK)).toHaveLength(1);
+    await wait(1);
     expect(requestsTo(STOCK)).toHaveLength(2);
 
     // Back after a short time: the number is still new.
@@ -168,10 +177,10 @@ describe('live stock of Robux', () => {
   it('keeps the last answer when a request fails, but not for ever', async () => {
     answers[STOCK] = [stock(), OFFLINE];
     await openPackages();
-    await wait(90);
+    await wait(170);
     expect(getPackage(/^1000 Robux/).disabled).toBe(true);
 
-    await wait(31);
+    await wait(11);
     expect(getPackage(/^1000 Robux/).disabled).toBe(false);
     expect(screen.queryByText(km.liveStock.low_stock)).toBeNull();
   });

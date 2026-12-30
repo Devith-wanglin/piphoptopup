@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 
 const LOADING = { data: null, error: null, isLoading: true, loadedAt: null, loadedBy: null };
 
@@ -6,7 +6,8 @@ const LOADING = { data: null, error: null, isLoading: true, loadedAt: null, load
  * Loads data when the component appears. `fetcher` must be the same function on every render.
  *
  * `reload` clears the data first. `refresh` keeps it on the screen, also when the refresh fails. Then there is `data`
- * from `loadedAt` and an `error` at the same time, and the page must say so (StaleNotice).
+ * from `loadedAt` and an `error` at the same time, and the page must say so (StaleNotice). Both stay the same function, so
+ * an effect with a timer can use them.
  */
 export default function useFetch(fetcher) {
   const [state, setState] = useState(LOADING);
@@ -38,17 +39,22 @@ export default function useFetch(fetcher) {
     };
   }, [fetcher, attempt]);
 
-  const load = (startState) => {
-    setState(startState);
+  const reload = useCallback(() => {
+    setState(LOADING);
     setAttempt((previous) => previous + 1);
-  };
+  }, []);
+
+  const refresh = useCallback(() => {
+    setState((previous) => ({ ...previous, isLoading: true }));
+    setAttempt((previous) => previous + 1);
+  }, []);
 
   return {
     data: state.data,
     error: state.error,
     isLoading: state.isLoading,
     loadedAt: state.loadedAt,
-    reload: () => load(LOADING),
-    refresh: () => load((previous) => ({ ...previous, isLoading: true })),
+    reload,
+    refresh,
   };
 }

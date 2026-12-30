@@ -45,10 +45,11 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   // The server leaves out what is not set up. A server without this list only knows the Bakong KHQR.
   const paymentMethods = data?.payment_methods ?? ['bakong_khqr'];
   const paymentMethod = paymentMethods.includes(chosenMethod) ? chosenMethod : paymentMethods[0];
-  const stock = useRobloxLiveStock(wantsRobux);
+  const { stock } = useRobloxLiveStock(wantsRobux);
   // Only a live number may stop a sale. The server checks the stock of every order anyway.
   const isOutOfStock = ({ sku }) =>
-    Boolean(stock?.is_live) && (stock.status === 'out_of_stock' || getRobuxAmount(sku) > stock.available_robux);
+    Boolean(stock?.is_live) &&
+    (stock.status === 'out_of_stock' || getRobuxAmount(sku) > (stock.max_order_robux ?? stock.available_robux));
   const isSelectedGone = Boolean(selected) && isOutOfStock(selected);
   // The notice above the packages is out of sight when a customer has scrolled down to the big ones.
   const isTwoStepNeeded = wantsRobux && Boolean(selected) && needsTwoStep(selected.sku);

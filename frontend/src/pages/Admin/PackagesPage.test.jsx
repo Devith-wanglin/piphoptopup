@@ -220,6 +220,35 @@ describe('packages', () => {
     });
   });
 
+  it('shows the stock of LimbLox above the packages of Roblox, and asks LimbLox when the admin wants it', async () => {
+    const stock = (robux, status) =>
+      ok({ available_robux: robux, max_order_robux: robux, status, updated_at: '2026-12-30T20:08:15Z', is_live: true });
+    const run = (status) => ok({ data: [{ id: 1, status, error_category: null, products_changed: 1 }] });
+    const { user, requestsTo } = openAdmin('/admin/packages?game=roblox', {
+      'GET /packages': [ok({ data: [], game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: false } })],
+      'GET /stock/roblox': [stock(0, 'out_of_stock'), stock(24512, 'in_stock')],
+      'POST /suppliers/limblox/refresh': [run('queued')],
+      'GET /suppliers/limblox/runs': [run('succeeded')],
+    });
+    const button = await screen.findByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` });
+    const card = within(button.closest('section'));
+    await card.findByText('0 Robux');
+    card.getByText(km.liveStock.out_of_stock);
+    card.getByText(kmAdmin.stock.clock('03:08'));
+
+    await user.click(button);
+    await card.findByText('24,512 Robux');
+    card.getByText(km.liveStock.in_stock);
+    card.getByText(kmAdmin.stock.result(1, 1));
+    expect(requestsTo('POST /suppliers/limblox/refresh')).toHaveLength(1);
+  });
+
+  it('shows no stock of LimbLox above the packages of another game', async () => {
+    await openPackages();
+
+    expect(screen.queryByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` })).toBeNull();
+  });
+
   it('opens the game of the address', async () => {
     const { requestsTo } = openAdmin('/admin/packages?game=freefire', { 'GET /packages': [LIST] });
     await screen.findByRole('table', { name: kmAdmin.nav.packages });
