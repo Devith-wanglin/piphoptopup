@@ -127,7 +127,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 
 **In the portal of AnajakPay,** enter this webhook address: `https://<domain>/api/webhooks/anajakpay`. Without it, payments are still found, but a customer who has closed the page waits up to 10 seconds longer.
 
-**For ABA Pay, ask ABA PayWay** to put the domain of both `PAYWAY_*_URL` addresses into the whitelist of the merchant profile, and to enable ABA Pay with the link to the app (`abapay_khqr_deeplink`). Without that, PayWay refuses every payment: code 6 or 81 for the domain, code 23 for the payment option.
+**For ABA Pay, ask ABA PayWay** (checklist: [aba-payway-onboarding.md](aba-payway-onboarding.md)) to put the domain of both `PAYWAY_*_URL` addresses into the whitelist of the merchant profile, and to enable ABA Pay with the link to the app (`abapay_khqr_deeplink`). Without that, PayWay refuses every payment: code 6 or 81 for the domain, code 23 for the payment option.
 
 **On the Developer page of Limblox** (only with `ROBLOX_SUPPLIER_DRIVER=limblox`), create a webhook endpoint for `https://<domain>/api/webhooks/limblox` with the five order events, and put its signing secret into `LIMBLOX_WEBHOOK_SECRET`. Without the webhook, results still arrive, about a minute after the payment.
 
@@ -226,7 +226,7 @@ dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zon
 dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real` or `OK: driver anajakpay`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
-- For ABA Pay, run `payments:check-gateway --aba`. It must end with `OK: driver payway`. "PAYWAY_API_KEY is empty" means what it says. "Wrong hash" means that the key does not belong to `PAYWAY_MERCHANT_ID` or to this address. PayWay gets an open payment of 0.03 USD, which nobody pays.
+- For ABA Pay, run `payments:check-gateway --aba`. It must end with `OK: driver payway`. "PAYWAY_MERCHANT_ID is not set" or "PAYWAY_API_KEY is not set" means that ABA Pay is off and customers can only choose the Bakong KHQR. That is right until ABA Bank has sent the keys. "Wrong hash" means that the key does not belong to `PAYWAY_MERCHANT_ID` or to this address. PayWay gets an open payment of 0.03 USD, which nobody pays.
 - For AnajakPay, "Merchant Profile Not Found" means that `ANAJAKPAY_API_KEY` is not the Profile ID. "BAKONG_ACCOUNT_ID is another account" means that customers would pay into another account than the one in `.env.production`: correct one of the two.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
 - Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account. Do the same once with ABA Pay before customers can choose it: the money must arrive in the account of our merchant profile at PayWay.
