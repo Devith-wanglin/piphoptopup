@@ -134,13 +134,12 @@ class TopixSupplierDriver implements SupplierInterface
     {
         $this->client->assertConfigured(TopixService::SUPPLIER);
 
-        // The mock reports orders as paid that nobody has paid, and Topix would take real money for each of them. An order with
-        // a QR of AnajakPay is never checked by the mock.
-        if (config('services.bakong.driver') === 'mock'
-            && ! BakongService::hasQrOfAnajakPay($order)
-            && ! config('services.topix.allow_mock_payments')) {
+        // Topix would take real money for an order that nobody has really paid.
+        $testMoney = BakongService::testMoneyReason($order);
+
+        if ($testMoney !== null && ! config('services.topix.allow_mock_payments')) {
             throw new PermanentSupplierException(
-                'Topix takes real money, but BAKONG_DRIVER is mock. Set TOPIX_ALLOW_MOCK_PAYMENTS=true to order anyway.',
+                "Topix takes real money, but {$testMoney}. Set TOPIX_ALLOW_MOCK_PAYMENTS=true to order anyway.",
             );
         }
     }

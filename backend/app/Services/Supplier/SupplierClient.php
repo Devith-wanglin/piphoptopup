@@ -14,6 +14,7 @@ use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Services\Orders\AlertQueue;
 use App\Services\Orders\FulfillmentService;
+use App\Services\Payment\BakongService;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -359,6 +360,10 @@ class SupplierClient
     public function order(string $supplier, string $path, Order $order, array $data, Closure $referenceIn): array
     {
         $this->assertConfigured($supplier);
+
+        if (BakongService::isPaidInPayWaySandbox($order)) {
+            throw new PermanentSupplierException("UNKNOWN: {$supplier} takes real money, but this order was paid in the sandbox of PayWay.");
+        }
 
         $isRepeatable = isset(self::KEY_HEADERS[$supplier]);
         $isRefused = false;

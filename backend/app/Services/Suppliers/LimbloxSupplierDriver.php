@@ -314,10 +314,12 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             return;
         }
 
-        // The mock payment driver marks unpaid test orders as paid, and a live key would spend real money for them.
-        if (config('services.bakong.driver') === 'mock' && ! BakongService::hasQrOfAnajakPay($order)) {
+        // A live key would spend real money for an order that nobody has really paid.
+        $testMoney = BakongService::testMoneyReason($order);
+
+        if ($testMoney !== null) {
             throw new PermanentSupplierException(
-                'Limblox takes real money, but BAKONG_DRIVER is mock. Use a live key only with real payments.',
+                "Limblox takes real money, but {$testMoney}. Use a live key only with real payments.",
             );
         }
 

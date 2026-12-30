@@ -104,7 +104,7 @@ class SendOrderTelegramNotificationJob implements ShouldQueue
                 ...$details,
                 'Amount' => $amount,
                 'Gateway' => match ($order->payment_method) {
-                    PaymentMethod::AbaKhqr->value => 'ABA Pay (AnajakPay)',
+                    PaymentMethod::AbaKhqr->value => 'ABA Pay (PayWay)',
                     BakongService::ANAJAKPAY => 'AnajakPay',
                     default => 'Bakong KHQR',
                 },

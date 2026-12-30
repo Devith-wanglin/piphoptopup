@@ -35,6 +35,7 @@ use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use RuntimeException;
 use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\FakesAnajakPay;
+use Tests\Support\FakesPayWay;
 use Tests\Support\FakesTopix;
 use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
@@ -44,7 +45,7 @@ use Tests\TestCase;
  */
 class SendOrderTelegramNotificationJobTest extends TestCase
 {
-    use CreatesRobloxOrders, FakesAnajakPay, FakesTopix, RefreshDatabase, RunsDeliveries;
+    use CreatesRobloxOrders, FakesAnajakPay, FakesPayWay, FakesTopix, RefreshDatabase, RunsDeliveries;
 
     protected function setUp(): void
     {
@@ -90,12 +91,12 @@ class SendOrderTelegramNotificationJobTest extends TestCase
     public function test_a_payment_with_aba_pay_is_reported_as_such(): void
     {
         $this->fakeTelegram();
-        $this->fakeAbaPay($this->paymentIs('success'));
+        $this->fakePayWay($this->payWayPayment('APPROVED'));
         $this->abaOrder();
 
-        $this->sendAnajakPayWebhook()->assertStatus(200);
+        $this->sendPayWayWebhook()->assertStatus(200);
 
-        $this->assertSame(['ABA Pay (AnajakPay)'], array_column($this->chat(), 'Gateway'));
+        $this->assertSame(['ABA Pay (PayWay)'], array_column($this->chat(), 'Gateway'));
     }
 
     /**

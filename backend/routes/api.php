@@ -22,6 +22,7 @@ use App\Http\Controllers\Api\LiveStockController;
 use App\Http\Controllers\Api\MlbbController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\PackageController;
+use App\Http\Controllers\Api\PayWayWebhookController;
 use App\Http\Controllers\Api\RobloxController;
 use App\Http\Controllers\Api\TopixWebhookController;
 use Illuminate\Cookie\Middleware\EncryptCookies;
@@ -68,6 +69,8 @@ Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->m
 Route::post('/webhooks/topix', TopixWebhookController::class)->middleware('throttle:300,1,topix-webhook');
 Route::post('/webhooks/limblox', LimbloxWebhookController::class)->middleware('throttle:300,1,limblox-webhook');
 Route::post('/webhooks/anajakpay', AnajakPayWebhookController::class)->middleware('throttle:300,1,anajakpay-webhook');
+// This one has no signature. It only makes us ask PayWay about an order.
+Route::post('/webhooks/payway', PayWayWebhookController::class)->middleware('throttle:300,1,payway-webhook');
 
 Route::prefix('admin')->group(function (): void {
     // Only for the cookie of a trusted device. The other admin routes read no cookie.

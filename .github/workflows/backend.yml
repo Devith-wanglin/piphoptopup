@@ -90,6 +90,7 @@ jobs:
             tests/Feature/Services/StockSyncRaceTest.php \
             tests/Feature/Services/SupplierMappingRaceTest.php \
             tests/Feature/Services/SupplierRoutingRaceTest.php \
+            tests/Feature/Webhook/PayWayWebhookRaceTest.php \
             tests/Feature/Webhook/WebhookAlertRaceTest.php
 
       - name: Check the code style

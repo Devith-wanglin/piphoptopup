@@ -48,6 +48,7 @@ class RateLimitTest extends TestCase
             'MLBB lookup' => ['/api/mlbb/lookup', 20],
             'Free Fire lookup' => ['/api/freefire/lookup', 20],
             'Roblox lookup' => ['/api/roblox/lookup', 20],
+            'webhook of PayWay' => ['/api/webhooks/payway', 300],
         ];
     }
 

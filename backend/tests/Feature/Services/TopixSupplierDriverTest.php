@@ -475,7 +475,7 @@ class TopixSupplierDriverTest extends TestCase
 
     #[TestWith(['anajakpay'])]
     #[TestWith(['aba_khqr'])]
-    public function test_an_order_with_a_qr_of_anajakpay_is_delivered_after_a_change_to_the_mock(string $paymentMethod): void
+    public function test_an_order_with_a_real_qr_is_delivered_after_a_change_to_the_mock(string $paymentMethod): void
     {
         $this->fakeTopix();
         config(['services.topix.allow_mock_payments' => false]);

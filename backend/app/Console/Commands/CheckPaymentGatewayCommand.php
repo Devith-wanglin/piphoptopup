@@ -21,6 +21,13 @@ class CheckPaymentGatewayCommand extends Command
 
     public function handle(BakongService $bakong): int
     {
+        // Not a problem of the gateway, so no admin gets an alert about it.
+        if ($this->option('aba') && blank(config('services.payway.api_key'))) {
+            $this->error('PAYWAY_API_KEY is empty. Paste the API key of PayWay into .env and run this again.');
+
+            return self::FAILURE;
+        }
+
         $order = new Order([
             'order_number' => 'TKH-GATEWAY-CHECK',
             'payment_method' => $bakong->paymentMethod($this->option('aba') ? PaymentMethod::AbaKhqr : PaymentMethod::BakongKhqr),

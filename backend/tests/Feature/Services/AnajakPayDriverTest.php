@@ -56,19 +56,7 @@ class AnajakPayDriverTest extends TestCase
             'api_key' => 'test-profile',
             'secret_key' => 'test-secret',
             'timeout' => 7,
-            'aba_profile_id' => 'test-profile',
-            'aba_secret_key' => 'test-secret',
-            'aba_account_id' => 'shop_kh@devb',
-            'aba_merchant_id' => '123456',
         ], config('services.anajakpay'));
-    }
-
-    #[WithEnvironmentVariable('ANAJAKPAY_ABA_PROFILE_ID', 'aba-profile')]
-    #[WithEnvironmentVariable('ANAJAKPAY_ABA_SECRET_KEY', 'aba-secret')]
-    public function test_aba_pay_uses_its_own_keys_when_it_has_some(): void
-    {
-        $this->assertSame(['test-profile', 'aba-profile'], [config('services.anajakpay.api_key'), config('services.anajakpay.aba_profile_id')]);
-        $this->assertSame(['test-secret', 'aba-secret'], [config('services.anajakpay.secret_key'), config('services.anajakpay.aba_secret_key')]);
     }
 
     #[WithEnvironmentVariable('ANAJAKPAY_BASE_URL', '')]
@@ -387,21 +375,21 @@ class AnajakPayDriverTest extends TestCase
     #[TestWith([['Retry-After' => 'Wed, 21 Oct 2026 07:28:00 GMT'], 60])]
     public function test_after_a_429_nothing_is_sent_for_as_long_as_the_gateway_wants(array $headers, int $seconds): void
     {
-        $this->fakeAbaPay($this->paymentIs('success'));
-        $this->fakeAnajakPay(Http::sequence()->push(['message' => 'Too Many Attempts.'], 429, $headers)->pushResponse($this->paymentIs('success')));
-        config(['services.anajakpay.aba_account_id' => 'shop_kh@devb']);
+        $this->fakeAnajakPay(Http::sequence()->push(['message' => 'Too Many Attempts.'], 429, $headers)->whenEmpty($this->paymentIs('success')));
         $first = $this->anajakPayOrder('first');
-        $second = $this->abaOrder('second');
+        $second = $this->anajakPayOrder('second');
         $this->getJson("/api/orders/t/{$first->public_token}")->assertJsonPath('data.status', 'pending_payment');
 
         $this->travel($seconds - 1)->seconds();
         $this->getJson("/api/orders/t/{$second->public_token}")->assertJsonPath('data.status', 'pending_payment');
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 0, errors: 2');
+        // The other order would fail too, so the next run starts with it.
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 0, errors: 1');
         $this->order()->assertStatus(503);
         Http::assertSentCount(1);
 
         $this->travel(2)->seconds();
-        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 2, confirmed: 2, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
+        $this->artisan('payments:poll-pending')->expectsOutput('Checked: 1, confirmed: 1, errors: 0');
     }
 
     /**

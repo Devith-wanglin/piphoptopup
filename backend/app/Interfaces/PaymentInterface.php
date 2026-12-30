@@ -13,9 +13,9 @@ use Carbon\CarbonInterface;
 interface PaymentInterface
 {
     /**
-     * Generate a payment QR for an order that may not be saved yet.
+     * Generate a payment QR for an order that may not be saved yet. deeplink_url opens the app of the bank with this payment.
      *
-     * @return array{qr_string: string, qr_image_url: string|null, reference: string, expires_at: CarbonInterface}
+     * @return array{qr_string: string, qr_image_url: string|null, deeplink_url?: string|null, reference: string, expires_at: CarbonInterface}
      */
     public function generateQr(Order $order): array;
 
