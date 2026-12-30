@@ -1,5 +1,5 @@
-import { cleanup, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { orderList } from '../../testing/adminData';
@@ -10,6 +10,10 @@ const ANSWERS = {
   'GET /orders': [orderList([])],
   'GET /packages': [ok({ data: [], game: { id: 1, slug: 'mlbb', name: 'Mobile Legends: Bang Bang' } })],
 };
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe('admin menu', () => {
   it('lists every page in its group and marks the open one', async () => {
@@ -66,8 +70,26 @@ describe('admin menu', () => {
 
     expect(await screen.findAllByText('4,500 Robux')).toHaveLength(2);
     expect(screen.getAllByText(shown)).toHaveLength(2);
+    // 03:15 UTC in Cambodia.
+    expect(screen.getAllByText(kmAdmin.stock.clock('10:15'))).toHaveLength(2);
     expect(screen.queryByText(hidden)).toBeNull();
     expect(requestsTo('GET /stock/roblox')).toHaveLength(1);
+  });
+
+  it('asks for the stock of LimbLox again every minute', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const stock = (robux, status) =>
+      ok({ available_robux: robux, max_order_robux: robux, status, updated_at: '2026-12-29T03:15:00Z', is_live: true });
+    const { requestsTo } = openAdmin('/admin/orders', {
+      ...ANSWERS,
+      'GET /stock/roblox': [stock(0, 'out_of_stock'), stock(24512, 'in_stock')],
+    });
+    expect(await screen.findAllByText(km.liveStock.out_of_stock)).toHaveLength(2);
+
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(screen.getAllByText('24,512 Robux')).toHaveLength(2);
+    expect(screen.getAllByText(km.liveStock.in_stock)).toHaveLength(2);
+    expect(requestsTo('GET /stock/roblox')).toHaveLength(2);
   });
 
   it('says that the stock of LimbLox is unknown when it cannot be loaded, and asks nothing without a session', async () => {

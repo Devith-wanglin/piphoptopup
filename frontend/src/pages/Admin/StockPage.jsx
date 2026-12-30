@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useOutletContext, useSearchParams } from 'react-router-dom';
 import { getStockSummary, listStock } from '../../api/admin/inventory';
 import Alert from '../../components/Alert';
 import FetchStatus from '../../components/FetchStatus';
@@ -7,6 +7,7 @@ import PagedResults from '../../components/PagedResults';
 import StaleNotice from '../../components/StaleNotice';
 import UrlFilters from '../../components/UrlFilters';
 import useFetch from '../../hooks/useFetch';
+import { ADMIN_POLL_MS } from '../../hooks/useRobloxLiveStock';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { GAMES } from '../../utils/games';
@@ -37,11 +38,24 @@ export default function StockPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const query = searchParams.toString();
   const { data: summary, error, isLoading, loadedAt, reload, refresh } = useFetch(getStockSummary);
+  const { reloadStock } = useOutletContext();
   // Goes up after every check, so that the charts and the list load the new data.
   const [version, setVersion] = useState(1);
 
+  // Only the cards. The list and the charts would jump while somebody reads them.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        refresh();
+      }
+    }, ADMIN_POLL_MS);
+
+    return () => clearInterval(timer);
+  }, [refresh]);
+
   const handleChecked = () => {
     refresh();
+    reloadStock();
     setVersion((previous) => previous + 1);
   };
 

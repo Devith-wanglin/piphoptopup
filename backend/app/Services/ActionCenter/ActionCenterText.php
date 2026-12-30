@@ -27,6 +27,14 @@ class ActionCenterText
         $reason = (string) ($context['reason'] ?? '');
         $orderNumber = $context['order_number'] ?? $alert->order?->order_number ?? '';
 
+        if ($alert->type === AlertType::OutOfStock && ($context['is_shared_pool'] ?? $alert->supplierProduct?->is_shared_pool)) {
+            return [
+                'title' => 'Robux អស់ពីស្តុក',
+                'description' => 'ស្តុករួម Instant Transfer នៅ '.$supplier.' អស់ហើយ។ អតិថិជនទិញ Robux Send មិនបានទេ រហូតដល់មានស្តុកវិញ។',
+                'next_step' => 'មិនចាំបាច់កែអ្វីទេ។ ប្រព័ន្ធពិនិត្យរៀងរាល់ 1 នាទី ហើយបើកលក់វិញដោយស្វ័យប្រវត្តិ។ ចំនួនសរុបនៅលើគេហទំព័រ '.$supplier.' រាប់បញ្ចូល Group payout និង Gamepass ដែលយើងមិនលក់។',
+            ];
+        }
+
         return match ($alert->type) {
             AlertType::LowStock => [
                 'title' => 'ស្តុកជិតអស់',

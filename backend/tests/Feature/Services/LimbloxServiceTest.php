@@ -12,6 +12,7 @@ use App\Services\Suppliers\LimbloxService;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\Support\FakesLimblox;
 use Tests\Support\RunsDeliveries;
 use Tests\TestCase;
@@ -99,6 +100,28 @@ class LimbloxServiceTest extends TestCase
         $stock = $this->app->make(LimbloxService::class)->instantStock();
 
         $this->assertSame([0, 0, null], [$stock['total_robux'], $stock['max_order_robux'], $stock['lowest_rate_usd_per_1k']]);
+    }
+
+    public function test_the_group_stock_is_another_question(): void
+    {
+        $this->fakeLimblox();
+
+        $this->assertSame(122426, $this->app->make(LimbloxService::class)->groupStock());
+        $this->assertCount(1, $this->requestsTo('/stock'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $changes
+     */
+    #[TestWith([['route' => 'instant_transfer']])]
+    #[TestWith([['totalAvailableRobux' => null]])]
+    #[TestWith([['totalAvailableRobux' => -1]])]
+    public function test_a_group_stock_that_is_not_readable_is_no_number(array $changes): void
+    {
+        $this->fakeLimblox(['/stock' => Http::response($this->limbloxGroupStock($changes))]);
+
+        $this->expectException(SupplierException::class);
+        $this->app->make(LimbloxService::class)->groupStock();
     }
 
     /**

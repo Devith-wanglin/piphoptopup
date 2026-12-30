@@ -237,6 +237,8 @@ Do not: bypass the guard by editing database stock rows to fake fresh data, or p
 | `SUPPLIER_CHECK_UNAVAILABLE` (503) | Nobody can prove availability right now | Stale/failed data, unverified/disabled mapping, failed price list or live quote | Try again later |
 | `DELIVERY_UNAVAILABLE` (503) | Package cannot be delivered for another reason | Mock driver in production, wrong SKU, supplier balance/price problem; not the guard | Try later or contact support |
 
+**limblox.com/live shows many Robux, but our panel says 0.** Both can be right. We sell only Instant Transfer, and that page adds Group payout and Gamepass to its total. Group payout needs a recipient who has been in the group of the seller for 3 to 14 days, and Gamepass Robux stay pending for 5 to 7 days. The LimbLox card on `/admin/inventory` shows Group payout apart. To see the truth without our app: `curl -sN -m 5 https://limblox.com/api/v1/stream/market | head -c 400`, and look at `totalAvailableRobux` of `instant`. There is nothing to repair. The sale opens again within a minute after Limblox has Instant stock.
+
 An API failure must never be shown as out of stock. Never change an `OUT_OF_STOCK` alert to a check failure by hand; let the next sync decide.
 
 ### 5.3 Routing decision `reconciliation_required`

@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
@@ -116,6 +116,33 @@ describe('stock monitoring', () => {
     card('LimbLox').getByText(TEXTS.marketPoolHint('5,000 Robux'));
     expect(card('Topix').getByText(TEXTS.statuses.UNKNOWN).nextSibling.textContent).toBe('135');
     expect(screen.queryByText(TEXTS.notAutomatic)).toBeNull();
+  });
+
+  it('names the Robux of the other route, so that nobody takes them for our stock', async () => {
+    const { groupPayout } = TEXTS;
+    await open({ 'GET /inventory/summary': [summary({ pool: { ...POOL, status: 'OUT_OF_STOCK', quantity: 0, group_payout_robux: 122426 } })] });
+    card('LimbLox').getByText('0 Robux');
+    card('LimbLox').getByText(groupPayout('122,426 Robux'));
+    cleanup();
+
+    await open({ 'GET /inventory/summary': [summary({ pool: { ...POOL, group_payout_robux: null } })] });
+    expect(card('LimbLox').queryByText(/Group payout/)).toBeNull();
+  });
+
+  it('loads the cards again every minute, but not while nobody sees the page', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { requestsTo } = await open({
+      'GET /inventory/summary': [summary({ pool: { ...POOL, status: 'OUT_OF_STOCK', quantity: 0 } }), summary()],
+    });
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    card('LimbLox').getByText('14,500 Robux');
+    expect(requestsTo('GET /inventory/summary')).toHaveLength(2);
+    // The list and the charts stay as they are, because somebody may be reading them.
+    expect(requestsTo('GET /inventory/items')).toHaveLength(1);
+
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    await act(() => vi.advanceTimersByTimeAsync(180_000));
+    expect(requestsTo('GET /inventory/summary')).toHaveLength(2);
   });
 
   it('marks old numbers after a failed check', async () => {

@@ -20,8 +20,7 @@ const PILL = 'flex-auto gap-1.5 rounded-full px-2.5 text-xs sm:flex-none sm:px-4
  * Robux cannot be taken back from a wrong account. So the customer reads which accounts can get them, and sees the
  * avatar and the name of the account, before there is anything to buy.
  */
-export default function RobuxForm({ game, initialPlayer, onConfirm }) {
-  const { in_stock: isInStock, group_url: groupUrl } = game.robux_send;
+export default function RobuxForm({ game, initialPlayer, isInStock, onConfirm }) {
   const lookup = useRobloxAccount(initialPlayer);
   const [isAgeConfirmed, setIsAgeConfirmed] = useState(false);
   const [hasTried, setHasTried] = useState(false);
@@ -48,7 +47,7 @@ export default function RobuxForm({ game, initialPlayer, onConfirm }) {
 
   return (
     <div className="flex animate-rise flex-col gap-4 sm:gap-5">
-      <RobuxStock isInStock={isInStock} groupUrl={groupUrl} />
+      <RobuxStock isInStock={isInStock} groupUrl={game.robux_send.group_url} />
       <EligibilityCard onCheck={() => setOpenModal('check')} />
 
       <div className="flex flex-col gap-3.5 rounded-2xl border border-white/10 bg-white/[0.04] p-4">

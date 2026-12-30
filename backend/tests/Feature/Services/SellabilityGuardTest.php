@@ -10,11 +10,14 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\PackageSupplierMapping;
 use App\Models\PinCode;
+use App\Models\User;
+use App\Services\Inventory\StockSyncService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -232,6 +235,37 @@ class SellabilityGuardTest extends TestCase
             'empty pool' => [[StockStatus::OutOfStock, 'shared_pool', ['quantity' => 0, 'max_per_order' => 0]], 409, 'OUT_OF_STOCK'],
             'no quantity known, which is no evidence of stock' => [[StockStatus::InStock, 'shared_pool', ['quantity' => null, 'max_per_order' => 5000]], 409, 'OUT_OF_STOCK'],
         ];
+    }
+
+    /**
+     * On 30 December 2026, limblox.com/live showed 146,938 Robux, but none for Instant Transfer. Roblox does not pay the others
+     * to a new customer, so they must never open the sale.
+     */
+    public function test_robux_are_sold_from_the_instant_pool_only_and_again_as_soon_as_it_is_filled(): void
+    {
+        $this->useTopix();
+        $this->useLimblox(['api_key' => self::LIMBLOX_SANDBOX_KEY]);
+        $this->fakeRoblox();
+        $this->fakeLimblox([
+            '/instant/stock' => Http::sequence([
+                Factory::response($this->limbloxStock(['asOf' => now()->toIso8601ZuluString(), 'totalAvailableRobux' => 0, 'maxSingleOrderRobux' => 0, 'lowestRateUsdPer1k' => null, 'levels' => []])),
+                Factory::response($this->limbloxStock(['asOf' => now()->addMinute()->toIso8601ZuluString()])),
+            ]),
+            '/instant/quote' => Factory::response($this->limbloxQuote('buyable', ['robux' => 10, 'priceUsd' => '0.06'])),
+        ]);
+        $package = $this->topixPackage('robux_viaid:10', '0.09');
+        $this->verifyMapping($package, 'limblox');
+        $check = fn (): array => $this->app->make(StockSyncService::class)->refresh('limblox', User::where('role', 'admin')->value('id'));
+
+        $check();
+        $this->assertSame(122426, Cache::get(StockSyncService::GROUP_STOCK_KEY));
+        $this->order($package, 'roblox')->assertStatus(409)->assertExactJson(json_decode(self::OUT_OF_STOCK, true));
+        $this->assertSame(0, Order::count());
+
+        $this->travel(1)->minutes();
+        $check();
+        $this->assertNotEmpty($this->order($package, 'roblox')->assertStatus(201)->json('payment.qr_string'));
+        $this->assertSame('0.09', Order::sole()->amount_usd);
     }
 
     /**

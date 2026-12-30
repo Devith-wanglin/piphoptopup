@@ -34,6 +34,9 @@ export default function PoolStock({ pool }) {
         </p>
       )}
       <p className="text-sm text-muted-foreground">{kmAdmin.stock.marketPoolHint(formatRobux(pool.low_stock))}</p>
+      {typeof pool.group_payout_robux === 'number' && (
+        <p className="text-sm text-muted-foreground">{kmAdmin.stock.groupPayout(formatRobux(pool.group_payout_robux))}</p>
+      )}
     </div>
   );
 }

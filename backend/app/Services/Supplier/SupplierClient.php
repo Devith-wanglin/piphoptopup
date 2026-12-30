@@ -139,9 +139,12 @@ class SupplierClient
      *
      * @throws SupplierException
      */
-    public function get(string $supplier, string $path, array $query = []): array
+    public function get(string $supplier, string $path, array $query = [], int $timeout = self::TIMEOUT_SECONDS): array
     {
-        return $this->paced($supplier, fn (): array => $this->read($supplier, $this->send($supplier, 'GET', $path, $query)));
+        return $this->paced($supplier, fn (): array => $this->read(
+            $supplier,
+            $this->send($supplier, 'GET', $path, $query, timeout: $timeout),
+        ));
     }
 
     /**

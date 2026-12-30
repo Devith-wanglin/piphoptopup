@@ -20,6 +20,7 @@ use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -31,6 +32,8 @@ use Throwable;
  */
 class StockSyncService
 {
+    public const string GROUP_STOCK_KEY = 'limblox.group_stock';
+
     /**
      * A run that takes longer has lost its worker or its queue. Another one may then take its place.
      */
@@ -161,6 +164,9 @@ class StockSyncService
             if ($run->supplier->code === LimbloxService::SUPPLIER) {
                 $pool = $this->reader->pool();
                 $this->save($run, $latency(), 1, fn (): array => $this->poolState($pool), $this->timeOf($pool['as_of']));
+                // Customers see the new number at once, and not when the old answer has expired.
+                rescue(fn (): bool => Cache::forget(LiveStockService::CACHE_KEY));
+                $this->rememberGroupStock();
             } else {
                 $prices = $this->reader->prices($run->scope);
                 $this->save($run, $latency(), count($prices), fn (SupplierProduct $product): array => $this->listState($product, $prices), now()->toImmutable());
@@ -361,6 +367,18 @@ class StockSyncService
         if ($isRecorded) {
             $this->alerts->recordRunFailed($run->supplier, $run->scope, $category);
         }
+    }
+
+    /**
+     * Only an explanation for the admin panel, so a problem here is no failed check. An old number disappears.
+     */
+    private function rememberGroupStock(): void
+    {
+        rescue(fn (): bool => Cache::put(
+            self::GROUP_STOCK_KEY,
+            $this->reader->groupStock(),
+            now()->addMinutes(config('inventory.suppliers.limblox.fresh')),
+        ), report: false);
     }
 
     private function isStillMine(SupplierSyncRun $run): bool

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { AnimatedBackgroundGroup } from '@/components/ui/animated-background';
 import { Badge } from '@/components/ui/badge';
 import ChoiceCard from '../../../components/ChoiceCard';
+import useRobloxLiveStock from '../../../hooks/useRobloxLiveStock';
 import km from '../../../locales/km';
 import { isRobux } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
@@ -39,15 +40,22 @@ const listProducts = (hasRobux) => [
  * cards. So a customer always starts with something to buy.
  */
 export default function RobloxForm({ game, initialPlayer, onConfirm }) {
-  const { in_stock: hasRobux } = game.robux_send;
+  const { in_stock: isOnSale } = game.robux_send;
+  const { stock } = useRobloxLiveStock(isOnSale);
+  // Only a live answer may close the sale. Without one, the server still checks the stock before every order.
+  const hasRobux = isOnSale && !(stock?.is_live && stock.status === 'out_of_stock');
   const [wantsGiftCard, setWantsGiftCard] = useState(
-    !hasRobux || (Boolean(initialPlayer) && !isRobux(game.slug, initialPlayer.deliveryType)),
+    !isOnSale || (Boolean(initialPlayer) && !isRobux(game.slug, initialPlayer.deliveryType)),
   );
   const hasGiftCards = game.delivery_types.includes('pin_stock');
   const isGiftCard = hasGiftCards && wantsGiftCard;
   const deliveryType = isGiftCard ? 'pin_stock' : 'api_direct';
-  const Form = isGiftCard ? GiftCardForm : RobuxForm;
   const isSameProduct = isRobux(game.slug, initialPlayer?.deliveryType) !== isGiftCard;
+  const formProps = {
+    game,
+    initialPlayer: isSameProduct ? initialPlayer : null,
+    onConfirm: (player) => onConfirm({ ...player, deliveryType }),
+  };
 
   return (
     <>
@@ -96,11 +104,7 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
           </div>
         </AnimatedBackgroundGroup>
       )}
-      <Form
-        game={game}
-        initialPlayer={isSameProduct ? initialPlayer : null}
-        onConfirm={(player) => onConfirm({ ...player, deliveryType })}
-      />
+      {isGiftCard ? <GiftCardForm {...formProps} /> : <RobuxForm {...formProps} isInStock={hasRobux} />}
     </>
   );
 }

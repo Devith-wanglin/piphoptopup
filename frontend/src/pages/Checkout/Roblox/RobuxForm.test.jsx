@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -48,6 +48,8 @@ const ORDER = {
   created_at: '2025-01-01T12:00:00Z',
 };
 const LOOKUP = 'POST /roblox/lookup';
+const STOCK = 'GET /stock/roblox';
+const SOLD_OUT = { available_robux: 0, max_order_robux: 0, status: 'out_of_stock', updated_at: '2026-12-30T20:08:15Z', is_live: true };
 const AGE = new RegExp(km.roblox.ageConfirm(18));
 const GIFT_CARD_AGE = new RegExp(km.roblox.ageConfirm(16));
 const ABOUT_ROBUX = `${km.robux.badge} ${km.robux.direct}`;
@@ -108,6 +110,36 @@ describe('stock', () => {
     screen.getByRole('radio', { name: 'Roblox', description: 'Robux' });
     expect(screen.queryByText(km.robux.outOfStock)).toBeNull();
     expect(screen.queryByRole('link', { name: km.robux.joinGroup })).toBeNull();
+  });
+
+  it('is announced as empty before the customer fills in anything, when the live number says so', async () => {
+    answers[STOCK] = [ok(SOLD_OUT)];
+    await openPage();
+
+    await screen.findByRole('radio', { name: 'Robux Send', description: ABOUT_EMPTY_STOCK });
+    expect(screen.queryByText(km.robux.inStock)).toBeNull();
+    screen.getByRole('link', { name: km.robux.joinGroup });
+    screen.getByRole('button', { name: km.packages.choose, description: km.robux.outOfStock });
+    expect(requestsTo(STOCK)).toHaveLength(1);
+  });
+
+  it.each([
+    ['is old', ok({ ...SOLD_OUT, is_live: false })],
+    ['cannot be loaded', fail(500, 'SERVER_ERROR')],
+  ])('stays open when the live number %s', async (_, answer) => {
+    answers[STOCK] = [answer];
+    await openPage();
+    await waitFor(() => expect(requestsTo(STOCK)).toHaveLength(1));
+    await act(async () => {});
+
+    screen.getByText(km.robux.inStock);
+    expect(screen.queryByText(km.robux.outOfStock)).toBeNull();
+  });
+
+  it('is not asked for while an admin has paused the sale', async () => {
+    await openPage({ robux_send: { ...ROBLOX.robux_send, in_stock: false } });
+
+    expect(requestsTo(STOCK)).toHaveLength(0);
   });
 
   it('sends customers to the gift cards while it is empty', async () => {

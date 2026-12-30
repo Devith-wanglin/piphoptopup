@@ -323,7 +323,12 @@ const kmAdmin = {
     latency: 'រយៈពេលឆ្លើយ',
     freshFor: 'ទិន្នន័យនៅថ្មីរយៈពេល',
     minutes: (count) => `${count} នាទី`,
-    marketPool: 'ស្តុករួមក្នុងទីផ្សារ LimbLox',
+    // Next to the time of the last check.
+    clock: (time) => `ម៉ោង ${time}`,
+    instantOnly: 'ចំនួននេះជាស្តុករួម Instant Transfer ដែលយើងលក់។ វាប្ដូរដោយស្វ័យប្រវត្តិរៀងរាល់ 1 នាទី។',
+    marketPool: 'ស្តុករួម Instant Transfer ក្នុងទីផ្សារ LimbLox',
+    groupPayout: (robux) =>
+      `Group payout៖ ${robux}។ យើងមិនលក់ផ្លូវនេះទេ ព្រោះអ្នកទិញត្រូវចូល Group ហើយរង់ចាំ 3 ទៅ 14 ថ្ងៃ។ គេហទំព័រ LimbLox បូកវាចូលក្នុងចំនួនសរុប។`,
     marketPoolHint: (limit) =>
       `អតិថិជនទាំងអស់របស់ LimbLox ប្រើស្តុកនេះរួមគ្នា។ វាមិនមែនជាចំនួនកញ្ចប់របស់យើងទេ។ ប្រព័ន្ធប្រាប់ថាជិតអស់ ពេលនៅសល់ ${limit} ឬតិចជាងនេះ។`,
     sharedByAll: 'ស្តុករួមក្នុងទីផ្សារ មិនមែនចំនួនកញ្ចប់ទេ',

@@ -7,6 +7,7 @@ import FetchStatus from '../../components/FetchStatus';
 import useFetch from '../../hooks/useFetch';
 import kmAdmin from '../../locales/kmAdmin';
 import { getGameName } from '../../utils/games';
+import LimbloxStock from './LimbloxStock';
 import PackageFormModal from './PackageFormModal';
 import PackageTable from './PackageTable';
 import RobuxSale from './RobuxSale';
@@ -37,6 +38,7 @@ export default function GamePackages({ gameSlug }) {
           {kmAdmin.packages.create}
         </Button>
       </div>
+      {gameSlug === 'roblox' && <LimbloxStock />}
       {message && <Alert tone="success">{message}</Alert>}
       {!data && <FetchStatus isLoading={isLoading} error={error} onRetry={reload} />}
       {data && gameSlug === 'roblox' && (

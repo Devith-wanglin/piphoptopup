@@ -6,7 +6,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
 import useAdminSession from '../../hooks/useAdminSession';
-import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
+import useRobloxLiveStock, { ADMIN_POLL_MS } from '../../hooks/useRobloxLiveStock';
 import kmAdmin from '../../locales/kmAdmin';
 import AdminNav from './AdminNav';
 import LimbloxIndicator from './LimbloxIndicator';
@@ -20,7 +20,7 @@ export default function AdminLayout() {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [alertCount, setAlertCount] = useState(0);
   const [actionCount, setActionCount] = useState(0);
-  const stock = useRobloxLiveStock(Boolean(session));
+  const { stock, reload: reloadStock } = useRobloxLiveStock(Boolean(session), ADMIN_POLL_MS);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -82,10 +82,11 @@ export default function AdminLayout() {
             </SheetContent>
           </Sheet>
           <p className="min-w-0 truncate text-lg font-bold">TopUpKH Admin</p>
-          <LimbloxIndicator stock={stock} className="ml-auto shrink-0 flex-col items-end" />
+          {/* Without the time, because there is no room for it next to the title. */}
+          <LimbloxIndicator stock={stock} className="ml-auto shrink-0 flex-col items-end [&_time]:hidden" />
         </header>
         <main className="mx-auto max-w-6xl space-y-4 px-4 py-6">
-          <Outlet />
+          <Outlet context={{ stock, reloadStock }} />
         </main>
       </div>
     </div>

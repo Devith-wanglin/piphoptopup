@@ -12,6 +12,7 @@ use App\Models\StockObservation;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
 use App\Models\User;
+use App\Services\Inventory\StockSyncService;
 use App\Services\Suppliers\TopixService;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
@@ -20,6 +21,7 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -165,6 +167,44 @@ class StockSyncTest extends TestCase
                 $row->previous_status->value, $row->stock_status->value, $row->quantity,
             ])->all(),
         );
+    }
+
+    /**
+     * Only the admin panel shows it, so it must neither fail a check nor stay when it is old.
+     */
+    public function test_a_problem_with_the_group_stock_does_not_fail_the_check_of_the_pool(): void
+    {
+        $this->mapped(['robux_viaid:100']);
+        $this->only('limblox');
+        $this->fakeLimblox([
+            '/instant/stock' => fn (): PromiseInterface => Http::response($this->stock()),
+            '/stock' => Http::sequence([Http::response($this->limbloxGroupStock())])->whenEmpty(Http::response('', 500)),
+        ]);
+        $this->dispatchDue();
+        $this->assertSame(122426, Cache::get(StockSyncService::GROUP_STOCK_KEY));
+
+        $this->travel(1)->minutes();
+        $this->dispatchDue();
+        $this->assertSame([SyncRunStatus::Succeeded, null, 1, 0], $this->resultOf(self::POOL));
+        $this->assertSame([StockStatus::InStock, 'shared_pool'], $this->stockOf(self::POOL));
+
+        $this->travel(5)->minutes();
+        $this->assertNull(Cache::get(StockSyncService::GROUP_STOCK_KEY));
+    }
+
+    public function test_customers_see_a_new_number_right_after_the_check(): void
+    {
+        $this->mapped(['robux_viaid:100']);
+        $this->only('limblox');
+        $this->fakeLimblox(['/instant/stock' => Http::sequence([
+            Http::response($this->stock(['totalAvailableRobux' => 0, 'maxSingleOrderRobux' => 0])), Http::response($this->stock()),
+        ])]);
+        $this->dispatchDue();
+        $this->getJson('/api/stock/roblox')->assertJsonPath('status', 'out_of_stock');
+
+        $this->refresh('limblox');
+
+        $this->getJson('/api/stock/roblox')->assertJson(['available_robux' => 14500, 'max_order_robux' => 5000, 'status' => 'in_stock', 'is_live' => true]);
     }
 
     /**
