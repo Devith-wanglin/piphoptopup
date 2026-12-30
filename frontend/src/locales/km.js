@@ -187,12 +187,15 @@ const km = {
   // Instead of the same texts in `payment`, when the customer has chosen ABA Pay.
   abaPay: {
     scan: 'ស្កេនជាមួយ ABA Mobile ដើម្បីបង់ប្រាក់',
+    openApp: 'បើកក្នុង ABA Mobile',
     instructions: [
       'បើក ABA Mobile រួចស្កេន KHQR នេះ។',
       'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់។',
       'ត្រឡប់មកទំព័រនេះវិញ ហើយរង់ចាំ។',
     ],
     samePhone: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមថតអេក្រង់ រួចបើករូបនោះក្នុង ABA Mobile។',
+    // Instead of `samePhone`, when there is a button with the text of `openApp`.
+    samePhoneWithApp: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមចុចប៊ូតុង «បើកក្នុង ABA Mobile»។',
   },
 
   payment: {

@@ -1,4 +1,5 @@
-import { ChevronDownIcon } from 'lucide-react';
+import { ChevronDownIcon, SmartphoneIcon } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import CopyButton from '../../components/CopyButton';
 import StatusPanel from '../../components/StatusPanel';
@@ -15,6 +16,8 @@ const WARN_AT_MINUTES = [1, 5];
 
 export default function PendingPayment({ order, onNewOrder }) {
   const isAba = isAbaPay(order);
+  const abaLink = isAba && order.payment.deeplink_url;
+  const abaSamePhone = abaLink ? km.abaPay.samePhoneWithApp : km.abaPay.samePhone;
   const millisecondsLeft = useCountdown(order.localExpiresAt);
   const totalMilliseconds = Date.parse(order.payment.expires_at) - Date.parse(order.created_at);
   // The QR of some gateways only lives 3 minutes. "Less than 5 minutes" would then be there from the start.
@@ -45,6 +48,14 @@ export default function PendingPayment({ order, onNewOrder }) {
           <p role="status" className="sr-only">
             {warningMinutes && km.payment.almostOver(warningMinutes)}
           </p>
+          {abaLink && (
+            <Button asChild variant="cta" size="lg" className="w-full px-4">
+              <a href={abaLink}>
+                <SmartphoneIcon aria-hidden="true" />
+                {km.abaPay.openApp}
+              </a>
+            </Button>
+          )}
         </div>
         <div className="flex flex-col gap-4 text-sm">
           <ol className="space-y-3">
@@ -60,7 +71,7 @@ export default function PendingPayment({ order, onNewOrder }) {
               </li>
             ))}
           </ol>
-          <p className="text-muted-foreground">{isAba ? km.abaPay.samePhone : km.payment.samePhone}</p>
+          <p className="text-muted-foreground">{isAba ? abaSamePhone : km.payment.samePhone}</p>
           <CopyButton
             text={order.payment.qr_string}
             label={km.payment.copyText}
