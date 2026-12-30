@@ -110,8 +110,10 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
-| `ANAJAKPAY_ABA_ACCOUNT_ID`, `ANAJAKPAY_ABA_MERCHANT_ID` | Only for ABA Pay, together with the two keys of AnajakPay. Read `API-CONTRACT.md` Section 4.4 first. While the account is empty, customers can only choose the Bakong KHQR |
-| `ANAJAKPAY_ABA_PROFILE_ID`, `ANAJAKPAY_ABA_SECRET_KEY` | Only when ABA Pay has a profile of its own at AnajakPay |
+| `ABA_DRIVER` | `payway` for ABA Pay, or empty to turn it off. Read `API-CONTRACT.md` Section 4.6 first: no payment was made yet |
+| `PAYWAY_BASE_URL` | Leave `https://checkout.payway.com.kh`. With the sandbox, production does not offer ABA Pay |
+| `PAYWAY_MERCHANT_ID`, `PAYWAY_API_KEY` | From ABA Bank, for the real address. Those of the sandbox are other ones. While one is empty, customers can only choose the Bakong KHQR |
+| `PAYWAY_CALLBACK_URL`, `PAYWAY_SUCCESS_URL` | `https://<domain>/api/webhooks/payway` and `https://<domain>/orders` |
 | `TOPIX_API_KEY`, `TOPIX_WEBHOOK_SECRET` | From the Config tab of the Topix account |
 | `TOPIX_ORIGIN` | `https://` and a domain that is registered in the same tab |
 | `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. Leave `topix` until the migration plan of `Docs/integrations/limblox/09` says otherwise. Empty means `SUPPLIER_DRIVER` |
@@ -124,6 +126,8 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 **In the Config tab at Topix,** enter the same domain, the IP address of this server, and this webhook address: `https://<domain>/api/webhooks/topix`. Topix refuses requests from any other address with 403.
 
 **In the portal of AnajakPay,** enter this webhook address: `https://<domain>/api/webhooks/anajakpay`. Without it, payments are still found, but a customer who has closed the page waits up to 10 seconds longer.
+
+**For ABA Pay, ask ABA PayWay** to put the domain of both `PAYWAY_*_URL` addresses into the whitelist of the merchant profile, and to enable ABA Pay with the link to the app (`abapay_khqr_deeplink`). Without that, PayWay refuses every payment: code 6 or 81 for the domain, code 23 for the payment option.
 
 **On the Developer page of Limblox** (only with `ROBLOX_SUPPLIER_DRIVER=limblox`), create a webhook endpoint for `https://<domain>/api/webhooks/limblox` with the five order events, and put its signing secret into `LIMBLOX_WEBHOOK_SECRET`. Without the webhook, results still arrive, about a minute after the payment.
 
@@ -222,10 +226,10 @@ dc exec php php artisan topix:check --userid=<your MLBB ID> --serverid=<your zon
 dc logs --since 2m scheduler
 ```
 - `payments:check-gateway` must say `OK: driver real` or `OK: driver anajakpay`. "Rejected the token" means that the token is wrong or expired, or that NBC does not accept the address of this server.
-- For ABA Pay, run `payments:check-gateway --aba`. While the two `ANAJAKPAY_ABA_*` settings are empty or wrong, it fails and says which account, and then which merchant number, is in the QR. Compare both with your own ABA merchant account before you enter them. It must end with `OK: driver aba_khqr`.
+- For ABA Pay, run `payments:check-gateway --aba`. It must end with `OK: driver payway`. "PAYWAY_API_KEY is empty" means what it says. "Wrong hash" means that the key does not belong to `PAYWAY_MERCHANT_ID` or to this address. PayWay gets an open payment of 0.03 USD, which nobody pays.
 - For AnajakPay, "Merchant Profile Not Found" means that `ANAJAKPAY_API_KEY` is not the Profile ID. "BAKONG_ACCOUNT_ID is another account" means that customers would pay into another account than the one in `.env.production`: correct one of the two.
 - `topix:check` must show the balance and the name of the player. When it fails, "status 401" means that the key is wrong. "status 403" means that the domain or the IP address is missing in the Config tab, or that the account is not active.
-- Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account.
+- Then do one real order with a cheap package and your own money. Check that the order becomes `paid`, that it is delivered, and that the money arrived in the Bakong account. Do the same once with ABA Pay before customers can choose it: the money must arrive in the account of our merchant profile at PayWay.
 - Look at the log after this order: a `topix.report` with the source `webhook` means that the webhook works. When all of them have the source `polling`, orders are still delivered, but this gets slow with many orders at once. So check the webhook address and `TOPIX_WEBHOOK_SECRET`.
 - For Robux with Limblox, test the key first with a read-only line: `dc exec php curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. It shows the balance and the remaining daily budget. Then one small real order (`10` to `100` Robux) by the owner: the order becomes `completed` about 1 to 1.5 minutes after the payment, the Robux are in the Roblox account at once, and the admin chat gets `DELIVERED` with supplier `limblox`. A wrong key shows `INVALID_KEY` in the log and an alert `SupplierAccessDenied`.
 - The admin chat must get two messages about this order: `PAID` and `DELIVERED`.
@@ -381,6 +385,7 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
   4. Set `INVENTORY_ROUTING_ENABLED=true` in `.env.production` and run `dc up -d`; the owner signs in again with a 2FA code. Roll back with `false`.
   Trusted devices of admins need the migration `trusted_devices` and no setting. The owner must enter a 2FA code at the login to route orders, also on a trusted device.
   No automatic failover exists. A decision that is `reconciliation_required` means the supplier may have the order: check the supplier portal before anything else; the app does not retry it.
+- ABA Pay with ABA PayWay (30 December 2026) needs the migration for `orders.payment_deeplink`, which `migrate --force` runs, and the settings `ABA_DRIVER` and `PAYWAY_*`. Without the settings, customers can only choose the Bakong KHQR. The settings `ANAJAKPAY_ABA_*` are not read any more, so remove them.
 - The site is away for some seconds while the containers change. A running delivery gets 70 seconds to finish.
 - Orders are safe during the change: payments of the last minutes are found when the scheduler runs again.
 
@@ -406,8 +411,9 @@ The full operator guide is [INVENTORY_SYSTEM_RUNBOOK.md](INVENTORY_SYSTEM_RUNBOO
 | Routing panel answers 403 `ROUTING_OWNER_ONLY` / `ROUTING_2FA_REQUIRED` / `ROUTING_DISABLED` | Only the owner with a verified 2FA login may route, and `INVENTORY_ROUTING_ENABLED=true` must be set. Run the Phase 7 steps of Section 11; sign out and in again with a 2FA code |
 | A routing decision says `reconciliation_required` | The supplier was claimed and the answer was not clear. Do not approve again and do not send a replacement. Check the supplier portal, then settle the order by hand with a note (5.4) |
 | Paid orders stay `processing` | Topix has them. `topix:poll-pending` asks every 10 seconds, and after 20 minutes an admin gets an alert (Robux on Topix: 8 days). For a gift card, look for `topix.voucher.missing` in the log: Topix then says "successful", but its answer has no code. If Roblox Send is on Limblox, see the Limblox row above |
-| New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
-| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503" and "AnajakPay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
+| New orders answer 503 `PAYMENT_UNAVAILABLE` | Run `payments:check-gateway`, and with `--aba` when it is only ABA Pay. `BAKONG_DRIVER` is not `real` or `anajakpay`, a setting is empty or wrong, or AnajakPay is down |
+| The page does not offer ABA Pay | `ABA_DRIVER` is not `payway`, `PAYWAY_BASE_URL` is the sandbox, or `PAYWAY_MERCHANT_ID`, `PAYWAY_API_KEY` or `PAYWAY_CALLBACK_URL` is empty |
+| Paid orders stay `pending_payment` | `dc logs scheduler`, then `payments:check-gateway`. "Bakong answered with status 503", "AnajakPay could not be reached" and "PayWay could not be reached" mean that the gateway is down. The app asks again for 24 hours, and then delivers what was paid in time by itself |
 | No Telegram message | `dc exec php php artisan queue:failed`. The log names the reason, for example "chat not found". Nobody sends a failed alert again by itself: repair the cause, then `queue:retry`. After an outage of Redis, also look for `supplier.late_delivery`, `supplier.late_acceptance` and `topix.report` in the log, because such an alert may never have been queued |
 | 429 for many customers at once | All of them seem to have one address. See Cloudflare in step 5 |
 

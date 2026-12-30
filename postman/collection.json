@@ -397,6 +397,7 @@
                     "exec": [
                       "pm.test('status 200', () => pm.response.to.have.status(200));",
                       "pm.test('has payment block', () => pm.expect(pm.response.json().data.payment.qr_string).to.be.a('string'));",
+                      "pm.test('has a link to the app or null', () => pm.expect(pm.response.json().data.payment).to.have.property('deeplink_url'));",
                       "pm.test('no cost price', () => pm.expect(pm.response.text()).to.not.include('cost_price'));"
                     ]
                   }
@@ -762,6 +763,54 @@
                   "path": [
                     "webhooks",
                     "anajakpay"
+                  ]
+                }
+              }
+            },
+            {
+              "name": "PayWay Report (unknown order)",
+              "event": [
+                {
+                  "listen": "test",
+                  "script": {
+                    "type": "text/javascript",
+                    "exec": [
+                      "// PayWay signs nothing, so nothing in this request is trusted. No order has this tran_id, so nothing happens.",
+                      "pm.test('status 200', () => pm.response.to.have.status(200));",
+                      "pm.test('received', () => pm.expect(pm.response.json()).to.eql({ received: true }));"
+                    ]
+                  }
+                }
+              ],
+              "request": {
+                "method": "POST",
+                "header": [
+                  {
+                    "key": "Accept",
+                    "value": "application/json"
+                  },
+                  {
+                    "key": "Content-Type",
+                    "value": "application/json"
+                  }
+                ],
+                "body": {
+                  "mode": "raw",
+                  "raw": "{\"tran_id\":\"postman\",\"apv\":\"123456\",\"status\":\"0\"}",
+                  "options": {
+                    "raw": {
+                      "language": "json"
+                    }
+                  }
+                },
+                "url": {
+                  "raw": "{{base_url}}/webhooks/payway",
+                  "host": [
+                    "{{base_url}}"
+                  ],
+                  "path": [
+                    "webhooks",
+                    "payway"
                   ]
                 }
               }

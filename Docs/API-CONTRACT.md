@@ -55,7 +55,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5). Reques
 | `LOOKUP_UNAVAILABLE` | 503 | The player cannot be checked right now: no answer from the supplier or from Roblox, a missing or rejected key, or a mock driver in production |
 | `PACKAGE_NOT_FOUND` | 404 | package_id not found / inactive |
 | `GAME_NOT_FOUND` | 404 | game slug not found / inactive |
-| `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR; no order is saved |
+| `PAYMENT_UNAVAILABLE` | 503 | payment gateway cannot generate a QR, or ABA Pay is not set up (see 4.6); no order is saved |
 | `ORDER_NOT_FOUND` | 404 | `public_token` or `order_number` not found, or order `id` not found in the admin API |
 | `ORDER_ALREADY_PAID` | 409 | duplicate payment attempt (reserved, Phase 1 never sends it) |
 | `ORDER_EXPIRED` | 410 | KHQR expired, need new order (reserved, Phase 1 sends 200 with `failed` and `payment_expired`) |
@@ -85,7 +85,7 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5). Reques
 | `ROUTING_CANDIDATE_INVALID` | 422 | admin: the chosen mapping is not a verified mapping of this package and supplier, or is the preferred supplier (see 5.14) |
 | `ROUTING_CONSENT_REQUIRED` | 422 | admin: routing a `robux_viaid:*` order to Topix needs a non-empty `customer_consent_note` (D4, see 5.14) |
 | `ROUTING_REVALIDATION_FAILED` | 409 | admin: the chosen supplier could not be revalidated right before submission; no supplier order was sent (see 5.14) |
-| `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes |
+| `WEBHOOK_INVALID_SIGNATURE` | 401 | A wrong AnajakPay hash, or a Topix or Limblox signature that is missing, wrong or older than 5 minutes. Never for the webhook of PayWay, which has no signature (see 4.6) |
 | `UNAUTHENTICATED` | 401 | admin route without a valid token, customer route without a session, or wrong login |
 | `FORBIDDEN` | 403 | valid token of a user who is not an admin, or a customer login that does not come from a page of the shop (see 2.8) |
 | `NOTIFICATION_UNAVAILABLE` | 503 | production cannot send admin alerts (`TG_DRIVER=log`, or no token or chat ID). It only appears in the failed queue jobs, never in an answer to a client |
@@ -109,7 +109,7 @@ Every line has its own counter, so a customer who waits for a payment does not u
 | `GET /api/games`, `GET /api/packages` | 60 / minute / IP, together |
 
 - Customers on the same Wi-Fi, and many phones of one mobile carrier, share an IP address. That is why the status limit counts per order: one waiting customer asks up to 24 times per minute.
-- `POST /api/webhooks/topix`, `POST /api/webhooks/limblox` and `POST /api/webhooks/anajakpay`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies.
+- `POST /api/webhooks/topix`, `POST /api/webhooks/limblox`, `POST /api/webhooks/anajakpay` and `POST /api/webhooks/payway`: `300 requests / minute / IP` each, because all of them come from the servers of the supplier or payment companies. The one of PayWay has no signature, so it also asks PayWay at most once in 3 seconds about the same order.
 - `POST /admin/login`: `10 requests / minute / IP`. Successful logins count too.
 - All other `/admin/*` endpoints: `120 requests / minute / admin`.
 - `GET /admin/orders/{id}/routing-candidates`: `30 requests / minute / IP` (own counter). `POST /admin/orders/{id}/routing-decisions`: `10 requests / minute / IP` (own counter).
@@ -289,7 +289,7 @@ GET /api/packages?game=mlbb
 - Never return `cost_price`.
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - `delivery_type` is `pin_stock` for a Roblox gift card and `api_direct` for everything else, Robux included.
-- `payment_methods` is what the customer can choose for the order (2.3). The page selects the first one. `aba_khqr` is only there when ABA Pay is set up (4.4), and always with the mock.
+- `payment_methods` is what the customer can choose for the order (2.3). The page selects the first one. `aba_khqr` is only there when ABA PayWay is set up (4.6), and always with the mock.
 - `delivery_time` is an English text that the frontend translates: `5-60 seconds` for Robux Send when Limblox delivers it, `Up to 7 days` for Robux Send on Topix, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU and `ROBLOX_SUPPLIER_DRIVER` decide.
 - **Robux:** before the customer can pay, the frontend must show the username again. It must also say that the account needs Roblox's one-time age check, and that Roblox limits how many Robux an account can receive: with 2-Step Verification up to 5,000 Robux a day and 10,000 a month, without it 500 a day and 1,000 a month. Before payment the server checks with Limblox that the account can receive this amount; otherwise the customer reads 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`.
 
@@ -368,6 +368,7 @@ Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
     "method": "bakong",
     "qr_string": "000201010212...",
     "qr_image_url": "https://api-bakong.../qr/TKH-20250101-0001.png",
+    "deeplink_url": null,
     "expires_at": "2025-01-01T12:30:00Z",
     "reference": "TKH-20250101-0001"
   },
@@ -452,10 +453,11 @@ For Free Fire, the message is `Player UID not found`. For Robux, it is `Roblox u
 - `amount_khr` = `amount_usd × EXCHANGE_RATE` (config `BAKONG_EXCHANGE_RATE`), rounded to the nearest 100 riel.
 - Call `BakongService::generateQr($order)` to get `qr_string`. If it fails → 503 `PAYMENT_UNAVAILABLE`, do NOT save the order.
 - `payment.qr_image_url` is nullable. When it is `null`, the frontend renders the QR from `qr_string`.
+- `payment.deeplink_url` opens the ABA app with this payment, for example `abamobilebank://ababank.com?type=payway&qrcode=...`. It is `null` for every Bakong KHQR, for the mock, and when PayWay sent no usable link. Only `abamobilebank://` and `https://` links get through, because the page makes a link of it. The frontend always shows the QR too.
 - `BAKONG_DRIVER=mock` (default) returns `MOCK-KHQR|<order_number>|<amount_khr>|KHR` with `qr_image_url = null`. It cannot be paid and is for dev and test only. In production it is refused with 503 `PAYMENT_UNAVAILABLE`.
 - `BAKONG_DRIVER=anajakpay` returns a KHQR from AnajakPay in USD (4.4). Then `payment.method` is `anajakpay`, and `reference` is the name of the order there.
-- `payment_method: aba_khqr` (ABA Pay) always goes through AnajakPay (4.4), whatever `BAKONG_DRIVER` says, except that `mock` makes a mock QR for it too. Then `payment.method` is `aba_khqr`. While ABA Pay is not set up → 503 `PAYMENT_UNAVAILABLE`, and 2.2 does not offer it.
-- KHQR expires in 30 minutes, and after about 3 minutes with AnajakPay. Store `expires_at`, and never calculate it in the frontend.
+- `payment_method: aba_khqr` (ABA Pay) always goes to ABA PayWay (4.6), whatever `BAKONG_DRIVER` says, except that `mock` makes a mock QR for it too. Then `payment.method` is `aba_khqr`, and `reference` is the `tran_id` there. While ABA Pay is not set up → 503 `PAYMENT_UNAVAILABLE`, and 2.2 does not offer it.
+- KHQR expires in 30 minutes, after about 3 minutes with AnajakPay, and with ABA Pay as soon as the QR of PayWay says so, but never later than 30 minutes. Store `expires_at`, and never calculate it in the frontend.
 - If player invalid → do NOT create order, do NOT generate QR.
 - Guest checkout needs no account. With the session of a customer (2.8), the order is saved with the `user_id` of this customer. A `user_id` in the body is ignored.
 - A browser on a page of the shop must send the CSRF token (2.8), also for a guest. Otherwise → 419 `CSRF_TOKEN_MISMATCH`.
@@ -490,6 +492,7 @@ An order cannot be read by its order number: anyone could guess the number. `GET
       "method": "bakong",
       "qr_string": "000201010212...",
       "qr_image_url": "https://...",
+      "deeplink_url": null,
       "expires_at": "2025-01-01T12:30:00Z"
     },
     "supplier_ref": null,
@@ -570,7 +573,7 @@ Same fields as `pending_payment`, without the `payment` block.
 ```
 
 **Backend notes**
-- **Live check:** the address with the `public_token` first asks the payment gateway about an order whose payment is still open: at most every 5 seconds per order at Bakong and every 3 seconds at AnajakPay (every 10 seconds after `expires_at`), with one try of 3 seconds. After a failed try, no order of this gateway is asked about in this way for 30 seconds. So a payment is found within seconds even when no scheduler is running, and a problem at the gateway never breaks this answer. The address with the order number does not ask, because these numbers can be guessed. The mock is never asked.
+- **Live check:** the address with the `public_token` first asks the payment gateway about an order whose payment is still open: at most every 5 seconds per order at Bakong and every 3 seconds at AnajakPay and PayWay (every 10 seconds after `expires_at`), with one try of 3 seconds. After a failed try, no order of this gateway is asked about in this way for 30 seconds. So a payment is found within seconds even when no scheduler is running, and a problem at the gateway never breaks this answer. The address with the order number does not ask, because these numbers can be guessed. The mock is never asked.
 - Expiry on poll: a `pending_payment` order past its `expires_at` is set to `failed` with `failure_reason = payment_expired` under a row lock, then the failed shape is returned.
 - A `failed` order with `failure_reason = payment_expired` can still become `paid` or `manual_review`, when a payment is found after `expires_at` (Section 4.2) or a webhook arrives late. The frontend should tell customers who have already paid to wait instead of paying again.
 - A `failed` order with another `failure_reason` was paid. The customer gets the money back from an admin, so the frontend must send them to the support.
@@ -884,7 +887,7 @@ Robux cannot be taken back, so customers must see their own account before they 
 
 ## 4. Payment Confirmation
 
-A payment is found by polling (Section 4.2). The webhook of AnajakPay (Section 4.4, optional) only makes the app ask sooner. Both call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply everywhere.
+A payment is found by polling (Section 4.2). The webhooks of AnajakPay (Section 4.4) and ABA PayWay (Section 4.6) are optional and only make the app ask sooner. All of them call `PaymentConfirmationService`, so the case table and the `failure_reason` values in Section 4.1 apply everywhere.
 
 There is no webhook for Bakong. `POST /webhook/bakong` was removed in v1.8: we found no such webhook in the material of Bakong, and the endpoint trusted a signature formula of our own without asking the bank.
 
@@ -933,16 +936,16 @@ We found no webhook in the Bakong material we could read, and no webhook reaches
 php artisan payments:poll-pending      # scheduled every 10 seconds
 ```
 - Each run first marks overdue `pending_payment` orders as `failed` with `failure_reason = payment_expired`.
-- It then checks up to 50 orders of each gateway, oldest first (ABA Pay counts as a gateway of its own): `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
-- **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
+- It then checks up to 50 orders of each gateway, oldest first (Bakong, AnajakPay, ABA PayWay): `pending_payment` orders, and `payment_expired` orders. The next run continues where the last one stopped.
+- **An order stays with the gateway that made its QR** (`orders.payment_method`), also when `BAKONG_DRIVER` or `ABA_DRIVER` changes while customers are paying. Only the mock takes over the open orders of Bakong, for development.
 - An expired order is checked for 15 more minutes from the first clear "not paid" of the gateway after `expires_at` (`orders.unpaid_confirmed_at`), and never longer than 24 hours. No answer is not "not paid": so an outage of the gateway or of the scheduler does not lose a payment.
 - AnajakPay asks Bakong itself, so it can hear late about a payment. That is why its "not paid" is not the last word: after the 15 minutes, every run asks again about one of its expired orders, chosen at random, until 24 hours after `expires_at`.
-- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay names no time, so its payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
-- One failed check is logged and does not stop the others. When a gateway itself does not answer, the run skips its other orders, and the next run starts with the next order. The orders of the other gateway are still checked. The admin gets one alert per hour (`payment_gateway_down`, or `payment_access_denied` for a wrong key).
+- A payment found after `expires_at` is a normal payment when Bakong says that it was made before (`createdDateMs`): the order becomes `paid` and is delivered. AnajakPay and PayWay name no clear time, so their payments always count as made before. Otherwise it takes the `late_payment` case. `expires_at` itself does not change.
+- One failed check is logged and does not stop the others. When a gateway itself does not answer, the run skips its other orders, and the next run starts with the next order. The orders of the other gateways are still checked. The admin gets one alert per hour (`payment_gateway_down`, or `payment_access_denied` for a wrong key).
 - An answer that we cannot read, such as "paid" without an amount, is never "paid" and never "not paid". The admin gets one alert for each such order (`unreadable_payment`), because its customer may have paid.
 - Running it again, or at the same moment as a webhook, never records a payment twice.
 - A payment with a wrong amount flags the order and alerts the admin (see "Flagged" in Section 4.1).
-- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is not noticed. Two orders that the customer pays by mistake are two correct payments. Compare the Bakong account statement with `transactions` regularly.
+- **Limitation: polling alone cannot prevent or fully detect a double payment.** Bakong is asked per QR and only until the order is paid. A second payment of the same QR after that is not noticed. Two orders that the customer pays by mistake are two correct payments. Compare the statements of the Bakong account and of ABA PayWay with `transactions` regularly.
 
 **Bakong request**
 ```
@@ -1048,7 +1051,7 @@ php artisan topix:poll-pending      # scheduled every 10 seconds
 
 ### 4.4 AnajakPay (optional gateway)
 
-AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when it was paid. The money goes straight to the bank account that is connected to our profile there. `BAKONG_DRIVER=anajakpay` uses it for all new orders.
+AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when it was paid. The money goes straight to the bank account that is connected to our profile there. `BAKONG_DRIVER=anajakpay` uses it for all new orders with a Bakong KHQR. ABA Pay does not use it since v1.18 (4.6).
 
 | Setting | Meaning |
 |---|---|
@@ -1057,11 +1060,8 @@ AnajakPay (KHQRPay, <https://anajakpay.com>) builds the KHQR and tells us when i
 | `ANAJAKPAY_SECRET_KEY` | The "Secret Key". It signs our requests and their webhooks |
 | `ANAJAKPAY_TIMEOUT` | Seconds until a request counts as failed (default 10). A check while a customer waits ends after 3 |
 | `BAKONG_ACCOUNT_ID` | The account that must get the money. A QR for another account is refused |
-| `ANAJAKPAY_ABA_PROFILE_ID`, `ANAJAKPAY_ABA_SECRET_KEY` | A profile of its own for ABA Pay. Each one that is empty comes from the two keys above |
-| `ANAJAKPAY_ABA_ACCOUNT_ID` | The same as `BAKONG_ACCOUNT_ID` for ABA Pay. While it is empty, ABA Pay is off |
-| `ANAJAKPAY_ABA_MERCHANT_ID` | The merchant number in the QR of ABA Pay (sub-tag 01 of the account). Empty only when the QR names none |
 
-**Sources:** their documentation needs a login. This section follows their public page `llms.txt`, the example on their home page, and since 2026-12-30 their pages about ABA Pay and the callback. Before the first customer, run `php artisan payments:check-gateway` and pay one cheap order yourself.
+**Sources:** their documentation needs a login. This section follows their public page `llms.txt`, the example on their home page, and since 2026-12-30 their page about the callback. Before the first customer, run `php artisan payments:check-gateway` and pay one cheap order yourself.
 
 **Create a QR**, one try, before the order is saved
 ```
@@ -1091,20 +1091,9 @@ transaction_id, hash = sha1(secret + transaction_id)
 | 429 | The same, and nothing at all is sent for as long as `Retry-After` says (60 seconds without it) |
 | 5xx, no answer | The gateway is down: `payment_gateway_down`. Never "not paid" |
 
-**Limit:** AnajakPay takes 50 requests a minute for the whole account, new QRs and checks together. We count them for ABA Pay and the Bakong KHQR in one place, and skip a check when too many were sent in this minute: after 20 those of `payments:poll-pending`, after 40 those of the open pages and webhooks. So 10 new orders a minute always have room. A skipped check is no error, and the next run starts with this order.
+**Limit:** AnajakPay takes 50 requests a minute for the whole account, new QRs and checks together. We count them, and skip a check when too many were sent in this minute: after 20 those of `payments:poll-pending`, after 40 those of the open pages and webhooks. So 10 new orders a minute always have room. A skipped check is no error, and the next run starts with this order.
 
-**ABA Pay (KHQRcc)** uses the same fields, hashes and answers with two other addresses, also with `BAKONG_DRIVER=real`:
-```
-POST .../v1/payments/qr-api-khqrcc            instead of qr-api, without currency
-POST .../v1/payments/check-transv2-khqrcc     instead of check-trans
-```
-- This follows their pages `khqrcc-aba/qr-api`, `khqrcc-aba/verify` and `callback`, which the owner sent on 2026-12-30. No payment was made yet: pay one cheap order before customers can choose it.
-- A paid answer has only `status` and `amount`. The amount is in USD.
-- `qr-api-khqrcc` returns `transaction_id`, `amount`, `qr`, `qr_url`, `md5` and `hash`. It has no link that opens the ABA app. We do not check `hash`, because the pages do not say how it is made. The QR itself is checked.
-- Their terms say that this integration is unofficial and not endorsed by ABA Bank, and that the merchant alone carries the risk of a restricted or closed account.
-- The QR must pay `ANAJAKPAY_ABA_ACCOUNT_ID` and name `ANAJAKPAY_ABA_MERCHANT_ID`, because a bank can use one account for all its merchants. `php artisan payments:check-gateway --aba` says what is in the QR when they do not fit.
-
-**Webhook**, the same for both
+**Webhook**
 ```
 POST /api/webhooks/anajakpay
 { "req_time": "...", "transaction_id": "TKH-20250101-0001-k3x9ab", "amount": 0.99, "status": "SUCCESS", "hash": "..." }
@@ -1113,7 +1102,7 @@ hash = hex(SHA-256(secret + req_time + transaction_id + amount + status))
 ```
 Enter `https://<your-domain>/api/webhooks/anajakpay` as the webhook address in their portal.
 
-1. Check the hash → missing or wrong → **401** `WEBHOOK_INVALID_SIGNATURE`. An amount such as 12.50 is accepted in the hash as `12.5` too, and a status in small letters as `SUCCESS`. The secret of ABA Pay is accepted too.
+1. Check the hash → missing or wrong → **401** `WEBHOOK_INVALID_SIGNATURE`. An amount such as 12.50 is accepted in the hash as `12.5` too, and a status in small letters as `SUCCESS`.
 2. Validate the body → **400** `VALIDATION_FAILED`.
 3. Find the order by its `payment_ref`. An unknown one is only logged, and nothing is asked about an order that is already paid.
 4. Ask AnajakPay as above. **A webhook alone never marks an order as paid**, and its amount and status are not used.
@@ -1147,6 +1136,88 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 6. Return **200** `{ "ok": true }`. A problem while reading the order is logged and answered with **500**, because Limblox then sends the event again. An alert that cannot be queued also gives **500**, and the next event queues it, see "The four states of an alert" in 4.3. How often Limblox repeats an event is not documented, so this is no promise.
 
 There is no table for events. A repeated or out-of-order event is safe: the row lock and the status in `FulfillmentService` make every step run once. Retries of one delivery keep the same `webhook-id`, and a new event or a manual replay never changes a settled order.
+
+### 4.6 ABA PayWay (ABA Pay)
+
+ABA Pay goes directly to ABA PayWay, the payment gateway of ABA Bank (<https://developer.payway.com.kh>). The money goes to the account of our merchant profile there. Orders with `payment_method: aba_khqr` use it, whatever `BAKONG_DRIVER` says. Only `BAKONG_DRIVER=mock` replaces it with the mock.
+
+| Setting | Meaning |
+|---|---|
+| `ABA_DRIVER` | `payway` (default), or empty to turn ABA Pay off. Open orders are still checked |
+| `PAYWAY_BASE_URL` | `https://checkout-sandbox.payway.com.kh` (default) or `https://checkout.payway.com.kh`. Production refuses the sandbox |
+| `PAYWAY_MERCHANT_ID` | The merchant ID from ABA Bank |
+| `PAYWAY_API_KEY` | Signs every request. PayWay calls it the "public key", but it is a **secret**: the log, the alerts and the errors show `***` in its place |
+| `PAYWAY_CALLBACK_URL` | `https://<your-domain>/api/webhooks/payway`. PayWay must have this domain in its whitelist |
+| `PAYWAY_SUCCESS_URL` | Where PayWay sends a customer who has paid on a page of PayWay. May be empty |
+
+While `ABA_DRIVER`, the merchant ID, the key or the callback address is empty, customers can only choose the Bakong KHQR (2.2), and an order with `aba_khqr` answers 503 `PAYMENT_UNAVAILABLE`.
+
+**Not confirmed yet**
+- The facts below come from a copy (mirror) of the documentation of PayWay, not from PayWay itself.
+- On 2026-12-30 the sandbox answered with status 502. No request was accepted and **no payment was made yet**. Before customers can choose ABA Pay, run `php artisan payments:check-gateway --aba` and pay one cheap order yourself.
+- PayWay documents no signature for its webhook, and not in which form the webhook of a purchase arrives.
+- `payment_option` is `abapay_khqr_deeplink`, because it is the only one that is documented to answer with JSON. `abapay_khqr` answers with an HTML page.
+
+**Create a payment**, one try, before the order is saved
+```
+POST {PAYWAY_BASE_URL}/api/payment-gateway/v1/payments/purchase      (multipart/form-data)
+req_time              20250101120000                now, in UTC
+merchant_id           XXX
+tran_id               202501010001-k3x9ab           orders.payment_ref, at most 20 characters
+amount                0.99
+type                  purchase
+payment_option        abapay_khqr_deeplink
+return_url            base64(PAYWAY_CALLBACK_URL)
+continue_success_url  PAYWAY_SUCCESS_URL
+currency              USD
+lifetime              30                            minutes until expires_at, at least 3
+hash                  base64(HMAC-SHA512(the values, PAYWAY_API_KEY))
+```
+- **Order of the hash:** `req_time`, `merchant_id`, `tran_id`, `amount`, `items`, `shipping`, `firstname`, `lastname`, `email`, `phone`, `type`, `payment_option`, `return_url`, `cancel_url`, `continue_success_url`, `return_deeplink`, `currency`, `custom_fields`, `return_params`, `payout`, `lifetime`, `additional_params`, `google_pay_token`, `skip_success_page`. The values stand next to each other without a separator. A field that we do not send counts as empty. `return_url` is used as its base64 text.
+- `tran_id` is the digits of the order number and 6 random characters. So an order number from another database never finds a payment of this one.
+- Of the answer, `qr_string` (also accepted as `qrString`) and `abapay_deeplink` are used. A success has `status.code` `"00"`, `"0"` or `0`.
+- **The QR is read before a customer sees it.** It must be a whole KHQR (CRC), in USD, and exactly `amount_usd`. It must not have expired, and no other order may have it. Otherwise → 503 `PAYMENT_UNAVAILABLE`, nothing is saved, and the admin gets an alert. The account in the QR is not compared with a setting, because PayWay chooses it for our merchant ID.
+- `expires_at` is the time in the QR, but never later than 30 minutes.
+
+**Ask for the payment** (4.2)
+```
+POST {PAYWAY_BASE_URL}/api/payment-gateway/v1/payments/check-transaction-2      (JSON)
+{ "req_time": "20250101120030", "merchant_id": "XXX", "tran_id": "202501010001-k3x9ab", "hash": "..." }
+
+hash = base64(HMAC-SHA512(req_time + merchant_id + tran_id, PAYWAY_API_KEY))
+```
+| Answer | Meaning |
+|---|---|
+| `data.payment_status` `APPROVED`, with `payment_amount` and `payment_currency` USD or KHR | Paid. The amount is compared with the order |
+| `PENDING`, `DECLINED`, `CANCELLED`, or `status.code` 6 (not found) | Not paid |
+| `PRE-AUTH`, although its `payment_status_code` is 0 too: the bank only holds the money | Not understood: `unreadable_payment`. The other orders are still checked |
+| `REFUNDED`, another status, an unknown error code, or `APPROVED` without an amount or a currency | The same. The admin has to look at the order |
+| No `payment_status` | `payment_status_code` decides: 0 approved, 2 pending, 3 declined, 4 refunded, 7 cancelled. Without both: `unreadable_payment` |
+| `status.code` 5 (hash), 8 (merchant profile) or 401, or HTTP 401 | Wrong key or merchant: `payment_access_denied` |
+| `status.code` 11, 429 or 503, HTTP 429 or 5xx, no JSON, no answer | The gateway is down: `payment_gateway_down`. Never "not paid" |
+
+- A new payment has other codes for a wrong setting: 1 (hash), 6 (our domain is not in the whitelist), 23 (payment option not enabled), 26 (merchant profile), 81 (the return URL is not in the whitelist). They are `payment_access_denied` too. Every other error is `payment_gateway_down`.
+- `payment_status_code` is never read when there is a `payment_status`.
+- PayWay takes no money after `lifetime`, so a payment always counts as made in time.
+- A problem of PayWay neither hides nor pauses the Bakong KHQR, and the other way round. The alerts name the gateway `payway`.
+
+**Webhook**
+```
+POST /api/webhooks/payway
+{ "tran_id": "202501010001-k3x9ab", "apv": "123456", "status": "0" }
+```
+**This request has no signature, so anybody can send it, and nothing in it is trusted.** It is only a reason to ask PayWay.
+
+1. Validate the body: `tran_id` is a text of at most 20 characters → otherwise **400** `VALIDATION_FAILED`. The other fields are ignored.
+2. Find the order with ABA Pay by its `payment_ref`. An unknown one, or one of another gateway, is only logged. Nothing is asked about an order that is already paid.
+3. Ask PayWay as above, at most once in 3 seconds about the same order. **A webhook alone never marks an order as paid.**
+4. Return **200** `{ "received": true }` in every case. When PayWay could not be asked, `payments:poll-pending` asks about this order in every run again.
+
+**The sandbox takes no real money**, but reports orders as paid. So:
+- Production does not offer ABA Pay while `PAYWAY_BASE_URL` is the sandbox.
+- An order that was paid in the sandbox never reaches Topix, Limblox, Smile.one, The Nexus or FazerCards, and never gets a code from our PIN stock. It goes to `manual_review` as `supplier_failed`, and an admin cannot send it there or give it a code either. The payment remembers the sandbox (`raw_payload.raw.sandbox`), so this is still true after `PAYWAY_BASE_URL` has changed to the real address.
+- While `PAYWAY_BASE_URL` is the sandbox, this is true for every order with a QR of PayWay, also for one that was paid at the real address before.
+- `TOPIX_ALLOW_MOCK_PAYMENTS=true` sends such orders to Topix anyway, and only to Topix.
 
 ---
 
@@ -2004,7 +2075,8 @@ TopUpKH/
 │   │   ├── Topix Report (bad signature)
 │   │   ├── Topix Report (older than 5 minutes)
 │   │   ├── AnajakPay Report (valid hash, unknown order)
-│   │   └── AnajakPay Report (bad hash)
+│   │   ├── AnajakPay Report (bad hash)
+│   │   └── PayWay Report (unknown order)
 │   └── Admin/
 │       ├── Login
 │       ├── Login (wrong password)
@@ -2149,7 +2221,7 @@ Environment variables per collection:
 - To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. The same line with `/instant/stock` shows the stock.
 
 **Topix**
-- **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). To try the whole checkout without money, set `SUPPLIER_DRIVER=mock`. For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
+- **There is no test mode: every order spends real money.** So the app refuses to order anything while `BAKONG_DRIVER=mock`, because the mock counts orders as paid that nobody has paid (503 `DELIVERY_UNAVAILABLE`). The same is true for an order that was paid in the sandbox of PayWay (4.6). To try the whole checkout without money, set `SUPPLIER_DRIVER=mock`. For a test with your own money, set `TOPIX_ALLOW_MOCK_PAYMENTS=true`, and remove it afterwards.
 - Topix only accepts requests from a domain (`TOPIX_ORIGIN`) and an IP address that are entered in the Config tab of the account. Everything else gets 403, and the admin gets an alert.
 - `php artisan topix:check --game=mlbb --userid=<id> --serverid=<zone>` shows our balance, what the game needs, and the name of the player. It orders nothing. The games are `mlbb`, `freefire_sg`, `robux_viaid` (`--userid` is then the username) and `roblox` (gift cards, without a player).
 - An order is only created when Topix sells the product, asks no more than our price, needs no player details that we do not ask for, and our balance is high enough. A balance that is too low alerts the admin, at most once per hour. Prices are kept for 10 minutes, the balance for 1 minute.
@@ -2225,7 +2297,7 @@ curl -s -H "X-API-Key: $FAZERCARDS_API_KEY" 'https://api.fzr.cards/api/v2/giftca
 | `FAILED` | The delivery failed | What to do now, then the order, the amount, the supplier that has got the order and its reference, `status`, `failure_reason` and the error |
 | `DELIVERY UNCLEAR` | `failure_reason` becomes `delivery_unclear` | The same. Look at the supplier before you deliver by hand or pay the money back |
 
-- `Payment ref` is the transaction hash of Bakong. AnajakPay does not tell this hash, so it is `orders.payment_ref` there. `Bakong MD5` finds the payment at Bakong in both cases (`check_transaction_by_md5`).
+- `Payment ref` is the transaction hash of Bakong. AnajakPay and PayWay do not tell this hash, so it is `orders.payment_ref` there. `Bakong MD5` finds the payment at Bakong (`check_transaction_by_md5`). For ABA Pay nobody has confirmed that, so look for `Payment ref` at PayWay.
 - Normally every message is sent once. After a crash or a lost cache, one can arrive twice. When a job has used all its tries, the message is not sent at all, see `php artisan queue:failed`. When the supplier reports another result later, that result gets its own message.
 - Late, wrong and repeated payments have their own alerts and send no `PAID`.
 - After a change of a setting, run `php artisan queue:restart`, because the worker reads the settings only when it starts.
@@ -2355,6 +2427,7 @@ sequenceDiagram
 | v1.15 | 2026-12-29 | 3 | Optional accounts of customers with a session cookie: `/api/auth/register`, `login`, `me` and `logout` (2.8) and `GET /api/my/orders` (2.9). `POST /api/orders` accepts an `Idempotency-Key` and saves the logged-in customer (2.3). A page of the shop must send a CSRF token with `POST /api/orders`, also for a guest. New error codes `IDEMPOTENCY_KEY_REUSED` (409) and `CSRF_TOKEN_MISMATCH` (419), and the settings `SANCTUM_STATEFUL_DOMAINS` and `CORS_ALLOWED_ORIGINS` |
 | v1.16 | 2026-12-29 | 3 | Trusted devices for admins with 2FA (5.1): optional `remember_device` on `POST /admin/login`, the cookie `topupkh_trusted_device`, and `GET /admin/login`. Mock mode asks for no 2FA code (5.1, 5.14). Nothing changes for customers |
 | v1.17 | 2026-12-29 | 3 | The customer chooses how to pay: `payment_method` (`aba_khqr` or `bakong_khqr`) in `POST /api/orders` (2.3), and `payment_methods` in `GET /api/packages` (2.2). `payment.method`, `payment_method` and `gateway` can now be `aba_khqr`. Settings `ANAJAKPAY_ABA_*` (4.4). The webhook of AnajakPay always answers 200 `{ "received": true }` after a right hash, and we send at most 50 requests a minute there. A request without the new field works as before |
+| v1.18 | 2026-12-30 | 3 | ABA Pay goes directly to ABA PayWay instead of AnajakPay (4.6). New field `payment.deeplink_url` in `POST /api/orders` and the order status (2.3, 2.4), `null` when there is no link. New `POST /api/webhooks/payway`, without a signature. Settings `ABA_DRIVER` and `PAYWAY_*` replace `ANAJAKPAY_ABA_*`. Orders that were paid in the sandbox of PayWay never reach a real supplier or our PIN stock. An open ABA Pay order from before this version has a QR of AnajakPay and is not found at PayWay |
 
 ---
 
@@ -2376,6 +2449,7 @@ sequenceDiagram
 | **Section 3.3** | Roblox lookup សម្រាប់ Robux៖ ឈ្មោះ រូបភាព និងអាយុគណនី |
 | **Section 4.3** | Webhook របស់ Topix និងការពិនិត្យការបញ្ជាទិញដោយស្វ័យប្រវត្តិ |
 | **Section 4.4** | AnajakPay៖ បង្កើត KHQR ពិនិត្យការបង់ប្រាក់ និង webhook |
+| **Section 4.6** | ABA PayWay (ABA Pay)៖ បង្កើតការបង់ប្រាក់ ពិនិត្យការបង់ប្រាក់ webhook និងច្បាប់របស់ sandbox |
 | **Section 5** | Admin endpoints ទាំងអស់ (login, orders, packages, reports, PIN stock) |
 | **Section 5.8** | PIN stock management (list, add) សម្រាប់ Phase 3 |
 | **Section 5.9** | ផ្អាកលក់ Robux ឬបើកលក់វិញ |

@@ -64,6 +64,8 @@ No component contains Khmer words of its own.
 | bank app | `App ធនាគារ` | | |
 | the choice of the payment, ABA Pay, Bakong KHQR | `km.paymentMethod` | | Chosen by the owner word for word: the only customer texts with `ទូទាត់`, a Khmer digit, `កម្មវិធីធនាគារ` and an English half. `km.test.js` lets them pass |
 | the app of ABA | `ABA Mobile` | | |
+| the button that opens the app of ABA with the payment | `បើកក្នុង ABA Mobile` | | `km.abaPay.openApp`. Only for ABA Pay, and only when the order has a `deeplink_url`. The KHQR is always there too |
+| how to pay with ABA Pay on the same phone | with the button: `បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមចុចប៊ូតុង «បើកក្នុង ABA Mobile»។` (`km.abaPay.samePhoneWithApp`), without it: take a screenshot (`km.abaPay.samePhone`) | | The name of the button stands between `«` and `»`, and must be the text of `openApp` |
 | to take a screenshot | `ថតអេក្រង់` | | |
 | receipt | `បង្កាន់ដៃ` | | |
 | instantly | `ភ្លាមៗ` | | |
@@ -152,7 +154,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 
 ## 5. What Stays English
 
-- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong, KHQR, ABA Pay and ABA Mobile.
+- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong, KHQR, ABA Pay, ABA Mobile, and for admins ABA PayWay.
 - What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Pending (on the badge of the gift card), Profile, Display Name, Settings, More, Account Info, Security, 2-Step Verification and age check.
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.

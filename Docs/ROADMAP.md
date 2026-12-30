@@ -48,7 +48,9 @@
 ## Post-MVP (Phase 4+)
 - [ ] Store the note of a manual order decision in the database (MVP: application log only)
 - [ ] Automatic reconciliation of payments, to find a QR that was paid twice
-- [ ] ABA PayWay / Visa / Mastercard
+- [x] ABA Pay through ABA PayWay (`API-CONTRACT.md` Section 4.6). Tested only with invented answers
+- [ ] One real payment with ABA Pay
+- [ ] Visa / Mastercard
 - [ ] Multi-supplier auto failover
 - [ ] Customer accounts + wallet
 - [ ] Telegram Bot full admin
