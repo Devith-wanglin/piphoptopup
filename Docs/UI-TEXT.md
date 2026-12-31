@@ -69,7 +69,9 @@ No component contains Khmer words of its own.
 | the choice of the payment, ABA Pay, Bakong KHQR | `km.paymentMethod` | | Chosen by the owner word for word: the only customer texts with `ទូទាត់`, a Khmer digit, `កម្មវិធីធនាគារ` and an English half. `km.test.js` lets them pass |
 | the app of ABA | `ABA Mobile` | | |
 | the button that opens the app of ABA with the payment | `បើកក្នុង ABA Mobile` | | `km.abaPay.openApp`. Only for ABA Pay, and only when the order has a `deeplink_url`. The KHQR is always there too |
-| how to pay with ABA Pay on the same phone | with the button: `បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមចុចប៊ូតុង «បើកក្នុង ABA Mobile»។` (`km.abaPay.samePhoneWithApp`), without it: take a screenshot (`km.abaPay.samePhone`) | | The name of the button stands between `«` and `»`, and must be the text of `openApp` |
+| the button that saves the KHQR as a picture | `រក្សាទុករូប KHQR` | | `km.payment.saveImage`. The picture also has the price, the package, the player and the order number |
+| how to pay on the phone that shows the KHQR, on another phone | `បង់ប្រាក់តាមទូរស័ព្ទនេះ`, `បង់ប្រាក់តាមទូរស័ព្ទផ្សេង` | | Three steps for the same phone (`km.payment.samePhone`), one sentence for another phone (`otherPhone`). On a phone the same phone comes first, because most customers only have one. ABA Pay has its own texts in `km.abaPay`, and `samePhoneWithApp` when there is a button to its app. The name of a button stands between `«` and `»`, and must be the text of `saveImage` or `openApp` |
+| a new KHQR after the old one expired | `យក KHQR ថ្មី`, or `ប្ដូរអ្នកលេង ឬកញ្ចប់` | | `km.newOrder`. The first one orders the same package for the same player again |
 | to take a screenshot | `ថតអេក្រង់` | | |
 | receipt | `បង្កាន់ដៃ` | | |
 | instantly | `ភ្លាមៗ` | | |
@@ -130,7 +132,7 @@ No component contains Khmer words of its own.
 | `processing` | the same as for `paid` | `កំពុងផ្ញើ` |
 | `completed` | `បញ្ចូលបានជោគជ័យ`, for a Roblox gift card `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
 | `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
-| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
+| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ`, and that we have received the money and will settle it (`km.order.failedText`, chosen by the owner). It does not promise the money back | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
 
 In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.

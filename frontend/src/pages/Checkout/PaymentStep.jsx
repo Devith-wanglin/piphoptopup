@@ -11,7 +11,7 @@ import SupportNote from './SupportNote';
 /** The seller has not bought the gamepass of the customer yet. */
 const NEEDS_GAMEPASS = ['pending_payment', 'paid', 'processing', 'manual_review'];
 
-export default function PaymentStep({ initialOrder, onNewOrder }) {
+export default function PaymentStep({ initialOrder, onNewOrder, onRenewed }) {
   const { order, error, isPolling, checkAgain } = useOrderPolling(initialOrder);
   const isMissing = error?.code === 'ORDER_NOT_FOUND';
   const canCheckAgain = !isPolling && !isMissing && order.status !== 'completed';
@@ -26,7 +26,13 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
           </AlertDescription>
         </Alert>
       )}
-      <OrderStatus order={order} isMissing={isMissing} isPolling={isPolling} onNewOrder={onNewOrder} />
+      <OrderStatus
+        order={order}
+        isMissing={isMissing}
+        isPolling={isPolling}
+        onNewOrder={onNewOrder}
+        onRenewed={onRenewed}
+      />
       {order.gamepass && NEEDS_GAMEPASS.includes(order.status) && (
         <Alert role="note" variant="warning">
           <TriangleAlertIcon aria-hidden="true" />

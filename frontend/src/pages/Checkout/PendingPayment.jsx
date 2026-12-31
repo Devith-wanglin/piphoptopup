@@ -10,6 +10,7 @@ import { isAbaPay } from '../../utils/paymentMethods';
 import NewOrderPrompt from './NewOrderPrompt';
 import PaymentQr from './PaymentQr';
 import PaymentTimer from './PaymentTimer';
+import SaveQrButton from './SaveQrButton';
 
 // Screen readers stay silent about the timer, so they get these warnings instead. The lowest number comes first.
 const WARN_AT_MINUTES = [1, 5];
@@ -18,6 +19,7 @@ export default function PendingPayment({ order, onNewOrder }) {
   const isAba = isAbaPay(order);
   const abaLink = isAba && order.payment.deeplink_url;
   const abaSamePhone = abaLink ? km.abaPay.samePhoneWithApp : km.abaPay.samePhone;
+  const samePhone = isAba ? abaSamePhone : km.payment.samePhone;
   const millisecondsLeft = useCountdown(order.localExpiresAt);
   const totalMilliseconds = Date.parse(order.payment.expires_at) - Date.parse(order.created_at);
   // The QR of some gateways only lives 3 minutes. "Less than 5 minutes" would then be there from the start.
@@ -38,16 +40,9 @@ export default function PendingPayment({ order, onNewOrder }) {
         </p>
       </div>
       <div className="grid gap-5 md:grid-cols-2 md:gap-6">
-        <div className="mx-auto w-full max-w-[19rem] space-y-4">
+        {/* On a phone the KHQR and the button below it fit on the first screen together. */}
+        <div className="mx-auto w-full max-w-[16rem] space-y-3 md:max-w-[19rem]">
           <PaymentQr order={order} />
-          <PaymentTimer
-            millisecondsLeft={millisecondsLeft}
-            totalMilliseconds={totalMilliseconds}
-            isAlmostOver={Boolean(warningMinutes)}
-          />
-          <p role="status" className="sr-only">
-            {warningMinutes && km.payment.almostOver(warningMinutes)}
-          </p>
           {abaLink && (
             <Button asChild variant="cta" size="lg" className="w-full px-4">
               <a href={abaLink}>
@@ -56,22 +51,38 @@ export default function PendingPayment({ order, onNewOrder }) {
               </a>
             </Button>
           )}
+          <SaveQrButton order={order} variant={abaLink ? 'outline' : 'cta'} />
+          <PaymentTimer
+            millisecondsLeft={millisecondsLeft}
+            totalMilliseconds={totalMilliseconds}
+            isAlmostOver={Boolean(warningMinutes)}
+          />
+          <p role="status" className="sr-only">
+            {warningMinutes && km.payment.almostOver(warningMinutes)}
+          </p>
         </div>
         <div className="flex flex-col gap-4 text-sm">
-          <ol className="space-y-3">
-            {(isAba ? km.abaPay.instructions : km.payment.instructions).map((instruction, index) => (
-              <li key={instruction} className="flex gap-3">
-                <span
-                  aria-hidden="true"
-                  className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-xs font-bold text-accent-foreground"
-                >
-                  {index + 1}
-                </span>
-                {instruction}
-              </li>
-            ))}
-          </ol>
-          <p className="text-muted-foreground">{isAba ? abaSamePhone : km.payment.samePhone}</p>
+          <section className="space-y-3">
+            <h3 className="text-base font-semibold">{km.payment.onThisPhone}</h3>
+            <ol className="space-y-3">
+              {samePhone.map((instruction, index) => (
+                <li key={instruction} className="flex gap-3">
+                  <span
+                    aria-hidden="true"
+                    className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/20 text-xs font-bold text-accent-foreground"
+                  >
+                    {index + 1}
+                  </span>
+                  {instruction}
+                </li>
+              ))}
+            </ol>
+          </section>
+          {/* On a computer nobody pays on the same device, so this comes first there. */}
+          <section className="space-y-1 md:order-first">
+            <h3 className="text-base font-semibold">{km.payment.onOtherPhone}</h3>
+            <p>{isAba ? km.abaPay.otherPhone : km.payment.otherPhone}</p>
+          </section>
           <CopyButton
             text={order.payment.qr_string}
             label={km.payment.copyText}

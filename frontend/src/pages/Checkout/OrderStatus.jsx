@@ -13,7 +13,7 @@ import PendingPayment from './PendingPayment';
  * Tells the customer what happens with the order. Every state in which a payment may already exist
  * says not to pay again.
  */
-export default function OrderStatus({ order, isMissing, isPolling, onNewOrder }) {
+export default function OrderStatus({ order, isMissing, isPolling, onNewOrder, onRenewed }) {
   if (isMissing) {
     return (
       <StatusPanel tone="warning" title={km.order.missing}>
@@ -90,7 +90,16 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
           <p className="text-center text-muted-foreground">
             {isExpired ? km.order.expiredText : km.order.failedText} {isExpired && isPolling && km.order.lateCheck}
           </p>
-          <NewOrderPrompt onConfirm={onNewOrder} />
+          {isExpired ? (
+            <NewOrderPrompt request={order.request} onRenewed={onRenewed} onConfirm={onNewOrder} />
+          ) : (
+            // Only an admin can end an order like this, and only one with a payment. So "I have not paid" would be wrong.
+            <NewOrderPrompt
+              warning={km.newOrder.needsNewPayment}
+              confirmation={km.newOrder.numberSaved}
+              onConfirm={onNewOrder}
+            />
+          )}
         </StatusPanel>
       );
     }

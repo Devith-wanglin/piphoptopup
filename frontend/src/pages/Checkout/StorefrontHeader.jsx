@@ -4,7 +4,10 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import km from '../../locales/km';
 
-export default function StorefrontHeader() {
+/** With `isCompact` it is only one line on a phone, so that there is more room for the KHQR. */
+export default function StorefrontHeader({ isCompact = false }) {
+  const extraClassName = isCompact ? 'max-sm:hidden' : '';
+
   return (
     <header className="border-b border-white/10 bg-white/[0.03] md:backdrop-blur-md">
       <div className="mx-auto grid max-w-2xl grid-cols-[auto_1fr_auto] items-center gap-x-3 gap-y-2 px-4 py-3 sm:grid-cols-[auto_1fr_auto_auto] sm:gap-y-0">
@@ -18,14 +21,16 @@ export default function StorefrontHeader() {
         <h1 className="text-xl font-bold">
           TopUp<span className="text-accent-foreground">KH</span>
         </h1>
-        <Badge variant="success" className="gap-2 sm:row-span-2">
+        <Badge variant="success" className={`gap-2 sm:row-span-2 ${extraClassName}`}>
           <span aria-hidden="true" className="relative size-2 rounded-full bg-success">
             <span className="absolute inset-0 animate-ping rounded-full bg-success" />
           </span>
           {km.checkout.live}
         </Badge>
         {/* On a phone this line shares the second row with the link, because the first row is full. */}
-        <p className="col-span-2 text-balance text-xs text-muted-foreground sm:col-span-1 sm:col-start-2">
+        <p
+          className={`col-span-2 text-balance text-xs text-muted-foreground sm:col-span-1 sm:col-start-2 ${extraClassName}`}
+        >
           {km.checkout.tagline}
         </p>
         <Button

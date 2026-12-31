@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import page from '../../../index.html?raw';
 import client from '../../api/client';
@@ -87,6 +87,7 @@ const GIFT_CARD_READY = ok({
   data: { order_number: ORDER_NUMBER, status: 'completed', supplier_ref: 'REF-1', delivered_pin: 'ABCD-1234-5678' },
 });
 const MANUAL_REVIEW = ok({ data: { order_number: ORDER_NUMBER, status: 'manual_review' } });
+const FAILED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'supplier_failed' } });
 const EXPIRED = ok({ data: { order_number: ORDER_NUMBER, status: 'failed', failure_reason: 'payment_expired' } });
 
 let answers;
@@ -658,6 +659,32 @@ describe('steps', () => {
     expect(screen.getAllByRole('region')).toHaveLength(1);
   });
 
+  it('go back with the back button of the phone, and an open order stays on the screen', async () => {
+    const router = createMemoryRouter([{ path: '/', element: <CheckoutPage /> }]);
+    const goBack = () => act(() => router.navigate(-1));
+    render(<RouterProvider router={router} />);
+    await wait(0);
+    await user.click(screen.getByLabelText(km.fields.userId));
+    await user.paste('123456789 (1234)');
+    await click('button', km.player.check);
+    await click('button', km.player.confirm);
+    await wait(0);
+    screen.getByRole('radio', { name: /ពេជ្រ 56 គ្រាប់/ });
+
+    await goBack();
+    await wait(0);
+    expect(screen.getByLabelText(km.fields.userId).value).toBe('123456789');
+
+    await click('button', km.player.confirm);
+    await wait(0);
+    await click('radio', /ពេជ្រ 56 គ្រាប់/);
+    await click('button', km.packages.pay);
+    await wait(0);
+    await goBack();
+    await wait(0);
+    screen.getByTitle(km.payment.qr);
+  });
+
   // jsdom has neither media queries nor animations. The other tests run without both.
   it.each([
     ['come in with a movement', true],
@@ -851,8 +878,8 @@ describe('payment', () => {
 
     screen.getByText(title);
     screen.getByText(texts.scan);
-    screen.getByText(texts.instructions[0]);
-    screen.getByText(texts.samePhone);
+    texts.samePhone.forEach((instruction) => screen.getByText(instruction));
+    screen.getByText(texts.otherPhone);
     screen.getByText(english);
     screen.getByTitle(km.payment.qr);
     screen.getByText('$0.99');
@@ -866,8 +893,8 @@ describe('payment', () => {
     await openSavedOrder({ ...ORDER, payment });
 
     expect(screen.getByRole('link', { name: km.abaPay.openApp }).getAttribute('href')).toBe(deeplink);
-    screen.getByText(km.abaPay.samePhoneWithApp);
-    expect(screen.queryByText(km.abaPay.samePhone)).toBeNull();
+    screen.getByText(km.abaPay.samePhoneWithApp[0]);
+    expect(screen.queryByText(km.abaPay.samePhone[0])).toBeNull();
     screen.getByTitle(km.payment.qr);
   });
 
@@ -882,7 +909,7 @@ describe('payment', () => {
 
     screen.getByTitle(km.payment.qr);
     expect(screen.queryByRole('link', { name: km.abaPay.openApp })).toBeNull();
-    screen.getByText(method === 'aba_khqr' ? km.abaPay.samePhone : km.payment.samePhone);
+    screen.getByText((method === 'aba_khqr' ? km.abaPay : km.payment).samePhone[1]);
   });
 
   it('starts over when the saved order has no token', async () => {
@@ -908,6 +935,67 @@ describe('payment', () => {
     expect(screen.getByLabelText(km.fields.userId).value).toBe('123456789');
     expect(localStorage).toHaveLength(0);
     expect(requestsTo('POST /orders')).toHaveLength(0);
+  });
+
+  it('gets a new KHQR for the same player and package after the old one expired, also after a reload', async () => {
+    const renewed = { ...ORDER, public_token: 'new-token', order_number: 'TKH-20250101-0002' };
+    answers[ORDER_URL] = [EXPIRED];
+    answers['GET /orders/t/new-token'] = [ok({ data: { ...renewed, public_token: undefined } })];
+    answers['POST /orders'] = [ok(ORDER, 201), fail(503, 'PAYMENT_UNAVAILABLE'), ok(renewed, 201)];
+    await choosePackage();
+    await click('button', km.packages.pay);
+    await wait(0);
+    cleanup();
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
+    await wait(0);
+
+    const button = screen.getByRole('button', { name: km.newOrder.renew });
+    expect(button.disabled).toBe(true);
+    await click('checkbox', km.newOrder.notPaid);
+    await user.click(button);
+    await wait(0);
+    expect(screen.getByRole('alert').textContent).toBe(km.errors.PAYMENT_UNAVAILABLE);
+
+    await user.dblClick(screen.getByRole('button', { name: km.newOrder.renew }));
+    await wait(0);
+    screen.getByTitle(km.payment.qr);
+    screen.getByText('TKH-20250101-0002');
+    screen.getByText('Mobile Legends: Bang Bang');
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: km.checkout.steps[2] }));
+    expect(JSON.parse(localStorage.getItem('topupkh.active_order')).order_number).toBe('TKH-20250101-0002');
+
+    const [first, second, third, ...others] = requestsTo('POST /orders');
+    expect(others).toEqual([]);
+    expect(second.body).toEqual(first.body);
+    expect(second.idempotencyKey).not.toBe(first.idempotencyKey);
+    expect(third.idempotencyKey).toBe(second.idempotencyKey);
+  });
+
+  it('lets the customer choose another player or package after the KHQR expired', async () => {
+    answers[ORDER_URL] = [EXPIRED];
+    await choosePackage();
+    await click('button', km.packages.pay);
+    await wait(0);
+    await click('checkbox', km.newOrder.notPaid);
+    await click('button', km.newOrder.change);
+    await wait(0);
+
+    expect(screen.getByLabelText(km.fields.userId).value).toBe('123456789');
+    expect(requestsTo('POST /orders')).toHaveLength(1);
+  });
+
+  it('tells a customer whose paid order failed that we have the money, and never asks for "I have not paid"', async () => {
+    answers[ORDER_URL] = [FAILED];
+    await openSavedOrder();
+
+    screen.getByText(km.order.failedText);
+    expect(screen.queryByRole('checkbox', { name: km.newOrder.notPaid })).toBeNull();
+    expect(screen.queryByRole('button', { name: km.newOrder.renew })).toBeNull();
+
+    await click('checkbox', km.newOrder.numberSaved);
+    await click('button', km.newOrder.create);
+    await wait(0);
+    screen.getByLabelText(km.fields.userId);
   });
 
   it('notices a late payment of an expired order', async () => {
