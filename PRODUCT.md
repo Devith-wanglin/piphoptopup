@@ -23,6 +23,7 @@ A shop where players top up a game in three steps: enter the player ID or userna
 - Customers often buy on the same phone that has their bank app. So they take a screenshot of the KHQR or open the bank app from the page.
 - Customers without an account find an order again only on the same device.
 - Orders with a problem go to `manual_review`, and the owner gets a message in Telegram.
+- Support is Telegram `@devith_virgo`. When an order fails after the payment, the customer sends the order number and the picture of the KHQR there. The owner checks the payment and sends back the full amount by hand, within 1 to 24 hours.
 
 ## Capabilities and Constraints
 - Games: Mobile Legends (player ID and zone), Free Fire (player ID), Roblox (Robux to an account, or a gift card with a code).
