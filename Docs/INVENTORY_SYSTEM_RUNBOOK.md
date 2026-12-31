@@ -369,6 +369,19 @@ Never put supplier keys in the frontend, an admin note, a ticket or a chat. Chan
 - **A failed Group Payout does not give our money back by itself.** The error of the order has a link to limblox.com. Claim it there within 30 days, and pay the customer back.
 - **A failed Gamepass** is refunded to our balance. Usually the customer has changed or deleted the gamepass. Pay the customer back, or ask for a new gamepass and a new order.
 
+### 5.10 GameCore: nothing is sold, or an order waits
+
+| What you see | What to do |
+|---|---|
+| The products say that the stock check is old | `INVENTORY_SYNC_ENABLED=true` must be set. Look at `/admin/inventory` for the last error. After 5 minutes without a good check, nothing of GameCore is sold |
+| Customers get 503 `DELIVERY_UNAVAILABLE` for a card | The balance is empty or too low: enter it on `/admin/suppliers`. Or the price of GameCore is above the sell price |
+| Telegram says that the balance is too low, but there is money | An order had failed, and GameCore has given the money back. Enter the number of the cabinet |
+| `manual_review` with `delivery_unclear` and supplier `gamecore` | Look for our order number (`externalOrderId`) in the cabinet **before** anything else. For a card, take the code from there |
+| `manual_review` with `supplier_failed` | GameCore has nothing, or has given the money back. The attempt in the order says why. Deliver by hand or pay the customer back |
+| Instant Transfer comes from GameCore although Limblox has Robux | The stock check of Limblox fails or is older than 5 minutes |
+
+**Back to the version before GameCore:** first pause all of its products and wait until no order of it is open. The old version does not know this supplier, and its admin pages show an error while the row `gamecore` is in the table `suppliers`.
+
 ## 6. Emergency rollback flags
 
 Edit `.env.production`, then run `dc up -d`. Wait for `dc ps` to show healthy containers.

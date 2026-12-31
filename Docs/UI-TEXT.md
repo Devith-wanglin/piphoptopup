@@ -55,6 +55,7 @@ No component contains Khmer words of its own.
 | how a game is delivered, on its card | `តាម ID` (into the account), `លេខកូដ` (a gift card), `Robux` | | Three cards stand next to each other on a phone, so these must be very short |
 | how fast a gift card can be used | `1–3 នាទី • គ្មានជាប់ Pending` | | Badge on "Roblox Gift Card". Chosen by the owner word for word |
 | how fast sent Robux can be used | `បញ្ជូនផ្ទាល់ 5–60 វិនាទី • ចូលគណនីភ្លាមៗ` | | Badge on "Robux Send". The owner chose the old badge word for word. The new badge follows Limblox Instant Transfer and waits for the owner's approval (O-11 in `Docs/integrations/limblox/10-unresolved-questions-and-risks.md`) |
+| that sent Robux take minutes | `ទទួលបានក្នុងប៉ុន្មាននាទី` | | Instead of the badge above, while only `also_available` amounts are left. Never promise seconds then |
 | the three ways to get Robux | `Instant Transfer`, `Group Payout`, `Gamepass`, under `ជ្រើសរើសវិធីទទួល Robux` | | The English names of limblox.com and Roblox. The texts of each way are in `km.robuxRoutes`. Never promise seconds for the last two |
 | Robux that Roblox still holds back | `Pending` | | The word on the page of Roblox. Up to 10 days after Group Payout, 5 to 7 days after Gamepass. Always say it before the payment |
 | the gamepass that we buy from the customer | `Gamepass` | | `km.gamepass`. `Creator Dashboard`, `Passes`, `Sales`, `On Sale` and `Managed Pricing` are the words of Roblox |
