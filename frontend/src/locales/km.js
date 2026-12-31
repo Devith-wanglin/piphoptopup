@@ -103,6 +103,8 @@ const km = {
       'Roblox កំណត់ចំនួន Robux ដែលគណនីមួយអាចទទួលបាន។ បើគណនីបើក 2-Step Verification គណនីអាចទទួលបានរហូតដល់ 5,000 Robux ក្នុងមួយថ្ងៃ និង 10,000 Robux ក្នុងមួយខែ។ បើមិនបើក គណនីទទួលបានត្រឹម 500 Robux ក្នុងមួយថ្ងៃ និង 1,000 Robux ក្នុងមួយខែ។ សូមបើកវានៅ Settings រួចចុច Security។',
     check: 'មុនពេលបង់ប្រាក់ យើងពិនិត្យជាមួយ Roblox ថាគណនីនេះអាចទទួល Robux ចំនួននេះបានឬអត់។',
     pending: 'Robux ចូលគណនីរបស់អ្នកក្នុងរយៈពេល 5 ទៅ 60 វិនាទី ហើយអ្នកប្រើវាបានភ្លាម។',
+    directMinutes: 'Robux ផ្ញើត្រង់ទៅគណនី Roblox របស់អ្នក ក្នុងប៉ុន្មាននាទី។',
+    pendingMinutes: 'Robux ចូលគណនីរបស់អ្នកក្នុងប៉ុន្មាននាទី។',
   },
 
   // The three ways in which Robux reach an account, by the name of the route in the API. `wait` is also shown before the
@@ -116,6 +118,7 @@ const km = {
     howItWorks: (name) => `របៀបទទួលតាម ${name}`,
     instant_transfer: {
       time: 'ទទួលបានភ្លាមៗ 5–60 វិនាទី',
+      slowerTime: 'ទទួលបានក្នុងប៉ុន្មាននាទី',
       rule: 'សម្រាប់អ្នកអាយុ 18 ឆ្នាំឡើងទៅ ដែលគណនីបានពិនិត្យអាយុក្នុង Roblox រួចហើយ។',
     },
     group_payout: {
@@ -440,6 +443,7 @@ const km = {
     [/^(\d+) Diamonds$/, 'ពេជ្រ $1 គ្រាប់'],
     [/^\$(\d+) Gift Card$/, 'កាត Roblox $$$1'],
     [/^(\d+) Robux Gift Card$/, 'កាត Roblox $1 Robux'],
+    [/^(\d+) ([A-Z]{3}) Gift Card$/, 'កាត Roblox $1 $2'],
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
     [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
     [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],

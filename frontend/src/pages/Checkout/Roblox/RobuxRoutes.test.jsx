@@ -105,6 +105,9 @@ const openGamepassPackage = async (name = /^100 Robux/) => {
   await user.click(await screen.findByRole('radio', { name }));
 };
 
+// The pool is empty, but these amounts can still be delivered.
+const REPLACED = { ...EMPTY, status: 'low_stock', also_available: [100, 400] };
+
 beforeEach(() => {
   vi.stubGlobal('scrollTo', vi.fn());
   vi.stubGlobal('ResizeObserver', class {
@@ -132,6 +135,15 @@ afterEach(() => {
 });
 
 describe('routes of Robux', () => {
+  it('promise no seconds while Instant Transfer only has a slower way', async () => {
+    answers[STOCK] = [stock(REPLACED)];
+    await openPage();
+
+    const { slowerTime, rule } = km.robuxRoutes.instant_transfer;
+    await screen.findByRole('radio', { name: 'Instant Transfer', description: `${slowerTime} ${rule} ${km.liveStock.low_stock} ${km.robuxRoutes.maxPerOrder('400')}` });
+    expect(screen.queryByText(/5–60/)).toBeNull();
+  });
+
   it('say how long they take, what they need and what is left', async () => {
     await openPage();
     const about = (route) => `${km.robuxRoutes[route].time} ${km.robuxRoutes[route].rule}`;

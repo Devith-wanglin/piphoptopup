@@ -21,6 +21,7 @@ import {
   INSTANT,
   isRobux,
   isSoldOut,
+  isTooMany,
   needsTwoStep,
   parseGamepassId,
 } from '../../utils/robux';
@@ -65,12 +66,10 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const paymentMethod = paymentMethods.includes(chosenMethod) ? chosenMethod : paymentMethods[0];
   const { stock: allStock } = useRobloxLiveStock(wantsRobux);
   const stock = getRouteStock(allStock, route);
-  // Only a live number may stop a sale. The server checks the stock of every order anyway.
-  const maxRobux = Math.min(
-    stock?.is_live ? (stock.max_order_robux ?? stock.available_robux ?? Infinity) : Infinity,
-    player.maxRobux ?? Infinity,
-  );
-  const isOutOfStock = ({ sku }) => wantsRobux && (isSoldOut(stock) || getRobuxAmount(sku) > maxRobux);
+  // The server checks the stock of every order anyway.
+  const isOutOfStock = ({ sku }) =>
+    wantsRobux &&
+    (isSoldOut(stock) || isTooMany(stock, getRobuxAmount(sku)) || getRobuxAmount(sku) > (player.maxRobux ?? Infinity));
   const isSelectedGone = Boolean(selected) && isOutOfStock(selected);
   // The notice above the packages is out of sight when a customer has scrolled down to the big ones.
   const isTwoStepNeeded = wantsRobux && Boolean(selected) && needsTwoStep(selected.sku);

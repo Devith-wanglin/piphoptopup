@@ -27,8 +27,9 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
   // An order from before there were routes has none, and is an Instant Transfer.
   const route = order.robux_route ?? INSTANT;
   const isSlow = hasRobux && route !== INSTANT;
-  const sending = isSlow ? km.robuxRoutes[route].sending : km.robux.pending;
-  const sent = isSlow ? km.robuxRoutes[route].wait : km.robux.pending;
+  const instant = order.takes_minutes ? km.robux.pendingMinutes : km.robux.pending;
+  const sending = isSlow ? km.robuxRoutes[route].sending : instant;
+  const sent = isSlow ? km.robuxRoutes[route].wait : instant;
 
   switch (order.status) {
     case 'pending_payment':

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import Alert from '../../components/Alert';
 import Button from '../../components/Button';
 import kmAdmin from '../../locales/kmAdmin';
-import { isRobuxCardSku } from '../../utils/robux';
+import { isBoughtCardSku } from '../../utils/robux';
 import SettleOrderModal from './SettleOrderModal';
 
 const getAdvice = ({ delivery_type: deliveryType, primary_sku: sku, failure_reason: reason }) => {
@@ -11,8 +11,8 @@ const getAdvice = ({ delivery_type: deliveryType, primary_sku: sku, failure_reas
   if (deliveryType !== 'pin_stock') {
     return isUnclear ? kmAdmin.review.byHandUnclear : kmAdmin.review.byHand;
   }
-  if (isRobuxCardSku(sku)) {
-    return kmAdmin.review.withTopixPin;
+  if (isBoughtCardSku(sku)) {
+    return kmAdmin.review.withSupplierPin;
   }
 
   return isUnclear ? kmAdmin.review.withPinUnclear : kmAdmin.review.withPin;

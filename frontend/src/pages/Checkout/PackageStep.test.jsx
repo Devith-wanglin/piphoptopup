@@ -107,6 +107,15 @@ describe('live stock of Robux', () => {
     expect([/^100 Robux/, /^500 Robux/, /^1000 Robux/].map((name) => getPackage(name).disabled)).toEqual([false, false, true]);
   });
 
+  it('keeps the amounts on sale that can still be delivered while the pool is empty', async () => {
+    answers[STOCK] = [stock({ available_robux: 0, max_order_robux: 0, also_available: [500] })];
+    await openPackages();
+
+    expect([/^100 Robux/, /^500 Robux/, /^1000 Robux/].map((name) => getPackage(name).disabled)).toEqual([true, false, true]);
+    await user.click(getPackage(/^500 Robux/));
+    expect(getPayButton().disabled).toBe(false);
+  });
+
   it.each([
     ['is not live', stock({ is_live: false, available_robux: 0, status: 'out_of_stock' })],
     ['cannot be loaded', fail(500, 'SERVER_ERROR')],

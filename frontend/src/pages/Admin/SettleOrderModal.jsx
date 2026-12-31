@@ -7,7 +7,7 @@ import Modal from '../../components/Modal';
 import kmAdmin from '../../locales/kmAdmin';
 import { getErrorMessage } from '../../utils/errorMessages';
 import { formatPlayer } from '../../utils/playerId';
-import { isRobuxCardSku } from '../../utils/robux';
+import { isBoughtCardSku } from '../../utils/robux';
 
 const TEXTS = {
   completed: {
@@ -26,7 +26,7 @@ export default function SettleOrderModal({ order, status, onSettled, onClose }) 
   const [note, setNote] = useState('');
   const [error, setError] = useState(null);
   const [isSaving, setIsSaving] = useState(false);
-  const takesPin = status === 'completed' && order.delivery_type === 'pin_stock' && !isRobuxCardSku(order.primary_sku);
+  const takesPin = status === 'completed' && order.delivery_type === 'pin_stock' && !isBoughtCardSku(order.primary_sku);
   // The supplier may have delivered it, so the log must say what the admin found there.
   const needsNote = order.failure_reason === 'delivery_unclear';
 

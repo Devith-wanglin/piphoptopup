@@ -261,7 +261,7 @@ describe('order', () => {
       transactions: [],
     };
     const { user } = await openOrder({ 'GET /orders/7': [ok({ data: order })] });
-    screen.getByText(kmAdmin.review.withTopixPin);
+    screen.getByText(kmAdmin.review.withSupplierPin);
 
     await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
     expect(screen.getByRole('dialog').textContent).toContain(kmAdmin.review.completedCheck);

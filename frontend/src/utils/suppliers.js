@@ -1,4 +1,4 @@
-const NAMES = { topix: 'Topix', limblox: 'LimbLox' };
+const NAMES = { topix: 'Topix', limblox: 'LimbLox', gamecore: 'GameCore' };
 
 export const SUPPLIER_OPTIONS = Object.entries(NAMES);
 

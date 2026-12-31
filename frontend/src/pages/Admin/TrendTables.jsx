@@ -5,19 +5,17 @@ import { formatKhTime } from '../../utils/format';
 import { formatRobux } from '../../utils/stock';
 import { SUPPLIER_OPTIONS } from '../../utils/suppliers';
 
-const CHECK_COLUMNS = [
-  kmAdmin.stock.time,
-  ...SUPPLIER_OPTIONS.flatMap(([, name]) => [
-    `${name}: ${kmAdmin.stock.latency}`,
-    `${name}: ${kmAdmin.stock.failedChecks}`,
-  ]),
-];
-
 /**
  * The numbers of the charts, for screen readers and for everybody who wants to read them exactly.
  */
 export default function TrendTables({ trends }) {
   const [isOpen, setIsOpen] = useState(false);
+  // The server only knows GameCore after its catalog was loaded.
+  const suppliers = SUPPLIER_OPTIONS.filter(([code]) => trends.checks[0]?.[code]);
+  const checkColumns = [
+    kmAdmin.stock.time,
+    ...suppliers.flatMap(([, name]) => [`${name}: ${kmAdmin.stock.latency}`, `${name}: ${kmAdmin.stock.failedChecks}`]),
+  ];
 
   return (
     <details onToggle={(event) => setIsOpen(event.currentTarget.open)} className="space-y-4">
@@ -35,13 +33,13 @@ export default function TrendTables({ trends }) {
               </tr>
             ))}
           </Table>
-          <Table label={kmAdmin.stock.checks} columns={CHECK_COLUMNS}>
+          <Table label={kmAdmin.stock.checks} columns={checkColumns}>
             {trends.checks
-              .filter((bucket) => SUPPLIER_OPTIONS.some(([code]) => bucket[code].checks > 0))
+              .filter((bucket) => suppliers.some(([code]) => bucket[code].checks > 0))
               .map((bucket) => (
                 <tr key={bucket.at}>
                   <td className="whitespace-nowrap px-4 py-2">{formatKhTime(bucket.at)}</td>
-                  {SUPPLIER_OPTIONS.flatMap(([code]) => [
+                  {suppliers.flatMap(([code]) => [
                     <td key={`${code}-latency`} className="px-4 py-2">
                       {bucket[code].latency_ms === null ? '-' : `${bucket[code].latency_ms} ms`}
                     </td>,
