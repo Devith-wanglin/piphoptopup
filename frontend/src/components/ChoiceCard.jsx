@@ -11,7 +11,7 @@ export default function ChoiceCard({ isSelected, disabled, onSelect, className, 
   return (
     <label
       className={cn(
-        'relative isolate flex cursor-pointer flex-col rounded-2xl border border-white/10 bg-white/[0.04] transition-transform duration-300 ease-spring active:scale-[0.97] mouse:hover:scale-[1.03]',
+        'relative isolate flex cursor-pointer flex-col rounded-2xl border border-white/20 bg-white/[0.04] transition-transform duration-300 ease-spring active:scale-[0.97] mouse:hover:scale-[1.03]',
         // The frame passes over the other cards, not behind them.
         isSelected && 'z-10',
         disabled && 'pointer-events-none opacity-60',

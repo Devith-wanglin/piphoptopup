@@ -35,30 +35,35 @@ export default function PackageCard({ pkg, isSelected, isOutOfStock = false, dis
       isSelected={isSelected}
       disabled={disabled || isOutOfStock}
       onSelect={() => onSelect(pkg.id)}
-      className="gap-2 p-3 sm:p-4"
+      className="gap-1 p-3 sm:p-4"
     >
-      <span aria-hidden="true" className={`grid size-10 place-items-center rounded-xl bg-gradient-to-br ${className}`}>
-        <Icon className="size-5" />
+      <span className="font-semibold leading-6">{translate(pkg.name)}</span>
+      <span className="flex items-center justify-between gap-1">
+        <Price usd={pkg.sell_price_usd} khr={pkg.sell_price_khr} />
+        <span
+          aria-hidden="true"
+          className={`grid size-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br max-[359px]:size-7 sm:size-11 ${className}`}
+        >
+          <Icon className="size-5" />
+        </span>
       </span>
-      <span className="font-semibold">{translate(pkg.name)}</span>
-      <Price usd={pkg.sell_price_usd} khr={pkg.sell_price_khr} />
-      {isOutOfStock && (
-        <Badge variant="destructive" className="justify-start rounded-lg px-2 text-left">
-          {km.liveStock.out_of_stock}
-        </Badge>
-      )}
-      {pkg.badge_note && (
-        <Badge variant="warning" className="justify-start rounded-lg px-2 text-left">
-          {translate(pkg.badge_note)}
-        </Badge>
-      )}
-      <span className="mt-auto flex gap-1 text-xs text-emerald-300">
+      <span className="flex gap-1 text-xs text-emerald-300">
         <ZapIcon aria-hidden="true" className="mt-1 size-3.5 shrink-0" />
         <span>
           {/* On a phone the icon has to say this, so that the cards stay small. */}
           <span className="sr-only sm:not-sr-only">{km.packages.delivery}</span> {translate(pkg.delivery_time)}
         </span>
       </span>
+      {isOutOfStock && (
+        <Badge variant="destructive" className="mt-1 justify-start rounded-lg px-2 text-left">
+          {km.liveStock.out_of_stock}
+        </Badge>
+      )}
+      {pkg.badge_note && (
+        <Badge variant="warning" className="mt-1 justify-start rounded-lg px-2 text-left">
+          {translate(pkg.badge_note)}
+        </Badge>
+      )}
     </ChoiceCard>
   );
 }
