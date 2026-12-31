@@ -159,7 +159,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 
 ## 5. What Stays English
 
-- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong, KHQR, ABA Pay, ABA Mobile, and for admins ABA PayWay.
+- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), Piphoptopup, Bakong, KHQR, ABA Pay, ABA Mobile, and for admins ABA PayWay.
 - What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Pending (on the badge of the gift card), Profile, Display Name, Settings, More, Account Info, Security, 2-Step Verification and age check.
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.
