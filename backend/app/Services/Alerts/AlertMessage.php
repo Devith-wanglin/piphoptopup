@@ -41,7 +41,7 @@ class AlertMessage
      *
      * @var array<string, string>
      */
-    private const array GAMES = ['topix' => 'MLBB / Free Fire', 'limblox' => 'Roblox'];
+    private const array GAMES = ['topix' => 'MLBB / Free Fire', 'limblox' => 'Roblox', 'gamecore' => 'Roblox'];
 
     public static function text(InventoryAlert $alert): string
     {

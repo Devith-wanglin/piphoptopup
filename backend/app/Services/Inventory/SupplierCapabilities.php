@@ -6,6 +6,7 @@ namespace App\Services\Inventory;
 
 use App\Enums\CapabilityStatus;
 use App\Enums\SupplierCapability;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixService;
 
@@ -43,6 +44,21 @@ class SupplierCapabilities
             'rate_limits' => [CapabilityStatus::Verified, '120 reads and 10 writes per minute, with retryAfterMs'],
             'errors' => [CapabilityStatus::Verified, 'Every error has a tag. Only no_stock was seen for real'],
             'sandbox' => [CapabilityStatus::NotTested, 'Test keys give invented answers'],
+        ],
+        // From https://gamecore-api.tech/en/docs, read on 31 December 2026.
+        GameCoreService::SUPPLIER => [
+            'authentication' => [CapabilityStatus::NotTested, 'Header X-Api-Key'],
+            'balance' => [CapabilityStatus::NotSupported, 'No endpoint is documented. Error 402 names the balance'],
+            'catalogue' => [CapabilityStatus::NotTested, 'GET /b2b/catalog/games/roblox/products'],
+            'stock_quantity' => [CapabilityStatus::NotSupported, 'No endpoint has a quantity'],
+            'availability' => [CapabilityStatus::NotTested, 'Only products that can be ordered now are listed'],
+            'pricing' => [CapabilityStatus::NotTested, 'USD, with the 5 % of GameCore already in it'],
+            'order_submission' => [CapabilityStatus::NotTested, 'POST /b2b/orders with X-Idempotency-Key'],
+            'order_status' => [CapabilityStatus::NotTested, 'GET /b2b/orders/{code}'],
+            'webhooks' => [CapabilityStatus::NotTested, 'order.completed and order.failed, with a signature'],
+            'rate_limits' => [CapabilityStatus::NotTested, '500 requests per minute and IP address, with Retry-After'],
+            'errors' => [CapabilityStatus::NotTested, 'Documented, with a token at the start of the text'],
+            'sandbox' => [CapabilityStatus::NotTested, 'Only accounts that were registered with Telegram have test orders'],
         ],
     ];
 

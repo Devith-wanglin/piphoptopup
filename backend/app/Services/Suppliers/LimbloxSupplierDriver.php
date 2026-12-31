@@ -8,6 +8,7 @@ use App\Enums\RobuxRoute;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\PermanentSupplierException;
+use App\Exceptions\RouteUnavailableException;
 use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\RecipientCheckInterface;
@@ -46,6 +47,11 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
         'InvalidInput', 'InsufficientBalance', 'RecipientNotFound', 'OrderNotFound', 'ResourceNotFound', 'PriceAboveMaxRate',
         'NoEligibleRoute', 'OrderRefused',
     ];
+
+    /**
+     * Those of the refusals that are not about the order or its recipient. Another supplier can deliver it.
+     */
+    private const array ROUTE_TAGS = ['NoEligibleRoute', 'InsufficientBalance', 'PriceAboveMaxRate'];
 
     public function __construct(
         private readonly SupplierClient $client,
@@ -194,7 +200,8 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
                 $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
             }
 
-            throw $e;
+            // A rejected key says nothing about the order.
+            throw str_starts_with($e->getMessage(), 'INVALID_KEY') ? new RouteUnavailableException($e->getMessage(), $e->reason, $e) : $e;
         } catch (SupplierException $e) {
             $this->client->keepClaim(LimbloxService::SUPPLIER, $order);
 
@@ -250,7 +257,9 @@ class LimbloxSupplierDriver implements RecipientCheckInterface, SupplierInterfac
             $this->client->releaseClaim(LimbloxService::SUPPLIER, $order);
         }
 
-        throw new PermanentSupplierException('UNKNOWN: Limblox refused the order ('.$this->describe($answer).').');
+        $message = 'UNKNOWN: Limblox refused the order ('.$this->describe($answer).').';
+
+        throw in_array($tag, self::ROUTE_TAGS, true) ? new RouteUnavailableException($message) : new PermanentSupplierException($message);
     }
 
     /**

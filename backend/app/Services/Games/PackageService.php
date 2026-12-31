@@ -11,8 +11,10 @@ use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Roblox\RobuxFallbackService;
 use App\Services\Roblox\RobuxRouteService;
 use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\GameCoreCatalog;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 
@@ -30,6 +32,8 @@ class PackageService
         private readonly SmileOneService $supplier,
         private readonly BakongService $payments,
         private readonly RobuxRouteService $routes,
+        private readonly RobuxFallbackService $fallback,
+        private readonly GameCoreCatalog $gamecore,
     ) {}
 
     /**
@@ -51,6 +55,9 @@ class PackageService
 
             return $route === null || (in_array($route, $routes, true) && $route->allows($package->primary_sku));
         });
+        $packages = $packages->except($this->gamecore->undeliverableCards($packages));
+        $started = $this->gamecore->started($packages);
+        $replaced = $this->fallback->replaced($packages);
 
         return [
             'game' => $game->only(['slug', 'name', 'input_type', 'region_notice']),
@@ -62,7 +69,7 @@ class PackageService
                 'sell_price_khr' => $this->exchangeRate->usdToKhr($package->sell_price),
                 'badge_note' => $package->badge_note,
                 'delivery_type' => $package->delivery_type,
-                'delivery_time' => $this->deliveryTime($package),
+                'delivery_time' => $this->deliveryTime($package, isset($replaced[$package->id]), isset($started[$package->id])),
                 ...(RobuxRoute::ofSku($package->primary_sku) === RobuxRoute::Gamepass
                     ? ['gamepass_price_robux' => RobuxRoute::gamepassPrice(RobuxRoute::robuxIn($package->primary_sku) ?? 0)]
                     : []),
@@ -73,19 +80,19 @@ class PackageService
 
     /**
      * Topix needs up to 3 minutes. With Topix, Roblox holds Robux back for some days before the player can spend them.
-     * With Limblox, it depends on the route.
+     * With Limblox, it depends on the route. GameCore promises no time.
      */
-    private function deliveryTime(Package $package): string
+    private function deliveryTime(Package $package, bool $isReplaced, bool $isStarted): string
     {
         $route = RobuxRoute::ofSku($package->primary_sku);
 
         return match (true) {
-            $route === RobuxRoute::Group => 'A few minutes',
+            $route === RobuxRoute::Group, $isReplaced => 'A few minutes',
             $route === RobuxRoute::Gamepass => '5-7 days',
             $route === RobuxRoute::Instant => $this->supplier->supplierNameFor($package) === LimbloxService::SUPPLIER
                 ? self::LIMBLOX_ROBUX_DELIVERY_TIME
                 : 'Up to 7 days',
-            TopixCatalog::isProduct($package->primary_sku) => '1-3 minutes',
+            TopixCatalog::isProduct($package->primary_sku), $isStarted => '1-3 minutes',
             default => self::DELIVERY_TIME,
         };
     }

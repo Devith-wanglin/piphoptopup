@@ -14,7 +14,10 @@ use App\Exceptions\SupplierException;
 use App\Models\Order;
 use App\Models\Package;
 use App\Models\PackageSupplierMapping;
+use App\Services\Roblox\RobuxFallbackService;
 use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\GameCoreCatalog;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
@@ -27,7 +30,8 @@ use Illuminate\Support\Facades\Log;
  * - Topix (decision D1): a product in a fresh price list is listed and may be sold. Only a product that is missing from
  *   it is out of stock. A fresh list is the only evidence; a stale list or a failed check blocks.
  * - LimbLox (decision D2): a fresh pool that cannot fill this package is out of stock. While the pool is stale or its
- *   last check failed, the live quote decides, as it always did at checkout.
+ *   last check failed, the live quote decides, as it always did at checkout. But when GameCore can send this package instead, it
+ *   may be sold, see RobuxFallbackService.
  * - An unverified, disabled or missing mapping cannot be verified, so it blocks and is never called out of stock.
  *
  * INVENTORY_GUARD: `off` does nothing, `log` only writes inventory.guard to the log, `enforce` blocks.
@@ -47,6 +51,8 @@ class SellabilityGuard
     public function __construct(
         private readonly SmileOneService $suppliers,
         private readonly LimbloxService $limblox,
+        private readonly RobuxFallbackService $fallback,
+        private readonly GameCoreCatalog $gamecore,
     ) {}
 
     public function mode(): string
@@ -116,6 +122,9 @@ class SellabilityGuard
         if (! $package->is_active) {
             return $this->block(self::CHECK_UNAVAILABLE, 'package_inactive', $supplier);
         }
+        if ($supplier === LimbloxService::SUPPLIER && $this->fallback->isNeeded($package)) {
+            return $this->allow('fallback', GameCoreService::SUPPLIER);
+        }
 
         $mapping = PackageSupplierMapping::with('product')
             ->where('package_id', $package->id)
@@ -161,14 +170,7 @@ class SellabilityGuard
             return $this->allow('live_quote', $supplier);
         }
 
-        $units = $mapping->pool_units;
-        $quantity = $product->knownQuantity();
-        $canFill = $units !== null
-            && $quantity !== null
-            && $quantity >= $units
-            && ($product->max_per_order === null || $product->max_per_order >= $units);
-
-        return $canFill
+        return $mapping->pool_units !== null && $product->canFill($mapping->pool_units)
             ? $this->allow('pool_ok', $supplier)
             : $this->block(self::OUT_OF_STOCK, 'pool_too_small', $supplier);
     }
@@ -255,12 +257,12 @@ class SellabilityGuard
 
     /**
      * Who delivers this package. Only Topix and LimbLox have stock that is watched; gift cards in USD come from our own
-     * stock, which RobloxPinDriver checks itself.
+     * stock, which RobloxPinDriver checks itself. So it does for the gift cards of GameCore.
      */
     private function supplierFor(Package $package): ?string
     {
         if ($package->isGiftCard()) {
-            return TopixCatalog::isGiftCard($package->primary_sku) ? TopixService::SUPPLIER : null;
+            return TopixCatalog::isGiftCard($package->primary_sku) && ! $this->gamecore->isStarted($package) ? TopixService::SUPPLIER : null;
         }
 
         $supplier = $this->suppliers->supplierNameFor($package);

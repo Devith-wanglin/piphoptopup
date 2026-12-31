@@ -50,6 +50,7 @@ class LiveStockTest extends TestCase
             'status' => $status,
             'updated_at' => now()->toIso8601ZuluString(),
             'is_live' => true,
+            'also_available' => [],
         ];
         $unknown = ['available_robux' => 0, 'max_order_robux' => null, 'status' => 'out_of_stock', 'updated_at' => null, 'is_live' => false];
 

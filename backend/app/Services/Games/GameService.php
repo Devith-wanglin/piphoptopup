@@ -7,11 +7,15 @@ namespace App\Services\Games;
 use App\Enums\RobuxRoute;
 use App\Models\Game;
 use App\Services\Roblox\RobuxRouteService;
+use App\Services\Suppliers\GameCoreCatalog;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class GameService
 {
-    public function __construct(private readonly RobuxRouteService $routes) {}
+    public function __construct(
+        private readonly RobuxRouteService $routes,
+        private readonly GameCoreCatalog $gamecore,
+    ) {}
 
     /**
      * List active games with only the fields exposed to guests. `delivery_types` says how their active packages are
@@ -26,13 +30,13 @@ class GameService
             ->where('is_active', true)
             ->with(['packages' => fn (HasMany $packages): HasMany => $packages
                 ->where('is_active', true)
-                ->select(['game_id', 'delivery_type', 'primary_sku'])
+                ->select(['id', 'game_id', 'delivery_type', 'primary_sku', 'backup_sku', 'sell_price'])
                 ->orderBy('delivery_type')])
             ->orderBy('id')
             ->get()
             ->map(fn (Game $game): array => [
                 ...$game->only(['slug', 'name', 'input_type', 'region_notice', 'is_active']),
-                'delivery_types' => $game->packages->pluck('delivery_type')->unique()->values()->all(),
+                'delivery_types' => $game->packages->except($this->gamecore->undeliverableCards($game->packages))->pluck('delivery_type')->unique()->values()->all(),
                 ...($game->slug === Game::ROBLOX ? ['robux_send' => $this->robuxSend($game)] : []),
             ])
             ->all();

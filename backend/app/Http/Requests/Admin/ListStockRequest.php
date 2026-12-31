@@ -17,7 +17,7 @@ class ListStockRequest extends FormRequest
     {
         return [
             'q' => ['nullable', 'string', 'max:100'],
-            'supplier' => ['nullable', 'string', 'exists:suppliers,code'],
+            'supplier' => ['nullable', 'string', 'in:topix,limblox,gamecore'],
             'game' => ['nullable', 'string', 'max:255'],
             'status' => ['nullable', Rule::enum(StockStatus::class)],
             'freshness' => ['nullable', 'in:fresh,stale'],

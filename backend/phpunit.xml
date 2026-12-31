@@ -44,6 +44,10 @@
         <env name="LIMBLOX_BASE_URL" value="https://limblox.test/api/v1"/>
         <env name="LIMBLOX_API_KEY" value=""/>
         <env name="LIMBLOX_WEBHOOK_SECRET" value=""/>
+        <env name="GAMECORE_ENABLED" value="false"/>
+        <env name="GAMECORE_BASE_URL" value="https://gamecore.test"/>
+        <env name="GAMECORE_API_KEY" value=""/>
+        <env name="GAMECORE_WEBHOOK_SECRET" value=""/>
         <env name="ROBLOX_STOCK_GROUP_URL" value=""/>
         <env name="ANAJAKPAY_BASE_URL" value="https://anajakpay.test"/>
         <env name="ANAJAKPAY_API_KEY" value="test-profile"/>

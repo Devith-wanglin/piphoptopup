@@ -16,7 +16,9 @@ use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
 use App\Services\Alerts\InventoryAlertService;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
+use App\Services\Suppliers\TopixService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -163,11 +165,16 @@ class StockSyncService
             if ($run->supplier->code === LimbloxService::SUPPLIER) {
                 $pool = $this->reader->pool(RobuxRoute::from($run->scope));
                 $this->save($run, $latency(), 1, fn (): array => $this->poolState($pool), $this->timeOf($pool['as_of']));
+            } else {
+                $isGameCore = $run->supplier->code === GameCoreService::SUPPLIER;
+                $prices = $isGameCore ? $this->reader->gameCorePrices() : $this->reader->prices($run->scope);
+                // GameCore only lists what can be ordered now.
+                $listed = $isGameCore ? StockStatus::InStock : StockStatus::Unknown;
+                $this->save($run, $latency(), count($prices), fn (SupplierProduct $product): array => $this->listState($product, $prices, $listed), now()->toImmutable());
+            }
+            if ($run->supplier->code !== TopixService::SUPPLIER) {
                 // Customers see the new number at once, and not when the old answer has expired.
                 rescue(fn (): bool => Cache::forget(LiveStockService::CACHE_KEY));
-            } else {
-                $prices = $this->reader->prices($run->scope);
-                $this->save($run, $latency(), count($prices), fn (SupplierProduct $product): array => $this->listState($product, $prices), now()->toImmutable());
             }
         } catch (SupplierException $e) {
             $this->saveFailure($run, $latency(), $this->categoryOf($e), $e->getMessage());
@@ -413,15 +420,16 @@ class StockSyncService
      * Topix never says that a product is in stock. Only a product that is missing from a good list is not for sale.
      *
      * @param  array<string, float>  $prices
+     * @param  StockStatus  $listed  what it means that the supplier lists a product
      * @return array{0: StockStatus, 1: string, 2: array<string, mixed>}
      */
-    private function listState(SupplierProduct $product, array $prices): array
+    private function listState(SupplierProduct $product, array $prices, StockStatus $listed): array
     {
         $price = $prices[$product->product_code] ?? null;
 
         return $price === null
             ? [StockStatus::OutOfStock, 'not_listed', ['cost_usd' => null]]
-            : [StockStatus::Unknown, 'listed', ['cost_usd' => $this->toCost($price)]];
+            : [$listed, 'listed', ['cost_usd' => $this->toCost($price)]];
     }
 
     /**

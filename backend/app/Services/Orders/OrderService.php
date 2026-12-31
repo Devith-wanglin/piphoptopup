@@ -29,9 +29,10 @@ use App\Services\Inventory\SellabilityGuard;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
 use App\Services\Roblox\GamepassService;
+use App\Services\Roblox\RobuxFallbackService;
 use App\Services\Roblox\RobuxRouteService;
 use App\Services\Supplier\RobloxPinDriver;
-use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\GameCoreService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,7 @@ class OrderService
         private readonly ExchangeRateService $exchangeRate,
         private readonly OrderNumberService $orderNumbers,
         private readonly RobloxPinDriver $robloxPins,
-        private readonly SmileOneService $supplier,
+        private readonly RobuxFallbackService $supplier,
         private readonly OrderPinService $orderPins,
         private readonly SellabilityGuard $sellability,
         private readonly RobuxRouteService $robuxRoutes,
@@ -413,6 +414,8 @@ class OrderService
 
         return $route === null ? [] : [
             'robux_route' => $route->value,
+            // Only then. The page usually promises seconds for Instant Transfer.
+            ...($route === RobuxRoute::Instant && $this->supplier->supplierFor($order) === GameCoreService::SUPPLIER ? ['takes_minutes' => true] : []),
             'gamepass' => $order->gamepass_id === null ? null : [
                 // As a text, because the numbers of Roblox can become too long for a browser.
                 'id' => (string) $order->gamepass_id,

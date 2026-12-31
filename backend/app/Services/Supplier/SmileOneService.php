@@ -16,6 +16,7 @@ use App\Interfaces\SupplierInterface;
 use App\Models\Game;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Suppliers\GameCoreSupplierDriver;
 use App\Services\Suppliers\LimbloxSupplierDriver;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixSupplierDriver;
@@ -38,6 +39,8 @@ class SmileOneService implements SupplierInterface
         'nexus' => TheNexusSupplierDriver::class,
         'topix' => TopixSupplierDriver::class,
         'limblox' => LimbloxSupplierDriver::class,
+        // Only instead of Limblox, see RobuxFallbackService.
+        'gamecore' => GameCoreSupplierDriver::class,
     ];
 
     /**
@@ -48,6 +51,7 @@ class SmileOneService implements SupplierInterface
         'nexus' => ['mlbb' => true],
         'topix' => TopixCatalog::GAMES,
         'limblox' => [Game::ROBLOX => true],
+        'gamecore' => [Game::ROBLOX => true],
     ];
 
     public function __construct(private readonly Container $container) {}

@@ -16,7 +16,7 @@ class ListMappingsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'supplier' => ['nullable', 'string', 'exists:suppliers,code'],
+            'supplier' => ['nullable', 'string', 'in:topix,limblox,gamecore'],
             'state' => ['nullable', Rule::enum(MappingState::class)],
             'game' => ['nullable', 'string', 'max:255'],
             'page' => ['nullable', 'integer', 'min:1'],

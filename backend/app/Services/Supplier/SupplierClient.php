@@ -48,12 +48,18 @@ class SupplierClient
         ],
         'topix' => ['api_key' => 'TOPIX_API_KEY'],
         'limblox' => ['api_key' => 'LIMBLOX_API_KEY'],
+        'gamecore' => ['api_key' => 'GAMECORE_API_KEY'],
     ];
 
     /**
      * These suppliers take the key in this header, and an Idempotency-Key with every order.
      */
-    private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key'];
+    private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key', 'gamecore' => 'X-Api-Key'];
+
+    /**
+     * Where the header is not called Idempotency-Key.
+     */
+    private const array IDEMPOTENCY_HEADERS = ['gamecore' => 'X-Idempotency-Key'];
 
     /**
      * These suppliers take the key as `Authorization: Bearer <key>`.
@@ -69,6 +75,8 @@ class SupplierClient
      * Takes a signed form instead of JSON, and cannot recognize an order that it gets twice.
      */
     private const string SMILE_ONE = 'smileone';
+
+    private const string GAMECORE = 'gamecore';
 
     private const int CONNECT_TIMEOUT_SECONDS = 5;
 
@@ -105,7 +113,15 @@ class SupplierClient
     private const array REFUSAL_STATUSES = [
         self::TOPIX => [400, 402, 404],
         'limblox' => [400, 402, 404, 409, 422],
+        // 409 is about an earlier request with the same key, so an order may exist.
+        self::GAMECORE => [400, 402, 404, 422],
     ];
+
+    /**
+     * How GameCore starts the text of an error that has nothing to do with the order, so the same request works later. It says for each
+     * of them that nothing was created.
+     */
+    private const string GAMECORE_TRY_AGAIN = '/^(Concurrent balance modification|order_create_timeout:|platform_wallet_unavailable:|checkout\.delivery_rule_unavailable:)/';
 
     public function __construct(private readonly AlertQueue $alerts) {}
 
@@ -356,11 +372,12 @@ class SupplierClient
      * @param  array<string, mixed>  $data
      * @param  Closure(array<mixed>): mixed  $referenceIn  returns the order number of the supplier, or null when the
      *                                                     answer does not clearly say that it has accepted the order
+     * @param  array<string, string>  $columns  saved together with the claim, see claim()
      * @return array<mixed>
      *
      * @throws SupplierException
      */
-    public function order(string $supplier, string $path, Order $order, array $data, Closure $referenceIn): array
+    public function order(string $supplier, string $path, Order $order, array $data, Closure $referenceIn, array $columns = []): array
     {
         $this->assertConfigured($supplier);
 
@@ -370,7 +387,7 @@ class SupplierClient
 
         $isRepeatable = isset(self::KEY_HEADERS[$supplier]);
         $isRefused = false;
-        $isFirstTry = $this->claim($supplier, $order);
+        $isFirstTry = $this->claim($supplier, $order, $columns);
 
         if ($order->fulfillment_ref !== null) {
             throw new DeliveryPendingException("{$supplier} already has the order as {$order->fulfillment_ref}.");
@@ -382,11 +399,11 @@ class SupplierClient
                 'POST',
                 $path,
                 $data,
-                $isRepeatable ? ['Idempotency-Key' => $order->idempotencyKey()] : [],
+                $isRepeatable ? [self::IDEMPOTENCY_HEADERS[$supplier] ?? 'Idempotency-Key' => $order->idempotencyKey()] : [],
                 self::ORDER_TIMEOUT_SECONDS,
             );
 
-            $isRefused = $response->clientError() && $response->json('code') !== self::KEY_USED_BEFORE_CODE;
+            $isRefused = $this->isRefused($supplier, $response);
 
             if ($isRepeatable && $isFirstTry && $isRefused) {
                 $this->releaseClaim($supplier, $order);
@@ -413,6 +430,19 @@ class SupplierClient
         $this->saveAccepted($supplier, $order, (string) $reference);
 
         return $answer;
+    }
+
+    /**
+     * Whether the supplier has clearly created nothing for this request.
+     */
+    private function isRefused(string $supplier, Response $response): bool
+    {
+        if ($supplier !== self::GAMECORE) {
+            return $response->clientError() && $response->json('code') !== self::KEY_USED_BEFORE_CODE;
+        }
+
+        return in_array($response->status(), [...self::REFUSAL_STATUSES[$supplier], 401, 403, self::TOO_MANY_REQUESTS], true)
+            || (is_array($response->json()) && preg_match(self::GAMECORE_TRY_AGAIN, $this->errorText($supplier, $response->json())) === 1);
     }
 
     /**
@@ -627,6 +657,7 @@ class SupplierClient
 
         $isRefusal = isset(self::REFUSAL_STATUSES[$supplier])
             ? is_array($answer) && in_array($status, self::REFUSAL_STATUSES[$supplier], true)
+                && ! ($supplier === self::GAMECORE && preg_match(self::GAMECORE_TRY_AGAIN, $text) === 1)
             : $response->clientError() && $status !== self::TOO_MANY_REQUESTS && ! in_array($code, self::TRY_AGAIN_CODES, true);
 
         if ($isRefusal) {

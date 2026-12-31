@@ -95,6 +95,14 @@ return [
         'webhook_secret' => env('LIMBLOX_WEBHOOK_SECRET'),
     ],
 
+    // Roblox gift cards, and Robux by username while Limblox cannot send them. See App\Services\Suppliers\GameCoreCatalog.
+    'gamecore' => [
+        'enabled' => (bool) env('GAMECORE_ENABLED', false),
+        'base_url' => env('GAMECORE_BASE_URL') ?: 'https://api.gamecore-api.tech',
+        'api_key' => env('GAMECORE_API_KEY'),
+        'webhook_secret' => env('GAMECORE_WEBHOOK_SECRET'),
+    ],
+
     'telegram' => [
         // Without TG_DRIVER, alerts are sent as soon as there is a bot and a chat. Production never only writes them to a log.
         'driver' => env('TG_DRIVER') ?: (env('APP_ENV') === 'production' || (env('TELEGRAM_BOT_TOKEN') && env('TELEGRAM_ADMIN_CHAT_ID'))
