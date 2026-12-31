@@ -14,6 +14,10 @@ const NEEDS_GAMEPASS = ['pending_payment', 'paid', 'processing', 'manual_review'
 export default function PaymentStep({ initialOrder, onNewOrder, onRenewed }) {
   const { order, error, isPolling, checkAgain } = useOrderPolling(initialOrder);
   const isMissing = error?.code === 'ORDER_NOT_FOUND';
+  // OrderStatus shows the support button itself, together with the refund policy.
+  const hasRefundPolicy =
+    !isMissing &&
+    (order.status === 'manual_review' || (order.status === 'failed' && order.failure_reason !== 'payment_expired'));
   const canCheckAgain = !isPolling && !isMissing && order.status !== 'completed';
 
   return (
@@ -45,7 +49,7 @@ export default function PaymentStep({ initialOrder, onNewOrder, onRenewed }) {
         </Button>
       )}
       <OrderSummary order={order} />
-      <SupportNote hasOrder />
+      {!hasRefundPolicy && <SupportNote order={order} />}
     </div>
   );
 }

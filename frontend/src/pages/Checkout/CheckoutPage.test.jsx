@@ -588,9 +588,9 @@ describe('games', () => {
 });
 
 describe('help on every step', () => {
-  const findLink = () => screen.queryByRole('link', { name: km.support.contact });
+  const findLink = () => screen.getByRole('link', { name: km.support.contact });
 
-  it('links to the support', async () => {
+  it('links to the support, and writes the number and the amount of an order into the message', async () => {
     vi.stubEnv('VITE_SUPPORT_URL', 'https://support.test/topupkh');
     render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
@@ -602,19 +602,36 @@ describe('help on every step', () => {
 
     await click('button', km.packages.pay);
     await wait(0);
-    expect(findLink().getAttribute('href')).toBe('https://support.test/topupkh');
+    const [address, message] = findLink().getAttribute('href').split('?text=');
+    expect(address).toBe('https://support.test/topupkh');
+    expect(message).not.toContain('+');
+    expect(decodeURIComponent(message)).toBe(km.support.message(ORDER_NUMBER, '$0.99 / 4,000៛'));
+    expect(message).not.toContain(PUBLIC_TOKEN);
     expect(document.body.textContent).toContain(km.support.sendNumber);
+    expect(document.body.textContent).not.toContain(km.support.refundPolicy);
   });
 
-  it('has no link without an address, but still tells customers with an order what to send', async () => {
+  it('links to the owner without an address', async () => {
     vi.stubEnv('VITE_SUPPORT_URL', '');
-    await choosePackage();
-    expect(document.body.textContent).not.toContain(km.support.needHelp);
-
-    await click('button', km.packages.pay);
+    render(<CheckoutPage />, { wrapper: MemoryRouter });
     await wait(0);
-    expect(findLink()).toBeNull();
-    expect(document.body.textContent).toContain(km.support.sendNumber);
+    expect(findLink().getAttribute('href')).toBe('https://t.me/devith_virgo');
+  });
+
+  it.each([
+    ['failed after the payment', FAILED, true],
+    ['is unclear', MANUAL_REVIEW, true],
+    ['was never paid', EXPIRED, false],
+    ['is unknown', fail(404, 'ORDER_NOT_FOUND'), false],
+  ])('has one button with the number of an order that %s, and the refund policy only after a payment', async (_, answer, hasPolicy) => {
+    vi.stubEnv('VITE_SUPPORT_URL', '');
+    answers[ORDER_URL] = [answer];
+    await openSavedOrder();
+
+    expect(findLink().getAttribute('href')).toBe(
+      `https://t.me/devith_virgo?text=${encodeURIComponent(km.support.message(ORDER_NUMBER, '$0.99 / 4,000៛'))}`,
+    );
+    expect(screen.queryAllByText(km.support.refundPolicy)).toHaveLength(hasPolicy ? 1 : 0);
   });
 
   it('moves the focus to a new step, so that keyboards and screen readers do not start at the top again', async () => {

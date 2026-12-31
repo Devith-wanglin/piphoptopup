@@ -341,9 +341,8 @@ const km = {
     expiredText: 'យើងមិនបានទទួលប្រាក់ទាន់ពេលទេ។ សូមកុំប្រើ KHQR នេះទៀត។',
     lateCheck: 'យើងនៅតែបន្តពិនិត្យ ក្រែងអ្នកបានបង់ប្រាក់យឺត។',
     failed: 'ការបញ្ជាទិញនេះមិនជោគជ័យទេ',
-    // Chosen by the owner. It does not promise the money back.
-    failedText:
-      'យើងបានទទួលប្រាក់របស់អ្នកហើយ តែផ្ញើជូនមិនបានទេ។ សូមផ្ញើលេខបញ្ជាទិញខាងក្រោមមកយើង។ យើងនឹងដោះស្រាយជូនអ្នក។',
+    // `support.refundPolicy` comes right after it.
+    failedText: 'យើងបានទទួលប្រាក់របស់អ្នកហើយ តែផ្ញើជូនមិនបានទេ។',
   },
 
   giftCard: {
@@ -395,6 +394,12 @@ const km = {
     needHelp: 'ត្រូវការជំនួយមែនទេ?',
     contact: 'ទាក់ទងមកយើង',
     sendNumber: 'សូមទាក់ទងមកយើង ហើយផ្ញើលេខបញ្ជាទិញខាងលើ។',
+    // Chosen by the owner word for word, also the Khmer digits. It names the account of `VITE_SUPPORT_URL`.
+    refundPolicy:
+      'ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង។',
+    // The message to the support that is already written when the customer opens Telegram.
+    message: (orderNumber, amount) =>
+      `សួស្ដី! ខ្ញុំត្រូវការជំនួយអំពីការបញ្ជាទិញនេះ។\nលេខបញ្ជាទិញ (Order ID)៖ ${orderNumber}\nចំនួនប្រាក់៖ ${amount}`,
   },
 
   // By `error.code` (API-CONTRACT.md, Section 1). SERVER_ERROR also stands for every code that is not in this list.

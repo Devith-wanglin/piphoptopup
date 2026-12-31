@@ -131,9 +131,18 @@ No component contains Khmer words of its own.
 | `paid` | `បានទទួលប្រាក់ហើយ។ កំពុងផ្ញើជូនអ្នក...` | `បានបង់ប្រាក់` |
 | `processing` | the same as for `paid` | `កំពុងផ្ញើ` |
 | `completed` | `បញ្ចូលបានជោគជ័យ`, for a Roblox gift card `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
-| `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
-| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ`, and that we have received the money and will settle it (`km.order.failedText`, chosen by the owner). It does not promise the money back | `មិនជោគជ័យ` |
+| `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក`, and the refund policy below | `ត្រូវពិនិត្យ` |
+| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ`, that we have received the money (`km.order.failedText`), and the refund policy below | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
+
+**Refund policy** (`km.support.refundPolicy`). The owner chose it word for word on 31 December 2026. It keeps its Khmer digits and `លេខសម្គាល់ការបញ្ជាទិញ (Order ID)`:
+
+> ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង។
+
+- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours.
+- Customers read it on `manual_review` and on `failed` after a payment, above the support button. `manual_review` needs it most: an admin pays the money back first and sets the order to `failed` after that.
+- The app sends no money back by itself. Before you pay, look at the order in the admin panel: `failed` means that the money may already be back.
+- On the screen of an order, the support button opens Telegram with a message that has the order number and the amount (`km.support.message`).
 
 In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.
 

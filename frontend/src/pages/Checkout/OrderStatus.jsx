@@ -8,6 +8,7 @@ import DeliveryProgress from './DeliveryProgress';
 import GiftCardPin from './GiftCardPin';
 import NewOrderPrompt from './NewOrderPrompt';
 import PendingPayment from './PendingPayment';
+import SupportNote from './SupportNote';
 
 /**
  * Tells the customer what happens with the order. Every state in which a payment may already exist
@@ -76,6 +77,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder, o
           <p className="text-center text-muted-foreground">
             {km.order.reviewText} <strong className="text-foreground">{km.order.dontOrderAgain}</strong>
           </p>
+          <SupportNote order={order} hasRefundPolicy />
         </StatusPanel>
       );
 
@@ -94,11 +96,14 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder, o
             <NewOrderPrompt request={order.request} onRenewed={onRenewed} onConfirm={onNewOrder} />
           ) : (
             // Only an admin can end an order like this, and only one with a payment. So "I have not paid" would be wrong.
-            <NewOrderPrompt
-              warning={km.newOrder.needsNewPayment}
-              confirmation={km.newOrder.numberSaved}
-              onConfirm={onNewOrder}
-            />
+            <>
+              <SupportNote order={order} hasRefundPolicy />
+              <NewOrderPrompt
+                warning={km.newOrder.needsNewPayment}
+                confirmation={km.newOrder.numberSaved}
+                onConfirm={onNewOrder}
+              />
+            </>
           )}
         </StatusPanel>
       );
