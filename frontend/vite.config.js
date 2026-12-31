@@ -1,6 +1,13 @@
+import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
+
+// The shop tells customers to contact the support, so it needs the link. When a build fails, Vercel keeps the last
+// deployment online.
+if (process.env.VERCEL_ENV === 'production' && !process.env.VITE_SUPPORT_URL) {
+  throw new Error('Set VITE_SUPPORT_URL in the environment variables of Vercel, for example https://t.me/your_support')
+}
 
 // https://vite.dev/config/
 export default defineConfig({
