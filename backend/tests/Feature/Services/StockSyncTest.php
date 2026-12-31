@@ -9,10 +9,10 @@ use App\Enums\SyncRunStatus;
 use App\Jobs\PruneInventoryJob;
 use App\Jobs\SyncSupplierStockJob;
 use App\Models\StockObservation;
+use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
 use App\Models\User;
-use App\Services\Inventory\StockSyncService;
 use App\Services\Suppliers\TopixService;
 use Closure;
 use Database\Seeders\DatabaseSeeder;
@@ -21,7 +21,6 @@ use Illuminate\Console\Scheduling\Event;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Queue;
@@ -163,33 +162,38 @@ class StockSyncTest extends TestCase
         $this->assertSame([StockStatus::InStock, 'shared_pool'], $this->stockOf(self::POOL));
         $this->assertSame(
             [['UNKNOWN', 'IN_STOCK', 14500], ['IN_STOCK', 'API_ERROR', null], ['API_ERROR', 'IN_STOCK', 14500]],
-            StockObservation::orderBy('id')->get()->map(fn (StockObservation $row): array => [
+            StockObservation::whereBelongsTo($pool, 'product')->orderBy('id')->get()->map(fn (StockObservation $row): array => [
                 $row->previous_status->value, $row->stock_status->value, $row->quantity,
             ])->all(),
         );
     }
 
     /**
-     * Only the admin panel shows it, so it must neither fail a check nor stay when it is old.
+     * The owner sees the stock and the price of a route before it is on sale, and each one fails alone.
      */
-    public function test_a_problem_with_the_group_stock_does_not_fail_the_check_of_the_pool(): void
+    public function test_every_route_is_checked_every_minute_also_without_a_package(): void
     {
-        $this->mapped(['robux_viaid:100']);
         $this->only('limblox');
         $this->fakeLimblox([
             '/instant/stock' => fn (): PromiseInterface => Http::response($this->stock()),
-            '/stock' => Http::sequence([Http::response($this->limbloxGroupStock())])->whenEmpty(Http::response('', 500)),
+            '/stock' => Http::sequence([Http::response($this->limbloxGroupStock(['asOf' => now()->toIso8601ZuluString()]))])->whenEmpty(Http::response('', 500)),
         ]);
+        $numbers = fn (string $route): array => $this->product($route)->only(['stock_status', 'quantity', 'max_per_order', 'cost_usd']);
+
         $this->dispatchDue();
-        $this->assertSame(122426, Cache::get(StockSyncService::GROUP_STOCK_KEY));
+
+        // Most customers will be in the groups with most of the stock, so their price counts and not the lowest one.
+        $this->assertSame(['stock_status' => StockStatus::InStock, 'quantity' => 122426, 'max_per_order' => 50000, 'cost_usd' => '8.0000'], $numbers('group_payout'));
+        // Limblox does not say how many Robux there are for gamepasses.
+        $this->assertSame(['stock_status' => StockStatus::InStock, 'quantity' => null, 'max_per_order' => 14206, 'cost_usd' => '8.5700'], $numbers('gamepass'));
 
         $this->travel(1)->minutes();
         $this->dispatchDue();
-        $this->assertSame([SyncRunStatus::Succeeded, null, 1, 0], $this->resultOf(self::POOL));
-        $this->assertSame([StockStatus::InStock, 'shared_pool'], $this->stockOf(self::POOL));
-
-        $this->travel(5)->minutes();
-        $this->assertNull(Cache::get(StockSyncService::GROUP_STOCK_KEY));
+        $this->assertSame(
+            [StockStatus::InStock, StockStatus::ApiError, StockStatus::InStock],
+            array_map(fn (string $route): StockStatus => $this->product($route)->stock_status, [self::POOL, 'group_payout', 'gamepass']),
+        );
+        $this->assertSame(1, Supplier::where('health', 'DEGRADED')->count());
     }
 
     public function test_customers_see_a_new_number_right_after_the_check(): void
@@ -265,8 +269,8 @@ class StockSyncTest extends TestCase
             $this->travel(1)->minutes();
         }
 
-        $this->assertSame(21, SupplierSyncRun::count());
-        $this->assertSame([14400, 13400, 12400], StockObservation::orderBy('id')->pluck('quantity')->all());
+        $this->assertSame(21, SupplierSyncRun::where('scope', self::POOL)->count());
+        $this->assertSame([14400, 13400, 12400], StockObservation::whereBelongsTo($this->product(self::POOL), 'product')->orderBy('id')->pluck('quantity')->all());
         $this->assertSame(12400, $this->product(self::POOL)->quantity);
     }
 
@@ -357,8 +361,10 @@ class StockSyncTest extends TestCase
         }
 
         $this->assertSame([0, 1, 3, 7, 15, 30, 45, 60], $this->minutesOf(self::POOL));
+        // A broken route does not slow down the others.
+        $this->assertSame(61, SupplierSyncRun::where('scope', 'gamepass')->count());
         // No key, no question, no alert.
-        $this->assertSame(0, SupplierSyncRun::where('scope', '!=', self::POOL)->count());
+        $this->assertSame(0, SupplierSyncRun::whereRelation('supplier', 'code', 'topix')->count());
     }
 
     public function test_a_rejected_key_is_tried_once_per_hour(): void
@@ -380,8 +386,8 @@ class StockSyncTest extends TestCase
         $this->dispatchDue(3);
 
         Queue::assertPushedOn('low', SyncSupplierStockJob::class);
-        // One for each supplier. The next ones wait until these are done.
-        Queue::assertCount(2);
+        // One list of Topix and the three routes of LimbLox. The next ones wait until these are done.
+        Queue::assertCount(4);
         $job = Queue::pushed(SyncSupplierStockJob::class)->first();
         $this->assertSame([1, 15], [$job->tries, $job->timeout]);
         $this->assertLessThan(config('queue.connections.redis.retry_after'), $job->timeout);
@@ -496,7 +502,7 @@ class StockSyncTest extends TestCase
 
         Queue::fake();
         $event->run($this->app);
-        Queue::assertPushed(SyncSupplierStockJob::class, 2);
+        Queue::assertPushed(SyncSupplierStockJob::class, 4);
         Http::assertNothingSent();
     }
 
@@ -510,7 +516,7 @@ class StockSyncTest extends TestCase
         $this->dispatchDue();
 
         (new PruneInventoryJob)->handle($this->sync());
-        $this->assertSame([1, 2], [SupplierSyncRun::where('scope', self::POOL)->count(), StockObservation::count() + 1]);
+        $this->assertSame([1, 1], [SupplierSyncRun::where('scope', self::POOL)->count(), StockObservation::whereBelongsTo($this->product(self::POOL), 'product')->count()]);
 
         $this->travel(90)->days();
         (new PruneInventoryJob)->handle($this->sync());

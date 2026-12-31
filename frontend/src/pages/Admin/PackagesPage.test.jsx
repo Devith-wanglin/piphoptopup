@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
@@ -136,117 +136,155 @@ describe('packages', () => {
     expect(requestsTo('GET /packages')[2].params).toEqual({ game: 'freefire' });
   });
 
-  describe('sale of Robux', () => {
+  describe('routes of Robux', () => {
     const ROBUX = { ...PACKAGE, id: 40, game_id: 3, name: '100 Robux', primary_sku: 'robux_viaid:100' };
-    const HIDDEN_ROBUX = { ...ROBUX, id: 41, name: '500 Robux', primary_sku: 'robux_viaid:500', is_active: false };
+    const GAMEPASS = { ...ROBUX, id: 41, name: '100 Robux (Gamepass)', primary_sku: 'robux_gamepass:100' };
+    const HIDDEN_GAMEPASS = { ...GAMEPASS, id: 42, name: '500 Robux (Gamepass)', primary_sku: 'robux_gamepass:500', is_active: false };
     const GIFT_CARD = { ...ROBUX, id: 25, name: '$10 Gift Card', primary_sku: 'RBX-PIN-10', delivery_type: 'pin_stock' };
-    const list = (isPaused, packages = [ROBUX]) =>
-      ok({ data: packages, game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: isPaused } });
+    const list = (pausedRoutes, packages = [GIFT_CARD, ROBUX, GAMEPASS, HIDDEN_GAMEPASS]) =>
+      ok({ data: packages, game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: false, paused_routes: pausedRoutes } });
+    const route = (name, changes) => ({
+      route: 'gamepass',
+      name,
+      is_paused: false,
+      min_robux: 25,
+      packages: { total: 2, active: 1 },
+      status: 'IN_STOCK',
+      reason: 'shared_pool',
+      quantity: null,
+      max_per_order: 14206,
+      cost_usd: '8.5700',
+      observed_at: '2026-12-31T05:00:00Z',
+      is_stale: false,
+      low_stock: 5000,
+      ...changes,
+    });
+    const INSTANT = route('Instant Transfer', { route: 'instant_transfer', min_robux: 10, status: 'OUT_OF_STOCK', quantity: 0, max_per_order: 0, cost_usd: null });
+    const routes = (...gamepass) => ok({ data: [INSTANT, ...gamepass] });
+    const TEXTS = kmAdmin.robux;
+    const NO_PACKAGE = { is_paused: true, packages: { total: 0, active: 0 } };
 
     const openRoblox = async (answers) => {
-      const page = openAdmin('/admin/packages?game=roblox', answers);
-      await screen.findByText('Robux Send');
+      const page = openAdmin('/admin/packages?game=roblox', { 'GET /packages': [list([])], 'GET /roblox/routes': [routes(route('Gamepass'))], ...answers });
+      await screen.findByRole('heading', { name: 'Instant Transfer' }, { timeout: 3000 }).catch(() => {});
 
       return page;
     };
-
+    const card = (name) => within(screen.getByRole('heading', { name: new RegExp(`^${name}`) }).closest('li'));
     /** The status of every package in the table. */
     const getStatuses = () => screen.getAllByRole('row').slice(1).map((row) => within(row).getAllByRole('cell')[5].textContent);
 
-    it('stops and starts again', async () => {
+    it('are listed with their stock, their cost and their packages', async () => {
+      await openRoblox();
+
+      card('Instant Transfer').getByText('0 Robux');
+      card('Instant Transfer').getByText(kmAdmin.stock.statuses.OUT_OF_STOCK);
+      card('Gamepass').getByText(kmAdmin.stock.maxPerOrder('14,206 Robux'));
+      card('Gamepass').getByText(
+        [kmAdmin.stock.poolCost('$8.57'), TEXTS.minimum('25 Robux'), TEXTS.packages(1, 2)].join(' · '),
+      );
+    });
+
+    it('stop and start alone', async () => {
       const { user, requestsTo } = await openRoblox({
-        'GET /packages': [false, true, false].map((isPaused) => list(isPaused, [GIFT_CARD, ROBUX, HIDDEN_ROBUX])),
-        'PATCH /roblox/robux': [ok({ data: { robux_paused: true } }), ok({ data: { robux_paused: false } })],
+        'GET /packages': [list([]), list(['gamepass']), list([])],
+        'GET /roblox/routes': [routes(route('Gamepass')), routes(route('Gamepass', { is_paused: true })), routes(route('Gamepass'))],
+        'PATCH /roblox/routes/gamepass': [ok({ data: [] })],
       });
       const { active, inactive, paused } = kmAdmin.packages;
-      screen.getByText(kmAdmin.robux.onSale);
-      expect(getStatuses()).toEqual([active, active, inactive]);
+      await screen.findByRole('table', { name: kmAdmin.nav.packages });
+      expect(getStatuses()).toEqual([active, active, active, inactive]);
 
-      await user.click(screen.getByRole('button', { name: kmAdmin.robux.stop }));
-      await screen.findByText(kmAdmin.robux.stopped);
-      await screen.findByText(kmAdmin.robux.paused);
-      expect(getStatuses()).toEqual([active, paused, inactive]);
+      await user.click(screen.getByRole('button', { name: `${TEXTS.stop} Gamepass` }));
+      await screen.findByText(TEXTS.stopped('Gamepass'));
+      await waitFor(() => expect(getStatuses()).toEqual([active, active, paused, inactive]));
 
-      await user.click(screen.getByRole('button', { name: kmAdmin.robux.start }));
-      await screen.findByText(kmAdmin.robux.started);
-      await screen.findByText(kmAdmin.robux.onSale);
-      expect(getStatuses()).toEqual([active, active, inactive]);
-      expect(requestsTo('PATCH /roblox/robux').map(({ body }) => body)).toEqual([
-        { robux_paused: true },
-        { robux_paused: false },
-      ]);
+      await user.click(await screen.findByRole('button', { name: `${TEXTS.start} Gamepass` }));
+      await screen.findByText(TEXTS.started('Gamepass'));
+      await waitFor(() => expect(getStatuses()).toEqual([active, active, active, inactive]));
+      expect(requestsTo('PATCH /roblox/routes/gamepass').map(({ body }) => body)).toEqual([{ is_paused: true }, { is_paused: false }]);
     });
 
-    it('explains an error and can be tried again', async () => {
-      const { user } = await openRoblox({ 'GET /packages': [list(false)], 'PATCH /roblox/robux': [OFFLINE] });
-      await user.click(screen.getByRole('button', { name: kmAdmin.robux.stop }));
+    it('get their packages with the first prices, and nothing to start before that', async () => {
+      const { user, requestsTo } = await openRoblox({
+        'GET /packages': [list(['gamepass'], []), list(['gamepass'], [GAMEPASS])],
+        'GET /roblox/routes': [routes(route('Gamepass', NO_PACKAGE)), routes(route('Gamepass', { is_paused: true }))],
+        'POST /roblox/routes/gamepass/prices': [ok({ data: { created: 8, updated: 0, without_price: [5000, 20000], routes: [] } })],
+      });
+      card('Gamepass').getByText(TEXTS.noPackage);
+      expect(screen.queryByRole('button', { name: `${TEXTS.start} Gamepass` })).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: `${TEXTS.setPrices} Gamepass` }));
+      await retype(user, TEXTS.markup, '12.5');
+      await user.click(screen.getByRole('button', { name: TEXTS.apply }));
+
+      await screen.findByText(`Gamepass: ${TEXTS.priced(8, 0)} ${TEXTS.withoutPrice('5,000, 20,000')}`);
+      expect(requestsTo('POST /roblox/routes/gamepass/prices')[0].body).toEqual({ markup_percent: '12.5' });
+      await screen.findByRole('button', { name: `${TEXTS.start} Gamepass` });
+      expect(screen.queryByLabelText(TEXTS.markup)).toBeNull();
+      await screen.findByRole('table', { name: kmAdmin.nav.packages });
+    });
+
+    it('keep the input after an error, and explain it', async () => {
+      const { user } = await openRoblox({
+        'POST /roblox/routes/gamepass/prices': [fail(400, 'VALIDATION_FAILED', { details: { markup_percent: ['x'] } }), fail(503, 'SUPPLIER_CHECK_UNAVAILABLE')],
+      });
+      await user.click(screen.getByRole('button', { name: `${TEXTS.setPrices} Gamepass` }));
+      await retype(user, TEXTS.markup, '500');
+      await user.click(screen.getByRole('button', { name: TEXTS.apply }));
+      await screen.findByText(TEXTS.markupRule);
+      expect(screen.getByLabelText(TEXTS.markup).value).toBe('500');
+
+      await user.click(screen.getByRole('button', { name: TEXTS.apply }));
+      expect((await screen.findByRole('alert')).textContent).toBe(km.errors.SUPPLIER_CHECK_UNAVAILABLE);
+      expect(screen.queryByText(TEXTS.markupRule)).toBeNull();
+    });
+
+    it('say that a start switches all packages on, and explain a lost connection', async () => {
+      const { user } = await openRoblox({
+        'GET /roblox/routes': [routes(route('Gamepass', { packages: { total: 2, active: 0 } }))],
+        'PATCH /roblox/routes/gamepass': [OFFLINE],
+      });
+      card('Gamepass').getByText(TEXTS.allInactive);
+
+      await user.click(screen.getByRole('button', { name: `${TEXTS.start} Gamepass` }));
 
       expect((await screen.findByRole('alert')).textContent).toBe(km.errors.NETWORK_ERROR);
-      expect(screen.getByRole('button', { name: kmAdmin.robux.stop }).disabled).toBe(false);
-      screen.getByText(kmAdmin.robux.onSale);
+      expect(screen.getByRole('button', { name: `${TEXTS.start} Gamepass` }).disabled).toBe(false);
     });
 
-    it.each([
-      ['which nobody has paused', false],
-      ['which is paused as well', true],
-    ])('starts when every package is inactive, %s', async (_, isPaused) => {
+    it('ask LimbLox when the admin wants it, and the menu gets the new number too', async () => {
+      const stock = (robux, status) =>
+        ok({ available_robux: robux, max_order_robux: robux, status, updated_at: '2026-12-30T20:08:15Z', is_live: true });
+      const run = (status) => ok({ data: [1, 2, 3].map((id) => ({ id, status, error_category: null, products_changed: 1 })) });
       const { user, requestsTo } = await openRoblox({
-        'GET /packages': [list(isPaused, [GIFT_CARD, HIDDEN_ROBUX]), list(false)],
-        'PATCH /roblox/robux': [ok({ data: { robux_paused: false } })],
+        'GET /roblox/routes': [routes(route('Gamepass')), routes(route('Gamepass', { max_per_order: 20000 }))],
+        'GET /stock/roblox': [stock(0, 'out_of_stock'), stock(24512, 'in_stock')],
+        'POST /suppliers/limblox/refresh': [run('queued')],
+        'GET /suppliers/limblox/runs': [run('succeeded')],
       });
-      screen.getByText(kmAdmin.robux.allInactive);
-      expect(screen.queryByRole('button', { name: kmAdmin.robux.stop })).toBeNull();
 
-      await user.click(screen.getByRole('button', { name: kmAdmin.robux.start }));
-      await screen.findByText(kmAdmin.robux.onSale);
-      expect(requestsTo('PATCH /roblox/robux').map(({ body }) => body)).toEqual([{ robux_paused: false }]);
+      await user.click(screen.getByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` }));
+
+      await screen.findByText(kmAdmin.stock.result(3, 3));
+      await card('Gamepass').findByText(kmAdmin.stock.maxPerOrder('20,000 Robux'));
+      expect(await screen.findAllByText('24,512 Robux')).toHaveLength(2);
+      expect(requestsTo('POST /suppliers/limblox/refresh')).toHaveLength(1);
     });
 
-    it.each([
-      ['no package', []],
-      ['only gift cards', [GIFT_CARD]],
-    ])('has nothing to start with %s', async (_, packages) => {
-      await openRoblox({ 'GET /packages': [list(false, packages)] });
+    it('do not hide the packages when they cannot be loaded', async () => {
+      await openRoblox({ 'GET /roblox/routes': [fail(404, 'NOT_FOUND')] });
 
-      screen.getByText(kmAdmin.robux.noPackage);
-      expect(screen.queryByRole('button', { name: kmAdmin.robux.stop })).toBeNull();
-      expect(screen.queryByRole('button', { name: kmAdmin.robux.start })).toBeNull();
+      await screen.findByRole('table', { name: kmAdmin.nav.packages });
+      await screen.findByRole('button', { name: km.common.tryAgain });
     });
 
-    it('is only for Roblox', async () => {
+    it('are only for Roblox', async () => {
       await openPackages();
 
-      expect(screen.queryByText('Robux Send')).toBeNull();
+      expect(screen.queryByText(TEXTS.title)).toBeNull();
+      expect(screen.queryByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` })).toBeNull();
     });
-  });
-
-  it('shows the stock of LimbLox above the packages of Roblox, and asks LimbLox when the admin wants it', async () => {
-    const stock = (robux, status) =>
-      ok({ available_robux: robux, max_order_robux: robux, status, updated_at: '2026-12-30T20:08:15Z', is_live: true });
-    const run = (status) => ok({ data: [{ id: 1, status, error_category: null, products_changed: 1 }] });
-    const { user, requestsTo } = openAdmin('/admin/packages?game=roblox', {
-      'GET /packages': [ok({ data: [], game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: false } })],
-      'GET /stock/roblox': [stock(0, 'out_of_stock'), stock(24512, 'in_stock')],
-      'POST /suppliers/limblox/refresh': [run('queued')],
-      'GET /suppliers/limblox/runs': [run('succeeded')],
-    });
-    const button = await screen.findByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` });
-    const card = within(button.closest('section'));
-    await card.findByText('0 Robux');
-    card.getByText(km.liveStock.out_of_stock);
-    card.getByText(kmAdmin.stock.clock('03:08'));
-
-    await user.click(button);
-    await card.findByText('24,512 Robux');
-    card.getByText(km.liveStock.in_stock);
-    card.getByText(kmAdmin.stock.result(1, 1));
-    expect(requestsTo('POST /suppliers/limblox/refresh')).toHaveLength(1);
-  });
-
-  it('shows no stock of LimbLox above the packages of another game', async () => {
-    await openPackages();
-
-    expect(screen.queryByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` })).toBeNull();
   });
 
   it('opens the game of the address', async () => {

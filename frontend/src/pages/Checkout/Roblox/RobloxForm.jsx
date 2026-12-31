@@ -5,21 +5,26 @@ import { Badge } from '@/components/ui/badge';
 import ChoiceCard from '../../../components/ChoiceCard';
 import useRobloxLiveStock from '../../../hooks/useRobloxLiveStock';
 import km from '../../../locales/km';
-import { isRobux } from '../../../utils/robux';
+import { GAMEPASS, getRouteStock, GROUP, INSTANT, isRobux, isSoldOut, ROBUX_ROUTES } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
 import RobuxForm from './RobuxForm';
+import RouteCards from './RouteCards';
 
 // On a phone, the badges break into lines. "1–2 minutes" could then read like "2 minutes",
 // and "not stuck in Pending" like "stuck in Pending".
 const TOGETHER = /(\d+–\d+ \S+|\S+ Pending$)/;
 
-const listProducts = (hasRobux) => [
+// Instant Transfer takes seconds, and a gamepass has no wait before the payment. For a group, most customers have to wait first.
+const BEST_FIRST = [INSTANT, GAMEPASS, GROUP];
+
+const listProducts = (hasRobux, hasInstant) => [
   {
     deliveryType: 'api_direct',
     name: 'Robux Send',
-    badge: km.robux.badge,
+    // The badge promises seconds. That is wrong while only the slower routes have Robux.
+    badge: hasInstant || !hasRobux ? km.robux.badge : km.robuxRoutes.badge,
     badgeVariant: 'warning',
-    text: hasRobux ? km.robux.direct : km.robux.outOfStock,
+    text: (!hasRobux && km.robux.outOfStock) || (hasInstant ? km.robux.direct : km.robuxRoutes.text),
     Icon: HexagonIcon,
     className: 'bg-emerald-400/15 text-emerald-300',
   },
@@ -40,10 +45,22 @@ const listProducts = (hasRobux) => [
  * cards. So a customer always starts with something to buy.
  */
 export default function RobloxForm({ game, initialPlayer, onConfirm }) {
-  const { in_stock: isOnSale } = game.robux_send;
+  // A server without this list only knows Instant Transfer.
+  const offered = game.robux_send.routes ?? (game.robux_send.in_stock ? [INSTANT] : []);
+  const routes = ROBUX_ROUTES.filter((route) => offered.includes(route));
+  const isOnSale = routes.length > 0;
   const { stock } = useRobloxLiveStock(isOnSale);
-  // Only a live answer may close the sale. Without one, the server still checks the stock before every order.
-  const hasRobux = isOnSale && !(stock?.is_live && stock.status === 'out_of_stock');
+  const [firstStock, setFirstStock] = useState(null);
+  const [chosenRoute, setChosenRoute] = useState(initialPlayer?.robuxRoute);
+
+  // The page chooses a route with the first number that it gets. A later number must not change the form under the customer.
+  if (stock && !firstStock) {
+    setFirstStock(stock);
+  }
+
+  const bestRoute = BEST_FIRST.find((value) => routes.includes(value) && !isSoldOut(getRouteStock(firstStock, value)));
+  const route = (routes.includes(chosenRoute) && chosenRoute) || bestRoute || routes[0] || INSTANT;
+  const isOpen = (value) => routes.includes(value) && !isSoldOut(getRouteStock(stock, value));
   const [wantsGiftCard, setWantsGiftCard] = useState(
     !isOnSale || (Boolean(initialPlayer) && !isRobux(game.slug, initialPlayer.deliveryType)),
   );
@@ -62,7 +79,7 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
       {hasGiftCards && (
         <AnimatedBackgroundGroup>
           <div role="radiogroup" aria-label={km.roblox.product} className="grid grid-cols-2 gap-2.5 sm:gap-4">
-            {listProducts(hasRobux).map(({ deliveryType: value, name, badge, badgeVariant, text, Icon, className }) => (
+            {listProducts(routes.some(isOpen), isOpen(INSTANT)).map(({ deliveryType: value, name, badge, badgeVariant, text, Icon, className }) => (
               <ChoiceCard
                 key={value}
                 name="roblox-product"
@@ -104,7 +121,10 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
           </div>
         </AnimatedBackgroundGroup>
       )}
-      {isGiftCard ? <GiftCardForm {...formProps} /> : <RobuxForm {...formProps} isInStock={hasRobux} />}
+      {!isGiftCard && routes.length > 1 && (
+        <RouteCards routes={routes} value={route} stock={stock} onChange={setChosenRoute} />
+      )}
+      {isGiftCard ? <GiftCardForm {...formProps} /> : <RobuxForm {...formProps} route={route} isInStock={isOpen(route)} />}
     </>
   );
 }

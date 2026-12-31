@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Tests\Support;
 
+use App\Enums\RobuxRoute;
+use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Game;
@@ -46,7 +48,7 @@ trait FakesTopix
                 'allow_mock_payments' => true,
             ],
         ]);
-        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class, CheckSupplierBalanceJob::class]);
     }
 
     /**
@@ -110,7 +112,8 @@ trait FakesTopix
     private function topixPackage(string $sku = 'mlbb:55', string $price = '0.99'): Package
     {
         $isGiftCard = TopixCatalog::isGiftCard($sku);
-        $slug = $isGiftCard ? Game::ROBLOX : array_search(strtok($sku, ':'), TopixCatalog::GAMES, true);
+        $isRoblox = $isGiftCard || RobuxRoute::ofSku($sku) !== null;
+        $slug = $isRoblox ? Game::ROBLOX : array_search(strtok($sku, ':'), TopixCatalog::GAMES, true);
 
         return Game::where('slug', $slug)->firstOrFail()->packages()->create([
             'name' => "Package {$sku}",

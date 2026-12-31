@@ -1,7 +1,7 @@
 import StatusPanel from '../../components/StatusPanel';
 import en from '../../locales/en';
 import km from '../../locales/km';
-import { isRobux } from '../../utils/robux';
+import { INSTANT, isRobux } from '../../utils/robux';
 import { translate } from '../../utils/translate';
 import CtaButton from './CtaButton';
 import DeliveryProgress from './DeliveryProgress';
@@ -24,6 +24,11 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
 
   const hasRobux = isRobux(order.game, order.delivery_type);
   const hasCode = order.game === 'roblox' && !hasRobux;
+  // An order from before there were routes has none, and is an Instant Transfer.
+  const route = order.robux_route ?? INSTANT;
+  const isSlow = hasRobux && route !== INSTANT;
+  const sending = isSlow ? km.robuxRoutes[route].sending : km.robux.pending;
+  const sent = isSlow ? km.robuxRoutes[route].wait : km.robux.pending;
 
   switch (order.status) {
     case 'pending_payment':
@@ -36,11 +41,11 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
         <StatusPanel
           tone="progress"
           title={km.order.paid}
-          english={isPolling && (hasCode ? en.preparingCode : en.sending(order.package_name))}
+          english={isPolling && (hasCode ? en.preparingCode : (isSlow ? en.sendingSlowly : en.sending)(order.package_name))}
         >
           <DeliveryProgress order={order} hasCode={hasCode} />
           <p className="text-center text-muted-foreground">
-            {hasRobux ? `${km.robux.pending} ${km.order.dontOrderAgain}` : km.order.paidText}
+            {hasRobux ? `${sending} ${km.order.dontOrderAgain}` : km.order.paidText}
           </p>
         </StatusPanel>
       ) : (
@@ -59,7 +64,7 @@ export default function OrderStatus({ order, isMissing, isPolling, onNewOrder })
       ) : (
         <StatusPanel tone="success" title={km.order.completed} english={en.delivered}>
           <p className="text-center text-muted-foreground">
-            {km.order.completedText(translate(order.package_name), order.player_name)} {hasRobux && km.robux.pending}
+            {km.order.completedText(translate(order.package_name), order.player_name)} {hasRobux && sent}
           </p>
           <CtaButton onClick={onNewOrder}>{km.newOrder.buyAgain}</CtaButton>
         </StatusPanel>

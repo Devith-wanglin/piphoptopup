@@ -56,6 +56,7 @@ export default function CheckoutPage() {
       playerId: order.player_id,
       zoneId: order.zone_id,
       deliveryType: order.delivery_type,
+      robuxRoute: order.robux_route,
     });
     setOrder(null);
     setStep(1);

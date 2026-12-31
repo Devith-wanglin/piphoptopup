@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Services\Games;
 
 use App\Enums\PaymentMethod;
+use App\Enums\RobuxRoute;
 use App\Exceptions\GameNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Payment\BakongService;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Roblox\RobuxRouteService;
 use App\Services\Supplier\SmileOneService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
@@ -27,6 +29,7 @@ class PackageService
         private readonly ExchangeRateService $exchangeRate,
         private readonly SmileOneService $supplier,
         private readonly BakongService $payments,
+        private readonly RobuxRouteService $routes,
     ) {}
 
     /**
@@ -41,6 +44,13 @@ class PackageService
 
         $packages = $game->packages()->where('is_active', true)->orderBy('id')->get()
             ->each(fn (Package $package) => $package->setRelation('game', $game));
+        $routes = $slug === Game::ROBLOX ? $this->routes->onSale($game, $packages) : [];
+        // Without the Robux of a route that is stopped or that cannot send so few.
+        $packages = $packages->filter(function (Package $package) use ($routes): bool {
+            $route = RobuxRoute::ofSku($package->primary_sku);
+
+            return $route === null || (in_array($route, $routes, true) && $route->allows($package->primary_sku));
+        });
 
         return [
             'game' => $game->only(['slug', 'name', 'input_type', 'region_notice']),
@@ -53,6 +63,9 @@ class PackageService
                 'badge_note' => $package->badge_note,
                 'delivery_type' => $package->delivery_type,
                 'delivery_time' => $this->deliveryTime($package),
+                ...(RobuxRoute::ofSku($package->primary_sku) === RobuxRoute::Gamepass
+                    ? ['gamepass_price_robux' => RobuxRoute::gamepassPrice(RobuxRoute::robuxIn($package->primary_sku) ?? 0)]
+                    : []),
             ])->values()->all(),
             'payment_methods' => array_values(array_filter(PaymentMethod::cases(), $this->payments->isAvailable(...))),
         ];
@@ -60,12 +73,16 @@ class PackageService
 
     /**
      * Topix needs up to 3 minutes. With Topix, Roblox holds Robux back for some days before the player can spend them.
-     * With Limblox, Instant Transfer arrives in seconds, ready to spend.
+     * With Limblox, it depends on the route.
      */
     private function deliveryTime(Package $package): string
     {
+        $route = RobuxRoute::ofSku($package->primary_sku);
+
         return match (true) {
-            TopixCatalog::isRobux($package->primary_sku) => $this->supplier->supplierNameFor($package) === LimbloxService::SUPPLIER
+            $route === RobuxRoute::Group => 'A few minutes',
+            $route === RobuxRoute::Gamepass => '5-7 days',
+            $route === RobuxRoute::Instant => $this->supplier->supplierNameFor($package) === LimbloxService::SUPPLIER
                 ? self::LIMBLOX_ROBUX_DELIVERY_TIME
                 : 'Up to 7 days',
             TopixCatalog::isProduct($package->primary_sku) => '1-3 minutes',

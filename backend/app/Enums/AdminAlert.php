@@ -35,7 +35,7 @@ enum AdminAlert: string
             self::UnreadablePayment => 'We do not understand what the payment gateway says about this order. The customer may have paid, so look for the payment there',
             self::LowPinStock => 'Few Roblox PINs left, please add more',
             self::SupplierAccessDenied => 'A supplier key is missing or rejected, so nothing of this supplier can be sold',
-            self::LowSupplierBalance => 'Our balance at a supplier is too low, so customers cannot order. Please add money there',
+            self::LowSupplierBalance => 'សមតុល្យនៅអ្នកផ្គត់ផ្គង់មិនគ្រាន់ អតិថិជនទិញមិនបាន សូមបញ្ចូលលុយ / Our balance at a supplier is too low, so customers cannot order. Please add money there',
         };
     }
 }

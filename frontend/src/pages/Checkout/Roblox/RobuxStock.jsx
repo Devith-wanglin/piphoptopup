@@ -3,12 +3,12 @@ import { Badge } from '@/components/ui/badge';
 import km from '../../../locales/km';
 
 /** Without a group address there is no link. */
-export default function RobuxStock({ isInStock, groupUrl }) {
+export default function RobuxStock({ isInStock, isInstant, groupUrl }) {
   if (isInStock) {
     return (
       <Badge variant="success" className="gap-2 px-3 py-1">
         <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-emerald-400" />
-        {km.robux.inStock}
+        {isInstant ? km.robux.inStock : km.liveStock.in_stock}
       </Badge>
     );
   }

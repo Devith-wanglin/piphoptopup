@@ -5,7 +5,7 @@ import DetailList from '../../components/DetailList';
 import useSupplierRefresh from '../../hooks/useSupplierRefresh';
 import kmAdmin from '../../locales/kmAdmin';
 import { formatKhTime } from '../../utils/format';
-import { getStockReason, getStockStatus } from '../../utils/stock';
+import { formatRobux, getStockReason, getStockStatus } from '../../utils/stock';
 import PoolStock from './PoolStock';
 import RefreshResult from './RefreshResult';
 
@@ -15,6 +15,8 @@ const VARIANTS = { HEALTHY: 'success', DEGRADED: 'warning', UNAVAILABLE: 'destru
  * The health of the API of a supplier. The stock below it is something else: a healthy supplier can be sold out.
  */
 export default function HealthCard({ supplier, onChecked }) {
+  // A server without routes only knows Instant Transfer.
+  const pools = supplier.pools ?? (supplier.pool ? [supplier.pool] : []);
   const { isChecking, runs, error, start } = useSupplierRefresh(supplier.code, onChecked);
 
   return (
@@ -31,8 +33,15 @@ export default function HealthCard({ supplier, onChecked }) {
         </div>
       </div>
       <RefreshResult runs={runs} error={error} />
-      {supplier.pool ? (
-        <PoolStock pool={supplier.pool} />
+      {pools.length > 0 ? (
+        <>
+          <div className="space-y-4 divide-y divide-border [&>*+*]:pt-4">
+            {pools.map((pool) => (
+              <PoolStock key={pool.route ?? 'pool'} pool={pool} />
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">{kmAdmin.stock.marketPoolHint(formatRobux(pools[0].low_stock))}</p>
+        </>
       ) : (
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
           {supplier.counts.map(({ status, total }) => (

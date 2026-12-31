@@ -66,6 +66,8 @@ Admin requests also need `Authorization: Bearer <token>` (see Section 5). Reques
 | `ACCOUNT_BANNED` | 422 | Robux: Roblox has closed this account |
 | `ACCOUNT_NOT_ELIGIBLE` | 422 | Robux: the account exists, but Topix cannot deliver to it, or Limblox's quote says it cannot receive Robux now (age check not done) |
 | `ACCOUNT_RECEIVE_LIMIT` | 422 | Robux with Limblox: Roblox's receive limit stops this account from getting more Robux now (`receive_limit_exceeded`) |
+| `GROUP_NOT_ELIGIBLE` | 422 | Robux by Group Payout: this account has not been in a group of a seller for long enough (see 3.4) |
+| `GAMEPASS_NOT_FOUND`, `GAMEPASS_NOT_OWNED`, `GAMEPASS_USED`, `GAMEPASS_NOT_FOR_SALE`, `GAMEPASS_WRONG_PRICE` | 422 | Robux by Gamepass: nobody could buy this gamepass (see 2.3). The customer can repair it and try again |
 | `IDEMPOTENCY_KEY_REUSED` | 409 | This `Idempotency-Key` already belongs to another order: other customer, package, player, zone or payment method (see 2.3). The answer has no data of that order |
 | `CSRF_TOKEN_MISMATCH` | 419 | A page of the shop sent no CSRF token or an old one (see 2.8) |
 | `RATE_LIMITED` | 429 | too many requests |
@@ -194,6 +196,7 @@ Returns active games with their `input_type`, `region_notice` and `delivery_type
       "delivery_types": ["api_direct", "pin_stock"],
       "robux_send": {
         "in_stock": true,
+        "routes": ["instant_transfer", "gamepass"],
         "group_url": "https://t.me/your_group"
       }
     }
@@ -206,7 +209,8 @@ Returns active games with their `input_type`, `region_notice` and `delivery_type
 `robux_send` is only about Robux. The stock of gift cards is separate.
 | Field | Meaning |
 |---|---|
-| `in_stock` | `true` when an active package has a SKU that starts with `robux_viaid:`, and no admin has paused the sale (5.9). It does not look at our balance at the supplier. `POST /api/orders` does |
+| `in_stock` | `true` when Robux by Instant Transfer are on sale: an active package has a SKU that starts with `robux_viaid:`, and no admin has paused the sale (5.9). It does not look at our balance at the supplier. `POST /api/orders` does |
+| `routes` | The routes that customers can choose now, in this order: `instant_transfer`, `group_payout`, `gamepass`. A route is on sale when it has an active package and no admin has stopped it (5.9). A page that does not find this field only offers Instant Transfer |
 | `group_url` | The group where customers read when Robux are back in stock (`ROBLOX_STOCK_GROUP_URL`). `null` when it is not set, and the page then shows no link |
 
 **Checkout form per `input_type`**
@@ -290,7 +294,8 @@ GET /api/packages?game=mlbb
 - `sell_price_khr` = `sell_price_usd × EXCHANGE_RATE` (config), rounded to the nearest 100 riel.
 - `delivery_type` is `pin_stock` for a Roblox gift card and `api_direct` for everything else, Robux included.
 - `payment_methods` is what the customer can choose for the order (2.3). The page selects the first one. `aba_khqr` is only there when ABA PayWay is set up (4.6), and always with the mock.
-- `delivery_time` is an English text that the frontend translates: `5-60 seconds` for Robux Send when Limblox delivers it, `Up to 7 days` for Robux Send on Topix, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU and `ROBLOX_SUPPLIER_DRIVER` decide.
+- `delivery_time` is an English text that the frontend translates: `5-60 seconds` for Robux by Instant Transfer when Limblox delivers it, `A few minutes` for Group Payout, `5-7 days` for Gamepass, `Up to 7 days` for Robux Send on Topix, `1-3 minutes` for everything else from Topix, gift cards in Robux included, else `1-5 seconds`. The SKU and `ROBLOX_SUPPLIER_DRIVER` decide.
+- **Routes of Robux:** the SKU names the route and the amount: `robux_viaid:100` (Instant Transfer), `robux_group:100` (Group Payout, from 100) and `robux_gamepass:100` (Gamepass, from 25). Packages of a route that is not on sale, and packages below the minimum of their route, are not in the list. A gamepass package also has `gamepass_price_robux`: the exact price that the gamepass of the customer must have, because Roblox keeps 30 %.
 - **Robux:** before the customer can pay, the frontend must show the username again. It must also say that the account needs Roblox's one-time age check, and that Roblox limits how many Robux an account can receive: with 2-Step Verification up to 5,000 Robux a day and 10,000 a month, without it 500 a day and 1,000 a month. Before payment the server checks with Limblox that the account can receive this amount; otherwise the customer reads 422 `ACCOUNT_NOT_ELIGIBLE` or `ACCOUNT_RECEIVE_LIMIT`.
 
 ---
@@ -305,7 +310,7 @@ POST /api/orders
 Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
 ```
 - 16 to 64 letters, digits, `-` or `_`. Anything else → 400 `VALIDATION_FAILED`. The frontend makes a new **random** key, for example `crypto.randomUUID()`, for every purchase, and sends the same key when it repeats the request.
-- The same key again, from the same customer (or again from a guest), with the same `package_id`, `player_id`, `zone_id` and `payment_method` → **200** with the same answer as the first time, with the current `status`. There is no second order, and no lookup, gateway or supplier is asked.
+- The same key again, from the same customer (or again from a guest), with the same `package_id`, `player_id`, `zone_id`, `payment_method` and `gamepass_id` → **200** with the same answer as the first time, with the current `status`. There is no second order, and no lookup, gateway or supplier is asked.
 - The same key with anything else → **409** `IDEMPOTENCY_KEY_REUSED`.
 - Treat the key like the `public_token`: whoever has it and knows the player can get the token. Do not log it.
 - Robux: the order keeps the username that the account has now. A repeated request with a previous username is therefore a 409.
@@ -339,6 +344,30 @@ Idempotency-Key: 0b7c2a54-6f0e-4a53-9d0c-2f1f6f3f9f10
   "age_verified": true
 }
 ```
+
+**Request body (Phase 3 — Robux by Gamepass)**
+```json
+{
+  "game": "roblox",
+  "package_id": 60,
+  "player_id": "Builder_KH",
+  "age_verified": true,
+  "gamepass_id": "123456789"
+}
+```
+`gamepass_id` is the number in the address of the gamepass, 1 to 18 digits as a text. Only a package with a `robux_gamepass:` SKU uses it. Before the QR is created, the server asks Roblox (`GET https://apis.roblox.com/game-passes/v1/game-passes/{id}/product-info`, no key, 5 seconds):
+
+| Problem | Answer 422 |
+|---|---|
+| no number, or Roblox does not know it | `GAMEPASS_NOT_FOUND` |
+| it belongs to another account or to a group | `GAMEPASS_NOT_OWNED` |
+| an earlier order with this gamepass was paid. Roblox sells a gamepass only once to each account | `GAMEPASS_USED` |
+| it is not for sale | `GAMEPASS_NOT_FOR_SALE` |
+| its price is not exactly `gamepass_price_robux` (2.2) | `GAMEPASS_WRONG_PRICE` |
+
+When Roblox does not answer: 503 `LOOKUP_UNAVAILABLE`. For Group Payout, an account that no group can pay now gets 422 `GROUP_NOT_ELIGIBLE`: **nobody pays and then waits for days** (owner's decision of 31 December 2026).
+
+Every answer about an order of Robux has two more fields, here and in 2.4 while the order is open: `robux_route`, and `gamepass` (`{ "id": "123456789", "price_robux": 143 }`, or `null`).
 
 **Validation rules (server-side, always re-validated)**
 | Field | Phase 1 | Phase 2 | Phase 3 |
@@ -635,9 +664,16 @@ GET /api/stock/roblox
   "max_order_robux": 5000,
   "status": "in_stock",
   "updated_at": "2026-12-29T03:15:00Z",
-  "is_live": true
+  "is_live": true,
+  "routes": {
+    "instant_transfer": { "available_robux": 14500, "max_order_robux": 5000, "status": "in_stock", "updated_at": "2026-12-29T03:15:00Z", "is_live": true },
+    "group_payout": { "available_robux": 122280, "max_order_robux": 50000, "status": "in_stock", "updated_at": "2026-12-29T03:15:00Z", "is_live": true },
+    "gamepass": { "available_robux": null, "max_order_robux": 14206, "status": "in_stock", "updated_at": "2026-12-29T03:15:00Z", "is_live": true }
+  }
 }
 ```
+- `routes` has the stock of every route, also of those that are not on sale. The other fields are those of Instant Transfer, for older pages.
+- `available_robux` of `gamepass` is always `null`: Limblox does not say how many Robux it has for gamepasses, only the largest order.
 - `status`: `in_stock`, `low_stock` (5,000 Robux or less) or `out_of_stock`.
 - `max_order_robux` is the most that one order can have now, because one seller has to send all of it. A larger package is out of stock, also when `available_robux` would be enough. `null` when it is not known.
 - Everybody can read this answer, so it never says who the supplier is. Only the admin panel does.
@@ -886,6 +922,28 @@ Robux cannot be taken back, so customers must see their own account before they 
 - `ROBLOX_LOOKUP_DRIVER=topix` asks Roblox, and then Topix (`/checkid` with the game `robux_viaid`) about the `username` of the answer. See 7.1.
 - `ROBLOX_LOOKUP_DRIVER=roblox` only asks Roblox. Use it with `ROBLOX_SUPPLIER_DRIVER=limblox`: Limblox then checks the recipient with a quote before the payment. With Topix, an account that Topix refuses is then only noticed after the payment.
 - The numeric Roblox user ID of every Robux Send order is saved in `orders.roblox_user_id`. Limblox delivers by this number, and Limblox refuses the order while `ROBLOX_LOOKUP_DRIVER=mock`, because the mock lookup invents the ID.
+
+### 3.4 Roblox Groups (Phase 3, only for Robux by Group Payout)
+```
+POST /api/roblox/groups
+```
+**Request** `{ "username": "Builder_KH" }`
+**Success 200**
+```json
+{
+  "can_receive": false,
+  "max_robux": 0,
+  "waiting": [{ "name": "Big Studio", "eligible_at": "2027-01-05T20:00:00Z" }],
+  "to_join": [{ "name": "Style Savvy", "url": "https://www.roblox.com/communities/34241253", "wait_days": 14, "eligible_at": "2027-01-14T05:00:00Z" }]
+}
+```
+- Roblox lets a group send Robux only to somebody who has been a member for 3 to 14 days. The page asks this before the customer can choose a package.
+- `max_robux` is the most that one group can send to this account now. `waiting` are groups that the account has joined, with the day when they can pay it. `to_join` has up to 3 groups. `eligible_at` there is the day for somebody who joins now.
+- Groups that are more expensive than the highest price of our Group Payout packages are left out: we could not buy from them, so nobody should wait for them.
+- Everybody can read this answer, so it has no price of the supplier and never says who it is.
+- **Errors:** the same as 3.3, and 503 `DELIVERY_UNAVAILABLE` while this route is not on sale. A problem with the question is 503 `LOOKUP_UNAVAILABLE` and never `can_receive: false`.
+- Limits: 10 requests / minute / IP, and 40 questions per minute for all customers together, because Limblox counts them together with those about paid orders. The answer about an account is kept for 1 minute.
+- In mock mode nobody is asked: names that start with `new` are in no group, names that start with `wait` still have to wait.
 
 ---
 
@@ -1655,7 +1713,50 @@ POST /admin/roblox/pins
 ```
 - `skipped`: codes that were ever added before, used ones included. Dashes and letter case do not matter.
 
-### 5.9 Pause the Sale of Robux
+### 5.9 Routes of Robux
+```
+GET /admin/roblox/routes
+```
+**Success 200** (one entry for each route, always in this order, shortened)
+```json
+{
+  "data": [
+    {
+      "route": "gamepass",
+      "name": "Gamepass",
+      "is_paused": true,
+      "min_robux": 25,
+      "packages": { "total": 12, "active": 12 },
+      "status": "IN_STOCK",
+      "quantity": null,
+      "max_per_order": 14206,
+      "cost_usd": "8.5700",
+      "observed_at": "2026-12-31T05:00:00Z",
+      "is_stale": false
+    }
+  ]
+}
+```
+`cost_usd` is about what 1,000 Robux cost us: the lowest price for Instant Transfer, the price of the groups that have most of the stock for Group Payout (a customer cannot choose the group), and a quote for 1,000 Robux for Gamepass.
+
+```
+PATCH /admin/roblox/routes/{route}
+```
+**Request** `{ "is_paused": false }`. **Success 200:** the list from above. The packages stay as they are, but when all packages of the route are inactive, a start switches all of them on. Orders that exist already are still delivered. `group_payout` and `gamepass` are stopped after the migration. `instant_transfer` is the same switch as `PATCH /admin/roblox/robux` below.
+
+```
+POST /admin/roblox/routes/{route}/prices
+```
+**Request** `{ "markup_percent": "10" }`, from 0 to 200 with up to 2 decimals.
+**Success 200** `{ "data": { "created": 8, "updated": 0, "without_price": [20000], "routes": [ ... ] } }`
+- Every package of the route gets the price that Limblox asks now as `cost_price`, and this price plus the markup, rounded up to cents, as `sell_price`. Other routes do not change.
+- A route without packages gets them, with the amounts of Instant Transfer from the minimum of the route. Their mappings are verified, because the SKU was made from the route.
+- `without_price` are amounts that nobody can send now. Their old price stays.
+- One question to Limblox, for Gamepass one for each package. Limit: 3 requests / minute.
+- **Errors:** 400 `VALIDATION_FAILED`, 404 for an unknown route, 503 `SUPPLIER_CHECK_UNAVAILABLE` when Limblox does not answer. Then nothing has changed.
+- `admin_audit_logs` keeps `robux_route.paused` and `robux_route.prices_set`.
+
+**Pause Instant Transfer** (the older address)
 ```
 PATCH /admin/roblox/robux
 ```
@@ -1688,6 +1789,7 @@ GET /admin/suppliers
     {
       "code": "limblox",
       "name": "LimbLox",
+      "balance": { "balance_usd": "9.93", "checked_at": "2026-12-31T05:00:00Z", "low_balance_usd": "5.00", "is_low": false },
       "capabilities": [
         { "name": "stock_quantity", "status": "verified", "evidence": "GET /instant/stock, a pool that all customers share. Documentation only, no real answer yet" }
       ],
@@ -1701,6 +1803,13 @@ GET /admin/suppliers
 }
 ```
 - `capabilities` always has the same 12 names. `status` is `verified`, `not_supported`, `unknown` or `not_tested`. The list is part of the code (`SupplierCapabilities`), and no request asks a supplier.
+
+- `balance` is our money there from the last check. `balance_usd` and `checked_at` are `null` before the first one.
+
+```
+PATCH /admin/suppliers/{code}
+```
+**Request** `{ "low_balance_usd": "5.00" }`: below this amount the admin gets an alert (5.12). **Success 200:** the new `balance`. **Errors:** 400 `VALIDATION_FAILED`, 404 `SUPPLIER_NOT_FOUND`. The new limit counts at once. When a lower limit ends an alert, no message says that the money is back.
 
 ```
 GET /admin/inventory/mappings?supplier=limblox&state=unverified&game=roblox&page=1&per_page=20
@@ -1802,16 +1911,19 @@ GET /admin/inventory/summary
           "attempted_at": "2026-12-28T12:00:00Z",
           "is_stale": false,
           "low_stock": 5000,
-          "group_payout_robux": 122426
-        }
+          "route": "instant_transfer",
+          "name": "Instant Transfer",
+          "is_paused": false
+        },
+        "pools": [ ... ]
       }
     ]
   }
 }
 ```
-- `pool.group_payout_robux` are the Robux of Limblox for Group payout (`GET /stock` there), or `null` when they are not known. **We do not sell them:** Roblox pays only a recipient who has been in the group of the seller for 3 to 14 days. https://limblox.com/live adds them to its total, so its number is larger than ours. A problem with this question never fails a stock check.
+- `pools` has the stock of the three routes of Robux in the shape of `pool`, also before there is a package. `pool` is Instant Transfer. `quantity` of `gamepass` is always `null`. Topix has no pools. https://limblox.com/live shows the sum of all routes.
 - `is_automatic` is `INVENTORY_SYNC_ENABLED` of the server. `pool` is `null` for Topix. For Topix, `counts` has one entry for each status.
-- `cost_usd` of a pool is the price of 1,000 Robux (`lowestRateUsdPer1k`), because every package takes another amount.
+- `cost_usd` of a pool is about the price of 1,000 Robux, because every package takes another amount, see 5.9.
 
 ```
 GET /admin/inventory/items?q=&supplier=&game=&status=&freshness=fresh|stale&page=1&per_page=20
@@ -1843,11 +1955,11 @@ GET /admin/suppliers/{code}/runs?ids[]=1&ids[]=2
 ```
 POST /admin/suppliers/{code}/refresh
 ```
-**Success 202** `{ "data": [ { "id": 1, "scope": "mlbb", "status": "queued", "is_manual": true, ... } ] }`. Topix has four runs (one for each price list), LimbLox one. The work runs on the `low` queue, so paid orders go first. A result arrives through `GET /admin/suppliers/{code}/runs`.
+**Success 202** `{ "data": [ { "id": 1, "scope": "mlbb", "status": "queued", "is_manual": true, ... } ] }`. Topix has four runs (one for each price list), LimbLox three (one for each route). The work runs on the `low` queue, so paid orders go first. A result arrives through `GET /admin/suppliers/{code}/runs`.
 **Errors:** 404 `SUPPLIER_NOT_FOUND`, 409 `SYNC_IN_PROGRESS` while a check of this supplier is open, 429 `RATE_LIMITED` (once per minute and supplier, for all admins together).
 - The same rules as the scheduler: no key → skipped (`not_configured`); the supplier asked us to wait → skipped (`supplier_asked_to_wait`); Topix with 12 or fewer of its 20 questions left in the minute → skipped (`rate_budget`), so that the polling of paid orders keeps its share.
 - A run that was queued or running for more than 5 minutes is given up (`interrupted`) and can no longer change anything.
-- **The scheduler** dispatches these jobs when `INVENTORY_SYNC_ENABLED=true`: one price list of Topix per minute, each every 30 minutes; the LimbLox pool every minute. After a failure the wait doubles (Topix from 5 to 30 minutes, LimbLox from 1 to 15), and a rejected key is tried once an hour. The scheduler only queues jobs.
+- **The scheduler** dispatches these jobs when `INVENTORY_SYNC_ENABLED=true`: one price list of Topix per minute, each every 30 minutes; the three routes of LimbLox every minute, as jobs of their own. After a failure the wait doubles (Topix from 5 to 30 minutes, LimbLox from 1 to 15), and a rejected key is tried once an hour. The scheduler only queues jobs.
 
 ### 5.12 Alerts
 Durable alerts for the admin panel and Telegram. **The database alert is the source of truth:** Telegram is a second channel, and a failed or lost Telegram message never removes the alert. Resolving an alert never changes an order, a payment or a supplier delivery.
@@ -1858,10 +1970,14 @@ Durable alerts for the admin panel and Telegram. **The database alert is the sou
 | `out_of_stock` | `HIGH` | A fresh pool of LimbLox cannot fill any order, or a product of Topix is missing from a fresh price list |
 | `stock_restored` | `LOW` | The product or the pool that had an open stock alert is available again |
 | `supplier_degraded` | `HIGH` | One price list of Topix fails, or fewer than 3 LimbLox checks fail in a row |
-| `supplier_unavailable` | `CRITICAL` | 3 failed checks in a row, or a rejected key |
+| `supplier_unavailable` | `CRITICAL` | 3 failed checks in a row (for LimbLox, of every route), or a rejected key |
 | `supplier_recovered` | `LOW` | A supplier that was degraded or unavailable works again |
 | `sync_failure` | `MEDIUM` | A stock check of one price list fails. Resolves itself when the same price list succeeds |
 | `order_stuck` | `CRITICAL` | An order is `paid` or `processing` longer than `INVENTORY_STUCK_ORDER_MINUTES` (default 25). Resolves itself when the order leaves those statuses |
+| `low_balance` | `HIGH` | Our balance at Topix or LimbLox is below its limit (5.10). Sent again after 6 hours, at once when it has lost 1 USD more since the last message, and at once when it falls below 1 USD |
+| `balance_restored` | `LOW` | The balance is at or above the limit again. Sent once |
+
+**Balances** are read every 5 minutes, after every order at the supplier, and when a customer wants a package that costs more than we have there. The last case also sends `low_supplier_balance` at once, at most once per hour. The messages about a balance are in Khmer and English. The time of the last message is in the database and not in Redis, so a cleared cache sends nothing twice. A stopped route of Robux opens no stock alert.
 
 Statuses: `OPEN`, `ACKNOWLEDGED`, `RESOLVED`, `SUPPRESSED` (reserved). **One active alert per problem at a time** (`open_key`, unique in the database): repeated unchanged observations update the same alert (`last_seen_at`), and a reminder is sent at most once per `INVENTORY_ALERT_COOLDOWN_MINUTES` (default 60). Information alerts (`stock_restored`, `supplier_recovered`) are not reminded. The stock alert of a product stays open during a failed check (`API_ERROR`); it is not turned into anything else.
 
@@ -1899,7 +2015,7 @@ GET /admin/alerts?status=&severity=&type=&supplier=&package_id=&q=&from=&to=&pag
 ```
 GET /admin/alerts/summary
 ```
-**Success 200:** `{ "data": { "open": 2, "acknowledged": 1, "critical_open": 1 } }`. `open` is the count of `OPEN` alerts (not yet acknowledged), `critical_open` of `OPEN` alerts with severity `CRITICAL`.
+**Success 200:** `{ "data": { "open": 2, "acknowledged": 1, "critical_open": 1, "low_balances": [ { "code": "topix", "name": "Topix", "balance_usd": "4.12", "low_balance_usd": "5.00" } ] } }`. `low_balances` are the suppliers whose balance is below the limit, for the warning on every page. `open` is the count of `OPEN` alerts (not yet acknowledged), `critical_open` of `OPEN` alerts with severity `CRITICAL`.
 
 ```
 GET /admin/alerts/{id}
@@ -2183,6 +2299,7 @@ Environment variables per collection:
 | `INVENTORY_GUARD` | `off` (default), `log`, `enforce` | Customer out-of-stock protection (7.1): `off` does nothing, `log` only writes `inventory.guard` to the log, `enforce` blocks before the QR is created and before an order is sent to a supplier |
 | `INVENTORY_ALERT_COOLDOWN_MINUTES` | a number, default `60` | An open alert that is seen again sends no new Telegram message before these minutes have passed |
 | `INVENTORY_STUCK_ORDER_MINUTES` | a number, default `25` | A `paid` or `processing` order that waits longer opens an `order_stuck` alert |
+| `TOPIX_LOW_BALANCE_THRESHOLD`, `LIMBLOX_LOW_BALANCE_THRESHOLD` | USD, default `5.00` | Below this balance the admin gets an alert (5.12). A limit that was saved in the admin panel counts instead (5.10) |
 | `INVENTORY_ROUTING_ENABLED` | `true`, `false` (default) | Manual-first supplier routing (5.14). Keep `false` until the owner has confirmed 2FA in production; the API answers 403 `ROUTING_DISABLED` while it is off |
 | `ROBLOX_SUPPLIER_DRIVER` | empty, `topix`, `limblox`, `mock` | Who sends Robux Send (the SKU `robux_viaid:<amount>`). Empty (the default) means the same as `SUPPLIER_DRIVER`. `mock` delivers nothing and is refused in production. Gift cards in Robux always come from Topix |
 | `SUPPLIER_DRIVER` | `mock`, `topix`, `smileone`, `nexus` | Who delivers the top-ups: MLBB and Free Fire, and Robux Send when `ROBLOX_SUPPLIER_DRIVER` is empty. `topix` delivers MLBB, Free Fire and Robux. `smileone` and `nexus` only deliver MLBB, and refuse the rest. Gift cards in Robux always come from Topix |
@@ -2214,16 +2331,17 @@ Environment variables per collection:
 - Limblox gets its own idempotency key, a UUID v4, saved in `orders.fulfillment_request_ref` before the first request. Every try sends the same key and the same body. The order is sent to Limblox only; it never falls back to Topix, so it can never be bought twice.
 - While The Nexus, FazerCards or Limblox is still delivering, the app asks again for up to 20 minutes. Topix reports the result by itself (4.3).
 
-**Limblox (Robux Send only, Instant Transfer)**
-- Limblox delivers only Robux Send (`robux_viaid:<amount>`), and only when `ROBLOX_SUPPLIER_DRIVER=limblox`. It needs `ROBLOX_LOOKUP_DRIVER=roblox`: the mock lookup invents user IDs, and Topix would still decide which accounts may buy.
+**Limblox (Robux by three routes)**
+- Limblox delivers only Robux: `robux_viaid:<amount>` by Instant Transfer, `robux_group:<amount>` by Group Payout and `robux_gamepass:<amount>` by Gamepass (`RobuxRoute`). An order never changes to another route. It delivers only when `ROBLOX_SUPPLIER_DRIVER=limblox`. It needs `ROBLOX_LOOKUP_DRIVER=roblox`: the mock lookup invents user IDs, and Topix would still decide which accounts may buy.
 - **There is no way to test with the real balance for free.** A sandbox key (`lmbx_test_…`) answers with invented successful orders and saves nothing. The app refuses it in production and everywhere while `BAKONG_DRIVER` is not `mock`. A live key is refused for an order that the mock payment driver marked as paid, and while `ROBLOX_LOOKUP_DRIVER=mock`.
 - Before the customer sees the QR: the balance and the remaining daily budget of the key (`GET /balance`, kept for 1 minute) must cover the sell price of the package, and `GET /instant/quote` for this user ID and amount must answer `buyable` with a price not above our sell price. `not_eligible` gives 422 `ACCOUNT_NOT_ELIGIBLE` when the age check is not done, and 422 `ACCOUNT_RECEIVE_LIMIT` when Roblox's receive limit has been reached. `unavailable` (`no_stock`, `above_maximum`, `below_minimum`, `checkout_unavailable`) and every other problem give 503 `DELIVERY_UNAVAILABLE`. A low balance alerts the admin at most once per hour. A quote is free and not held.
-- The order is `POST /orders/smart` with `allowedRoutes: ["instant"]`, `externalId` = our `order_number`, and `maxRatePer1k` = `amount_usd` of the order divided by the Robux and multiplied by 1,000. So the app never pays more than the customer paid. `robloxUserId` is `orders.roblox_user_id`, the numeric ID saved when the order was created. An order without this ID goes to `manual_review` and is never sent.
+- The other two routes are the same with another quote: `GET /quote` for Group Payout (`not_eligible` gives 422 `GROUP_NOT_ELIGIBLE`) and `GET /gamepass/quote` for Gamepass. When the quote names another `gamepassPriceRobux` than we told the customer, nobody can pay (503 `SUPPLIER_CHECK_UNAVAILABLE`, reported in the log).
+- The order is `POST /orders/smart` with one route in `allowedRoutes` (`instant`, `group` or `gamepass`, the last one with `gamepassId`), `externalId` = our `order_number`, and `maxRatePer1k` = `amount_usd` of the order divided by the Robux and multiplied by 1,000. So the app never pays more than the customer paid. `robloxUserId` is `orders.roblox_user_id`, the numeric ID saved when the order was created. An order without this ID goes to `manual_review` and is never sent.
 - The status always comes from `GET /orders/{id}`, never from the answer to the purchase. `awaiting_payment` is the transfer in progress: the job asks again after 60 seconds (then 60, 60, 120, 300, 300, 300 seconds). `completed` completes the order with the short `reference` as `supplier_ref` and the real `priceUsd` as the cost of the try.
-- `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Instant Transfer failures are refunded to our Limblox balance automatically, never to the customer. An admin delivers in another way or pays the customer back.
+- `failed` goes to `manual_review` as `supplier_failed`; the order keeps the Limblox ID in `fulfillment_ref`, and the error says `failureReason` and `refundState`. Failures of Instant Transfer and Gamepass are refunded to our Limblox balance automatically, never to the customer. **The money of a failed Group Payout must be claimed within 30 days:** the error has the link. An admin delivers in another way or pays the customer back.
 - `payout_uncertain`, `awaiting_eligibility`, `expired`, `under_paid` and unknown statuses: the job keeps asking, then the order goes to `manual_review` as `delivery_unclear`. Never place a replacement order. An admin checks the order at Limblox first.
 - `409 OrderInProgress` and `429 RateLimited` make the job wait and send the same request with the same key. No answer, `5xx`: the same request again with the same key, three tries in all, then `manual_review` as `delivery_unclear`. `409 IdempotencyConflict`, `409 ResourceConflict` and every `_tag` that we do not know are always `delivery_unclear`. `408`, `425` and every other `4xx` that is not named here count as no answer, whatever their `_tag` says. A clear refusal (`400 InvalidInput`, `402 InsufficientBalance`, `404 RecipientNotFound`, `409 PriceAboveMaxRate`, `409 NoEligibleRoute`, `422 OrderRefused`, `404 OrderNotFound`, `404 ResourceNotFound`) goes to `manual_review` as `supplier_failed` on the first try; after an earlier try without an answer it stays `delivery_unclear`. `401` and `403` are such a refusal with any answer, also one that is not readable, and they also alert the admin.
-- `GET /instant/stock` says how many Robux LimbLox can send now (`LimbloxService::instantStock()`). This is the pool of all its customers and not reserved for us. **Nothing in the app calls it yet**, and no real answer has been seen.
+- `LimbloxService::stock()` says how many Robux LimbLox can send by a route now: `GET /instant/stock`, `GET /stock` for Group Payout, and for Gamepass a quote for 10,000,000 Robux, whose answer names the largest order (`maxRobux`). This is the stock of all its customers and not reserved for us. All three were read with the real account on 30 December 2026.
 - Limblox refuses every request with an `Origin` header (`403`). The shared client adds that header only for Topix.
 - To test a key, one read-only line: `curl -s -H "Authorization: Bearer $LIMBLOX_API_KEY" https://limblox.com/api/v1/balance`. The same line with `/instant/stock` shows the stock.
 
@@ -2437,6 +2555,7 @@ sequenceDiagram
 | v1.18 | 2026-12-30 | 3 | ABA Pay goes directly to ABA PayWay instead of AnajakPay (4.6). New field `payment.deeplink_url` in `POST /api/orders` and the order status (2.3, 2.4), `null` when there is no link. New `POST /api/webhooks/payway`, without a signature. Settings `ABA_DRIVER` and `PAYWAY_*` replace `ANAJAKPAY_ABA_*`. Orders that were paid in the sandbox of PayWay never reach a real supplier or our PIN stock. An open ABA Pay order from before this version has a QR of AnajakPay and is not found at PayWay |
 | v1.19 | 2026-12-30 | 3 | A payment of AnajakPay or PayWay that is found more than 15 minutes after `expires_at` goes to `manual_review` as `late_payment` and is not delivered automatically (4.2). `POST /api/webhooks/payway` answers 503 while ABA Pay is off (4.6). For a shop on another subdomain than the API: the setting `SESSION_DOMAIN`, and pages may read the headers `Date` and `Retry-After` (2.8) |
 | v1.20 | 2026-12-31 | 3 | `max_order_robux` in `GET /api/stock/roblox` (2.7), and `pool.group_payout_robux` in `GET /admin/inventory/summary`. The shop asks for the stock every 2 minutes and the admin panel every minute. An empty Instant pool closes the Robux form before the customer enters a name |
+| v1.21 | 2026-12-31 | 3 | Robux by Group Payout and Gamepass next to Instant Transfer: SKUs `robux_group:` and `robux_gamepass:`, `robux_send.routes` (2.1), `gamepass_price_robux` (2.2), `gamepass_id`, `robux_route` and `gamepass` (2.3), `POST /api/roblox/groups` (3.4), `routes` in `GET /api/stock/roblox` (2.7), and six error codes. Admin: routes with prices (5.9), `pools` instead of `pool.group_payout_robux` (5.11), balances of the suppliers with alerts (5.10, 5.12). Migration `2026_12_31_100000` |
 
 ---
 

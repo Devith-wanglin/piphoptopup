@@ -10,6 +10,7 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Models\PackageSupplierMapping;
 use App\Models\PinCode;
+use App\Models\SupplierProduct;
 use App\Models\User;
 use App\Services\Inventory\StockSyncService;
 use Database\Seeders\DatabaseSeeder;
@@ -17,7 +18,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
 use Illuminate\Log\Events\MessageLogged;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -258,7 +258,7 @@ class SellabilityGuardTest extends TestCase
         $check = fn (): array => $this->app->make(StockSyncService::class)->refresh('limblox', User::where('role', 'admin')->value('id'));
 
         $check();
-        $this->assertSame(122426, Cache::get(StockSyncService::GROUP_STOCK_KEY));
+        $this->assertSame(122426, SupplierProduct::where('product_code', 'group_payout')->sole()->quantity);
         $this->order($package, 'roblox')->assertStatus(409)->assertExactJson(json_decode(self::OUT_OF_STOCK, true));
         $this->assertSame(0, Order::count());
 

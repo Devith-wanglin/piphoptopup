@@ -27,6 +27,12 @@ return [
     // In Robux, of the pool that all customers of LimbLox share. This is our largest package.
     'limblox_low_stock' => 5000,
 
+    // In USD. When our balance at a supplier is lower, the admin gets an alert. The admin panel can change both.
+    'low_balance_usd' => [
+        'topix' => (float) env('TOPIX_LOW_BALANCE_THRESHOLD', 5),
+        'limblox' => (float) env('LIMBLOX_LOW_BALANCE_THRESHOLD', 5),
+    ],
+
     // Of the 20 questions per minute that Topix allows, these stay for open orders and for customers who are ordering.
     'topix_reserved_questions' => 12,
 

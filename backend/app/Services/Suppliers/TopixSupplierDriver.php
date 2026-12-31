@@ -4,19 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services\Suppliers;
 
-use App\Enums\AdminAlert;
 use App\Enums\TopixOrderStatus;
 use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierCheckUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Interfaces\SupplierInterface;
-use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\Package;
+use App\Services\Inventory\SupplierBalanceService;
 use App\Services\Payment\BakongService;
 use App\Services\Supplier\SupplierClient;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -32,6 +30,7 @@ class TopixSupplierDriver implements SupplierInterface
         private readonly SupplierClient $client,
         private readonly TopixService $topix,
         private readonly TopixCatalog $catalog,
+        private readonly SupplierBalanceService $balances,
     ) {}
 
     public function assertCanDeliver(Package $package): void
@@ -145,8 +144,6 @@ class TopixSupplierDriver implements SupplierInterface
     }
 
     /**
-     * At most one alert per hour, because every customer runs into the same problem.
-     *
      * @throws SupplierException
      */
     private function assertBalance(float $price): void
@@ -156,13 +153,8 @@ class TopixSupplierDriver implements SupplierInterface
         if ($balance >= $price) {
             return;
         }
-        if (Cache::add('topix.low_balance', true, now()->addHour())) {
-            NotifyAdminJob::dispatch(AdminAlert::LowSupplierBalance, [
-                'supplier' => TopixService::SUPPLIER,
-                'balance' => "{$balance} USD",
-                'needed' => "{$price} USD",
-            ]);
-        }
+
+        $this->balances->reportTooLow(TopixService::SUPPLIER, (string) $balance, $price);
 
         throw new PermanentSupplierException("UNKNOWN: our balance at Topix is {$balance} USD, but {$price} USD are needed.");
     }

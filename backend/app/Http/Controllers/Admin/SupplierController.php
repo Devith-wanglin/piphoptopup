@@ -8,6 +8,8 @@ use App\Enums\MappingState;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListMappingsRequest;
 use App\Http\Requests\Admin\UpdateMappingRequest;
+use App\Http\Requests\Admin\UpdateSupplierRequest;
+use App\Services\Inventory\SupplierBalanceService;
 use App\Services\Inventory\SupplierMappingService;
 use Illuminate\Http\JsonResponse;
 
@@ -16,6 +18,11 @@ class SupplierController extends Controller
     public function index(SupplierMappingService $service): JsonResponse
     {
         return response()->json(['data' => $service->suppliers()], 200);
+    }
+
+    public function update(UpdateSupplierRequest $request, string $code, SupplierBalanceService $balances): JsonResponse
+    {
+        return response()->json(['data' => $balances->setLimit($code, (string) $request->validated('low_balance_usd'), $request->user()->id)], 200);
     }
 
     public function mappings(ListMappingsRequest $request, SupplierMappingService $service): JsonResponse

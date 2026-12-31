@@ -11,8 +11,9 @@ import AccountCard from './AccountCard';
 
 /**
  * Finds the account of a username. `id` is for the field, whose label is outside. `children` come below the field.
+ * `isInstant` says that only adults with a checked age can get these Robux.
  */
-export default function AccountCheck({ id, lookup, children }) {
+export default function AccountCheck({ id, lookup, isInstant = true, children }) {
   const { username, account, isUsernameWrong, error, isChecking, changeUsername, check } = lookup;
   const accountRef = useRef(null);
   const hasAsked = useRef(false);
@@ -71,7 +72,7 @@ export default function AccountCheck({ id, lookup, children }) {
       </form>
       {error && <ErrorAlert error={error} />}
       {children}
-      {account && <AccountCard ref={accountRef} account={account} />}
+      {account && <AccountCard ref={accountRef} account={account} isInstant={isInstant} />}
     </>
   );
 }

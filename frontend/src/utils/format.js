@@ -24,4 +24,7 @@ const toKhIsoString = (milliseconds) => new Date(milliseconds + KH_OFFSET_MS).to
 export const formatKhTime = (timestamp) =>
   timestamp ? toKhIsoString(Date.parse(timestamp)).slice(0, 16).replace('T', ' ') : null;
 
+/** Only the day, for example "2025-01-01". */
+export const formatKhDate = (timestamp) => formatKhTime(timestamp).slice(0, 10);
+
 export const getKhToday = () => toKhIsoString(Date.now()).slice(0, 10);

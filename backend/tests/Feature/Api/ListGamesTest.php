@@ -45,7 +45,7 @@ class ListGamesTest extends TestCase
                         'region_notice' => 'Gift card code. You redeem it yourself at roblox.com/redeem',
                         'is_active' => true,
                         'delivery_types' => [],
-                        'robux_send' => ['in_stock' => false, 'group_url' => null],
+                        'robux_send' => ['in_stock' => false, 'routes' => [], 'group_url' => null],
                     ],
                 ],
             ]);
@@ -87,7 +87,7 @@ class ListGamesTest extends TestCase
         ]);
         $assertStock = fn (bool $inStock) => $this->getJson('/api/games')->assertJsonPath(
             'games.2.robux_send',
-            ['in_stock' => $inStock, 'group_url' => 'https://t.me/robux_stock'],
+            ['in_stock' => $inStock, 'routes' => $inStock ? ['instant_transfer'] : [], 'group_url' => 'https://t.me/robux_stock'],
         );
 
         // Gift cards are on sale, but they are not Robux.

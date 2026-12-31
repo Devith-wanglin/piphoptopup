@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Supplier;
 
+use App\Enums\RobuxRoute;
 use App\Exceptions\AccountNotEligibleException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\OutOfStockException;
@@ -167,13 +168,13 @@ class SmileOneService implements SupplierInterface
     }
 
     /**
-     * Who delivers a package: ROBLOX_SUPPLIER_DRIVER for Robux Send when it is set, SUPPLIER_DRIVER for everything else.
+     * Who delivers a package: ROBLOX_SUPPLIER_DRIVER for Robux by any route when it is set, SUPPLIER_DRIVER for everything else.
      * Both fulfill() and driverFor() use it, so the name saved with an order and its driver always agree. The fallback
      * is read here and not in the config file, because tests change the global supplier at run time.
      */
     public function supplierNameFor(Package $package): string
     {
-        if ($package->game?->slug === Game::ROBLOX && TopixCatalog::isRobux($package->primary_sku)) {
+        if ($package->game?->slug === Game::ROBLOX && RobuxRoute::ofSku($package->primary_sku) !== null) {
             $roblox = (string) config('services.roblox.supplier_driver');
 
             if ($roblox !== '') {

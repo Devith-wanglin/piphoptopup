@@ -7,6 +7,7 @@ namespace Tests\Support;
 use App\Enums\AdminAlert;
 use App\Enums\OrderNotification;
 use App\Enums\OrderStatus;
+use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\FulfillOrderJob;
 use App\Jobs\NotifyAdminJob;
 use App\Jobs\SendOrderTelegramNotificationJob;
@@ -74,7 +75,7 @@ trait RunsDeliveries
         $callback();
 
         config(['queue.default' => $connection]);
-        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class]);
+        Bus::fake([NotifyAdminJob::class, SendOrderTelegramNotificationJob::class, CheckSupplierBalanceJob::class]);
     }
 
     private function workOnce(string $queue): void

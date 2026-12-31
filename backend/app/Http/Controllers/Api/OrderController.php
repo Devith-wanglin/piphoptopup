@@ -26,6 +26,7 @@ class OrderController extends Controller
             $request->user()?->id,
             $request->validated('idempotency_key'),
             PaymentMethod::from($request->validated('payment_method', PaymentMethod::BakongKhqr->value)),
+            $request->validated('gamepass_id'),
         );
 
         return response()->json($result['order'], $result['created'] ? 201 : 200);

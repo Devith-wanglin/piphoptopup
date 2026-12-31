@@ -4,21 +4,23 @@ declare(strict_types=1);
 
 namespace App\Services\Inventory;
 
+use App\Enums\RobuxRoute;
 use App\Enums\StockStatus;
-use App\Enums\SupplierHealth;
 use App\Enums\SyncRunStatus;
+use App\Models\Game;
 use App\Models\PackageSupplierMapping;
 use App\Models\StockObservation;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Models\SupplierSyncRun;
+use App\Services\Alerts\SupplierHealthEvaluator;
+use App\Services\Roblox\RobuxRouteService;
+use App\Services\Suppliers\LimbloxService;
 use App\Support\BusinessDay;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\Cache;
 
 /**
  * Reads what StockSyncService has saved, for the admin panel. It never asks a supplier.
@@ -28,14 +30,14 @@ class StockMonitorService
     private const int DEFAULT_PER_PAGE = 20;
 
     /**
-     * So many failed checks in a row mean that the API is down, and not only slow for a moment.
-     */
-    private const int FAILURES_UNTIL_UNAVAILABLE = 3;
-
-    /**
      * How many hours one bar of the chart has.
      */
     private const array RANGES = ['24h' => ['hours' => 24, 'bucket' => 1], '7d' => ['hours' => 168, 'bucket' => 6]];
+
+    public function __construct(
+        private readonly SupplierHealthEvaluator $health,
+        private readonly RobuxRouteService $routes,
+    ) {}
 
     /**
      * @return array<string, mixed>
@@ -139,7 +141,7 @@ class StockMonitorService
      */
     private function poolTrend(CarbonImmutable $from): array
     {
-        $pool = SupplierProduct::where('is_shared_pool', true)->whereHas('mappings')->first();
+        $pool = SupplierProduct::where('is_shared_pool', true)->where('product_code', RobuxRoute::Instant)->first();
 
         if ($pool === null) {
             return [];
@@ -210,12 +212,12 @@ class StockMonitorService
             ->get();
         $last = $checks->first();
         $lastSuccess = SupplierSyncRun::whereBelongsTo($supplier)->where('status', SyncRunStatus::Succeeded)->latest('id')->first();
-        $pool = $products->firstWhere('is_shared_pool', true);
+        $pools = $supplier->code === LimbloxService::SUPPLIER ? $this->pools() : [];
 
         return [
             'code' => $supplier->code,
             'name' => $supplier->name,
-            'health' => $this->healthOf($supplier->code, $checks)->value,
+            'health' => $this->health->evaluate($supplier->code, $checks)->value,
             'last_error' => $last?->status === SyncRunStatus::Failed ? $last->error_category : null,
             'last_attempt_at' => $last?->finished_at->toIso8601ZuluString(),
             'last_success_at' => $lastSuccess?->finished_at->toIso8601ZuluString(),
@@ -227,47 +229,30 @@ class StockMonitorService
                 'total' => $products->where('stock_status', $status)->count(),
             ], StockStatus::cases()),
             'stale' => $products->filter(fn (SupplierProduct $product): bool => $this->isStale($supplier->code, $product->observed_at))->count(),
-            'pool' => $pool === null ? null : [
-                ...$this->stock($pool, $supplier->code),
-                'low_stock' => config('inventory.limblox_low_stock'),
-                'group_payout_robux' => $this->groupStock(),
-            ],
+            // Instant Transfer, for a page that was opened before there were other routes.
+            'pool' => $pools[0] ?? null,
+            'pools' => $pools,
         ];
     }
 
     /**
-     * @return int|null null when it is not known. Redis gives a number back as a text
+     * The stock that all customers of LimbLox share, for every route of Robux. `cost_usd` is the price of 1,000 Robux.
+     *
+     * @return list<array<string, mixed>>
      */
-    private function groupStock(): ?int
+    public function pools(): array
     {
-        $robux = Cache::get(StockSyncService::GROUP_STOCK_KEY);
+        $products = SupplierProduct::where('is_shared_pool', true)->get()->keyBy('product_code');
+        $roblox = Game::where('slug', Game::ROBLOX)->first();
+        $paused = $roblox === null ? RobuxRoute::cases() : $this->routes->paused($roblox);
 
-        return $robux === null ? null : (int) $robux;
-    }
-
-    /**
-     * @param  Collection<int, SupplierSyncRun>  $checks  newest first
-     */
-    private function healthOf(string $code, Collection $checks): SupplierHealth
-    {
-        $last = $checks->first();
-
-        // Nobody has asked for a long time, so an old answer proves nothing. After a failure, up to an hour can pass until
-        // the next question, and the supplier must not look better in the meantime.
-        $minutes = $this->freshMinutes($code) + ($last?->status === SyncRunStatus::Failed ? 60 : 0);
-
-        if ($last === null || $last->finished_at < now()->subMinutes($minutes)) {
-            return SupplierHealth::Unknown;
-        }
-
-        $failures = $checks->takeUntil(fn (SupplierSyncRun $run): bool => $run->status === SyncRunStatus::Succeeded)->count();
-
-        if ($failures >= self::FAILURES_UNTIL_UNAVAILABLE || $last->error_category === 'rejected_key') {
-            return SupplierHealth::Unavailable;
-        }
-
-        // One of the price lists can fail while the others work.
-        return $checks->unique('scope')->contains('status', SyncRunStatus::Failed) ? SupplierHealth::Degraded : SupplierHealth::Healthy;
+        return array_map(fn (RobuxRoute $route): array => [
+            'route' => $route->value,
+            'name' => $route->label(),
+            'is_paused' => in_array($route, $paused, true),
+            ...$this->stock($products->get($route->value) ?? new SupplierProduct(['stock_status' => StockStatus::Unknown]), LimbloxService::SUPPLIER),
+            'low_stock' => config('inventory.limblox_low_stock'),
+        ], RobuxRoute::cases());
     }
 
     /**

@@ -11,6 +11,7 @@ use App\Http\Controllers\Admin\OrderRoutingController;
 use App\Http\Controllers\Admin\PackageController as AdminPackageController;
 use App\Http\Controllers\Admin\ReportController as AdminReportController;
 use App\Http\Controllers\Admin\RobloxPinController as AdminRobloxPinController;
+use App\Http\Controllers\Admin\RobuxRouteController as AdminRobuxRouteController;
 use App\Http\Controllers\Admin\SupplierController as AdminSupplierController;
 use App\Http\Controllers\Api\AnajakPayWebhookController;
 use App\Http\Controllers\Api\CustomerAuthController;
@@ -42,6 +43,7 @@ Route::get('/stock/roblox', LiveStockController::class)->middleware('throttle:30
 Route::post('/mlbb/lookup', [MlbbController::class, 'lookup'])->middleware('throttle:20,1,mlbb-lookup');
 Route::post('/freefire/lookup', [FreeFireController::class, 'lookup'])->middleware('throttle:20,1,freefire-lookup');
 Route::post('/roblox/lookup', [RobloxController::class, 'lookup'])->middleware('throttle:20,1,roblox-lookup');
+Route::post('/roblox/groups', [RobloxController::class, 'groups'])->middleware('throttle:10,1,roblox-groups');
 
 // Only these routes know the session cookie of a customer. Never use statefulApi(): it would open the admin routes to that
 // cookie, without the 2FA code of the admin login.
@@ -93,6 +95,10 @@ Route::prefix('admin')->group(function (): void {
         Route::post('/packages', [AdminPackageController::class, 'store']);
         Route::patch('/packages/{id}', [AdminPackageController::class, 'update']);
         Route::patch('/roblox/robux', [AdminPackageController::class, 'pauseRobux']);
+        Route::get('/roblox/routes', [AdminRobuxRouteController::class, 'index']);
+        Route::patch('/roblox/routes/{route}', [AdminRobuxRouteController::class, 'update']);
+        // Up to one question to Limblox for each package.
+        Route::post('/roblox/routes/{route}/prices', [AdminRobuxRouteController::class, 'setPrices'])->middleware('throttle:3,1,route-prices');
         Route::get('/roblox/pins', [AdminRobloxPinController::class, 'index']);
         Route::post('/roblox/pins', [AdminRobloxPinController::class, 'store']);
         Route::get('/reports/daily', [AdminReportController::class, 'daily']);
@@ -108,6 +114,7 @@ Route::prefix('admin')->group(function (): void {
         Route::patch('/action-center/issues/{issue}/acknowledge', [AdminActionCenterController::class, 'acknowledge']);
         Route::patch('/action-center/issues/{issue}/resolve', [AdminActionCenterController::class, 'resolve']);
         Route::get('/suppliers', [AdminSupplierController::class, 'index']);
+        Route::patch('/suppliers/{code}', [AdminSupplierController::class, 'update']);
         Route::get('/inventory/mappings', [AdminSupplierController::class, 'mappings']);
         Route::patch('/inventory/mappings/{id}', [AdminSupplierController::class, 'updateMapping']);
         Route::get('/inventory/summary', [AdminInventoryController::class, 'summary']);

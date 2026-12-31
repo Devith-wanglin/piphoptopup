@@ -8,6 +8,9 @@ import OrderStatus from './OrderStatus';
 import OrderSummary from './OrderSummary';
 import SupportNote from './SupportNote';
 
+/** The seller has not bought the gamepass of the customer yet. */
+const NEEDS_GAMEPASS = ['pending_payment', 'paid', 'processing', 'manual_review'];
+
 export default function PaymentStep({ initialOrder, onNewOrder }) {
   const { order, error, isPolling, checkAgain } = useOrderPolling(initialOrder);
   const isMissing = error?.code === 'ORDER_NOT_FOUND';
@@ -24,6 +27,12 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
         </Alert>
       )}
       <OrderStatus order={order} isMissing={isMissing} isPolling={isPolling} onNewOrder={onNewOrder} />
+      {order.gamepass && NEEDS_GAMEPASS.includes(order.status) && (
+        <Alert role="note" variant="warning">
+          <TriangleAlertIcon aria-hidden="true" />
+          <AlertDescription>{km.gamepass.keep(order.gamepass.price_robux.toLocaleString('en-US'))}</AlertDescription>
+        </Alert>
+      )}
       {canCheckAgain && (
         <Button variant="outline" size="lg" onClick={checkAgain}>
           {km.payment.checkAgain}

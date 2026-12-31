@@ -105,6 +105,77 @@ const km = {
     pending: 'Robux ចូលគណនីរបស់អ្នកក្នុងរយៈពេល 5 ទៅ 60 វិនាទី ហើយអ្នកប្រើវាបានភ្លាម។',
   },
 
+  // The three ways in which Robux reach an account, by the name of the route in the API. `wait` is also shown before the
+  // payment and after the delivery.
+  robuxRoutes: {
+    choose: 'ជ្រើសរើសវិធីទទួល Robux',
+    badge: 'សូមជ្រើសរើសវិធីទទួលខាងក្រោម',
+    text: 'Robux ផ្ញើទៅគណនី Roblox របស់អ្នក។ រយៈពេលរង់ចាំ អាស្រ័យលើវិធីដែលអ្នកជ្រើសរើស។',
+    available: (robux) => `នៅសល់ ${robux} Robux`,
+    maxPerOrder: (robux) => `ទិញបានដល់ ${robux} Robux ក្នុងមួយការបញ្ជាទិញ`,
+    howItWorks: (name) => `របៀបទទួលតាម ${name}`,
+    instant_transfer: {
+      time: 'ទទួលបានភ្លាមៗ 5–60 វិនាទី',
+      rule: 'សម្រាប់អ្នកអាយុ 18 ឆ្នាំឡើងទៅ ដែលគណនីបានពិនិត្យអាយុក្នុង Roblox រួចហើយ។',
+    },
+    group_payout: {
+      time: 'ត្រូវនៅក្នុង Group • ទទួលបានក្នុងប៉ុន្មាននាទី',
+      rule: 'អ្នកចូល Group ថ្មី ត្រូវរង់ចាំ 3 ទៅ 14 ថ្ងៃ មុនទិញបាន។ ទិញបានចាប់ពី 100 Robux។',
+      steps: [
+        'បំពេញ Username ខាងក្រោម។ យើងពិនិត្យថា Group អាចផ្ញើ Robux ទៅគណនីរបស់អ្នកបានឬនៅ។',
+        'បើមិនទាន់បាន សូមចូល Group ដែលយើងបង្ហាញ ហើយត្រឡប់មកវិញតាមថ្ងៃកំណត់។ អ្នកមិនទាន់បង់ប្រាក់ទេ។',
+        'បើបានហើយ សូមជ្រើសរើសកញ្ចប់ រួចបង់ប្រាក់។ Robux ផ្ញើទៅអ្នកក្នុងប៉ុន្មាននាទី។',
+      ],
+      wait: 'ក្រោយផ្ញើរួច Roblox អាចបង្ហាញ Robux ជា Pending រហូតដល់ 10 ថ្ងៃ មុនអ្នកប្រើបាន។',
+      sending: 'Group កំពុងផ្ញើ Robux ទៅគណនីរបស់អ្នក។ ជាធម្មតាចំណាយពេលប៉ុន្មាននាទី។ សូមកុំចេញពី Group។',
+    },
+    gamepass: {
+      time: 'មិនបាច់ចូល Group • រង់ចាំ 5–7 ថ្ងៃ',
+      rule: 'អ្នកបង្កើត Gamepass ក្នុង Roblox ហើយយើងទិញវា។ ទិញបានចាប់ពី 25 Robux។',
+      steps: [
+        'បំពេញ Username ខាងក្រោម រួចជ្រើសរើសកញ្ចប់។',
+        'បង្កើត Gamepass ក្នុងគណនីរបស់អ្នក តាមតម្លៃដែលយើងបង្ហាញ រួចដាក់ link របស់វា។',
+        'បង់ប្រាក់។ បន្ទាប់មក យើងទិញ Gamepass របស់អ្នកដោយស្វ័យប្រវត្តិ។',
+      ],
+      wait: 'ក្រោយយើងទិញរួច Roblox បង្ហាញ Robux ជា Pending 5 ទៅ 7 ថ្ងៃ មុនអ្នកប្រើបាន។',
+      sending: 'យើងកំពុងទិញ Gamepass របស់អ្នក។ ជាធម្មតាចំណាយពេលប៉ុន្មាននាទី។',
+    },
+  },
+
+  // Whether a group can send Robux to the account of the customer.
+  robuxGroup: {
+    checking: 'កំពុងពិនិត្យ Group របស់អ្នក...',
+    canReceive: 'Group អាចផ្ញើ Robux ទៅគណនីនេះបានឥឡូវនេះ',
+    notYet: 'Group មិនទាន់អាចផ្ញើ Robux ទៅគណនីនេះបានទេ',
+    stillWaiting: 'គណនីនេះចូល Group ហើយ តែមិនទាន់គ្រប់ថ្ងៃកំណត់ទេ',
+    ready: (name, date) => `${name}៖ ទិញបានចាប់ពី ${date}`,
+    join: 'សូមចូល Group ខាងក្រោមក្នុង Roblox។ ចូលច្រើនប្រសើរជាង ព្រោះ Group មួយអាចអស់ Robux។ សូមកុំចេញពី Group ព្រោះថ្ងៃកំណត់នឹងរាប់សារជាថ្មី។',
+    comeBack: (days, date) => `រង់ចាំ ${days} ថ្ងៃ។ បើចូលថ្ងៃនេះ ទិញបានចាប់ពី ${date}`,
+    open: 'ចូល Group',
+    dontPay: 'អ្នកមិនទាន់បង់ប្រាក់ទេ។ បើមិនចង់រង់ចាំ សូមជ្រើសរើសវិធីផ្សេង។',
+    needed: 'គណនីរបស់អ្នកត្រូវនៅក្នុង Group គ្រប់ថ្ងៃកំណត់ជាមុនសិន។',
+  },
+
+  // The gamepass that we buy from the customer. The English words are those of the Creator Dashboard of Roblox.
+  gamepass: {
+    title: 'បង្កើត Gamepass សម្រាប់កញ្ចប់នេះ',
+    price: 'តម្លៃដែលត្រូវដាក់លើ Gamepass',
+    copyPrice: 'ចម្លងតម្លៃ',
+    copyFailed: 'ចម្លងមិនបានទេ។ សូមបំពេញលេខនេះដោយខ្លួនឯង។',
+    why: (robux) => `Roblox កាត់ 30% ពីតម្លៃ Gamepass។ តាមតម្លៃនេះ អ្នកទទួលបាន ${robux} Robux គត់។`,
+    steps: (price) => [
+      'បើក Creator Dashboard រួចជ្រើសរើស Experience មួយរបស់អ្នក។ បើមិនទាន់មាន សូមបង្កើតមួយ។',
+      'ចុច Passes រួចបង្កើត Pass ថ្មី។',
+      `ក្នុង Sales សូមបើក On Sale បិទ Managed Pricing ដាក់តម្លៃ ${price} រួចរក្សាទុក។`,
+      'ចម្លង link របស់ Gamepass មកដាក់ខាងក្រោម។',
+    ],
+    openDashboard: 'បើក Creator Dashboard',
+    link: 'Link ឬលេខរបស់ Gamepass',
+    linkHint: 'Gamepass ត្រូវជារបស់គណនីដែលអ្នកបានពិនិត្យ។ យើងពិនិត្យវាជាមួយ Roblox មុនអ្នកបង់ប្រាក់។',
+    linkRule: 'សូមដាក់ link របស់ Gamepass ដូចជា https://www.roblox.com/game-pass/123456789 ឬលេខរបស់វា។',
+    keep: (price) => `សូមកុំប្ដូរ ឬលុប Gamepass របស់អ្នក។ វាត្រូវដាក់លក់ក្នុងតម្លៃ ${price} Robux រហូតដល់យើងទិញវា។`,
+  },
+
   // Which Roblox accounts can get Robux, and how customers check their own.
   robloxAccount: {
     checkBeforeBuying: 'ពិនិត្យគណនី Roblox របស់អ្នកជាមុន',
@@ -125,6 +196,8 @@ const km = {
     seeExample: 'មើលរូបស្អាត',
     whereIsUsername: 'រកឈ្មោះនៅឯណា?',
     valid: 'គណនីត្រឹមត្រូវ — អាចទិញ Robux Send បាន',
+    // For the routes that need no age check.
+    found: 'រកឃើញគណនីនេះហើយ។ សូមពិនិត្យឈ្មោះ និងរូបភាព',
     kindUnknown:
       'Roblox មិនប្រាប់យើងថាគណនីនេះជា KIDS, SELECT, Unchecked ឬជារបស់អ្នកអាយុក្រោម 18 ឆ្នាំទេ។ សូមមើលដោយខ្លួនឯងឱ្យច្បាស់ មុនបង់ប្រាក់។',
     age: 'អាយុគណនី',
@@ -314,6 +387,14 @@ const km = {
     ACCOUNT_BANNED: 'គណនី Roblox នេះត្រូវបានបិទ (Banned) មិនអាចទិញបានទេ។',
     ACCOUNT_NOT_ELIGIBLE: 'គណនី Roblox នេះទទួល Robux មិនបានទេ។ សូមប្រើគណនី ROBLOX ធម្មតា ដែលបានពិនិត្យអាយុរួចហើយ។',
     ACCOUNT_RECEIVE_LIMIT: 'គណនី Roblox នេះទទួល Robux បានដល់កំណត់ហើយ។ សូមព្យាយាមម្ដងទៀតពេលក្រោយ ឬបើក 2-Step Verification។',
+    GROUP_NOT_ELIGIBLE:
+      'គណនីនេះមិនទាន់នៅក្នុង Group គ្រប់ថ្ងៃកំណត់ទេ។ សូមចុច ប្ដូរអ្នកលេង ដើម្បីមើល Group និងថ្ងៃដែលទិញបាន។',
+    GAMEPASS_NOT_FOUND: 'រកមិនឃើញ Gamepass នេះក្នុង Roblox ទេ។ សូមពិនិត្យ link ម្ដងទៀត ហើយដាក់ Gamepass ឱ្យគ្រប់គ្នាមើលឃើញ (Public)។',
+    GAMEPASS_NOT_OWNED: 'Gamepass នេះមិនមែនជារបស់គណនីដែលអ្នកបានពិនិត្យទេ។ Gamepass របស់ Group ក៏ប្រើមិនបានដែរ។',
+    GAMEPASS_USED: 'Gamepass នេះធ្លាប់ប្រើសម្រាប់ការបញ្ជាទិញមួយរួចហើយ។ សូមបង្កើត Gamepass ថ្មី។',
+    GAMEPASS_NOT_FOR_SALE: 'Gamepass នេះមិនទាន់ដាក់លក់ទេ។ សូមបើក On Sale ក្នុង Sales រួចព្យាយាមម្ដងទៀត។',
+    GAMEPASS_WRONG_PRICE:
+      'តម្លៃ Gamepass មិនត្រូវនឹងតម្លៃដែលបង្ហាញខាងលើទេ។ សូមដាក់តម្លៃឱ្យត្រូវ បិទ Managed Pricing រួចព្យាយាមម្ដងទៀត។',
     LOOKUP_UNAVAILABLE: 'ឥឡូវនេះពិនិត្យឈ្មោះអ្នកលេងមិនបានទេ។ សូមរង់ចាំប៉ុន្មាននាទី រួចព្យាយាមម្ដងទៀត។',
     GAME_NOT_FOUND: 'ឥឡូវនេះមិនទាន់មានលក់សម្រាប់ហ្គេមនេះទេ។',
     PACKAGE_NOT_FOUND: 'កញ្ចប់នេះឈប់លក់ហើយ។ សូមជ្រើសរើសកញ្ចប់ផ្សេង។',
@@ -362,6 +443,8 @@ const km = {
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
     [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
     [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],
+    [/^(\d+)-(\d+) days$/, '$1-$2 ថ្ងៃ'],
+    [/^A few minutes$/, 'ប៉ុន្មាននាទី'],
     [/^First top-up bonus$/, 'បន្ថែមពេជ្រ ពេលបញ្ចូលលើកដំបូង'],
     [/^1x per account$/, 'ទិញបានម្ដងគត់ក្នុងមួយគណនី'],
     [/^Max stack (\d+) weeks$/, 'ទិញបន្តគ្នាបានយ៉ាងច្រើន $1 សប្ដាហ៍'],

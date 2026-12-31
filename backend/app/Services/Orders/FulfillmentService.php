@@ -12,6 +12,7 @@ use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
 use App\Exceptions\SupplierException;
+use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\NotifyAdminJob;
 use App\Models\Order;
 use App\Models\SupplierRoutingDecision;
@@ -354,6 +355,8 @@ class FulfillmentService
                 ? config('services.roblox.pin_driver')
                 : $this->supplier->supplierNameFor($order->package));
 
+        $this->checkBalance($supplier);
+
         if ($supplier === LimbloxService::SUPPLIER) {
             // The order is already paid and delivered, so a cache that is down must not stop or repeat it.
             rescue(fn (): bool => Cache::forget(LiveStockService::CACHE_KEY));
@@ -390,6 +393,26 @@ class FulfillmentService
             'status' => FulfillmentAttemptStatus::Failed,
             'error_message' => Str::limit($error, 500),
         ]);
+        $this->checkBalance($order->boundSupplier());
+    }
+
+    /**
+     * The order has changed our balance at the supplier, or the balance was too low for it.
+     */
+    private function checkBalance(?string $supplier): void
+    {
+        if (! in_array($supplier, [TopixService::SUPPLIER, LimbloxService::SUPPLIER], true)) {
+            return;
+        }
+
+        // After the commit, so that no database lock waits for the queue.
+        DB::afterCommit(function () use ($supplier): void {
+            // dispatch() returns an object that queues the job when it is destroyed. So rescue() must not return it. A queue that
+            // is down must not stop the order, and the scheduler checks the balance too.
+            rescue(function () use ($supplier): void {
+                CheckSupplierBalanceJob::dispatch($supplier);
+            });
+        });
     }
 
     /**

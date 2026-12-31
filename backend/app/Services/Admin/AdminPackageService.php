@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace App\Services\Admin;
 
+use App\Enums\RobuxRoute;
 use App\Exceptions\GameNotFoundException;
 use App\Exceptions\PackageNotFoundException;
 use App\Models\Game;
 use App\Models\Package;
 use App\Services\Inventory\SupplierMappingService;
 use App\Services\Payment\ExchangeRateService;
+use App\Services\Roblox\RobuxRouteService;
 use App\Services\Suppliers\TopixCatalog;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
@@ -19,10 +21,11 @@ class AdminPackageService
     public function __construct(
         private readonly ExchangeRateService $exchangeRate,
         private readonly SupplierMappingService $mappings,
+        private readonly RobuxRouteService $routes,
     ) {}
 
     /**
-     * List all packages of a game, inactive ones included. Only Roblox has `robux_paused`.
+     * List all packages of a game, inactive ones included. Only Roblox has `robux_paused`, and `paused_routes` for all routes.
      *
      * @return array{data: list<array<string, mixed>>, game: array<string, mixed>}
      *
@@ -34,12 +37,16 @@ class AdminPackageService
 
         return [
             'data' => $game->packages()->orderBy('id')->get()->map($this->present(...))->all(),
-            'game' => $game->only(['id', 'slug', 'name', ...($slug === Game::ROBLOX ? ['robux_paused'] : [])]),
+            'game' => [
+                ...$game->only(['id', 'slug', 'name']),
+                ...($slug === Game::ROBLOX ? ['robux_paused' => $game->robux_paused, 'paused_routes' => $this->routes->paused($game)] : []),
+            ],
         ];
     }
 
     /**
-     * Stop the sale of Robux for a while, or start it again. Gift cards stay on sale.
+     * Stop the sale of Robux by Instant Transfer for a while, or start it again. Gift cards stay on sale, and the other routes
+     * have a switch of their own, see AdminRobuxRouteService.
      *
      * The packages stay as they are, so a package that an admin has switched off is still off after the start. But when
      * all of them are off, there would be nothing to sell. So the start then switches all of them on.
@@ -126,7 +133,7 @@ class AdminPackageService
      */
     private function deliveryType(Game $game, string $sku): string
     {
-        return $game->slug === Game::ROBLOX && ! TopixCatalog::isRobux($sku) ? Package::GIFT_CARD : Package::TOP_UP;
+        return $game->slug === Game::ROBLOX && RobuxRoute::ofSku($sku) === null ? Package::GIFT_CARD : Package::TOP_UP;
     }
 
     /**

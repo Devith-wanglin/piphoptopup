@@ -11,6 +11,7 @@ use App\Exceptions\AlertStateInvalidException;
 use App\Models\AdminAuditLog;
 use App\Models\InventoryAlert;
 use App\Models\NotificationDelivery;
+use App\Services\Inventory\SupplierBalanceService;
 use App\Support\BusinessDay;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,8 @@ class AdminAlertService
     private const int DEFAULT_PER_PAGE = 20;
 
     private const array RELATIONS = ['supplier', 'package.game', 'supplierProduct', 'order', 'acknowledger', 'resolver', 'latestDelivery'];
+
+    public function __construct(private readonly SupplierBalanceService $balances) {}
 
     /**
      * @param  array<string, mixed>  $filters
@@ -72,6 +75,8 @@ class AdminAlertService
             'open' => (int) ($row->open ?? 0),
             'acknowledged' => (int) ($row->acknowledged ?? 0),
             'critical_open' => (int) ($row->critical_open ?? 0),
+            // Here, because every page of the admin panel asks for this summary.
+            'low_balances' => $this->balances->low(),
         ];
     }
 

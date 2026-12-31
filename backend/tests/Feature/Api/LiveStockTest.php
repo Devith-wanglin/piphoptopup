@@ -44,13 +44,39 @@ class LiveStockTest extends TestCase
     {
         $this->pool(['quantity' => $quantity, 'stock_status' => $saved]);
 
-        $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
+        $instant = [
             'available_robux' => $quantity,
             'max_order_robux' => 5000,
             'status' => $status,
             'updated_at' => now()->toIso8601ZuluString(),
             'is_live' => true,
-        ]);
+        ];
+        $unknown = ['available_robux' => 0, 'max_order_robux' => null, 'status' => 'out_of_stock', 'updated_at' => null, 'is_live' => false];
+
+        $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([...$instant, 'routes' => [
+            'instant_transfer' => $instant,
+            'group_payout' => $unknown,
+            'gamepass' => [...$unknown, 'available_robux' => null],
+        ]]);
+    }
+
+    /**
+     * Limblox does not say how many Robux it has for gamepasses, only the largest order.
+     */
+    public function test_every_route_has_a_stock_of_its_own(): void
+    {
+        $this->pool(['quantity' => 0, 'stock_status' => StockStatus::OutOfStock]);
+        $this->pool(['quantity' => 122280, 'max_per_order' => 50000], 'group_payout');
+        $this->pool(['quantity' => null, 'max_per_order' => 14206], 'gamepass');
+
+        $stock = $this->getJson('/api/stock/roblox')->assertStatus(200);
+
+        $stock->assertJsonPath('status', 'out_of_stock')->assertJsonPath('routes.instant_transfer.status', 'out_of_stock');
+        $live = ['updated_at' => now()->toIso8601ZuluString(), 'is_live' => true];
+        $this->assertSame(['available_robux' => 122280, 'max_order_robux' => 50000, 'status' => 'in_stock', ...$live], $stock->json('routes.group_payout'));
+        $this->assertSame(['available_robux' => null, 'max_order_robux' => 14206, 'status' => 'in_stock', ...$live], $stock->json('routes.gamepass'));
+        // Everybody can read this answer.
+        $this->assertStringNotContainsStringIgnoringCase('limblox', $stock->getContent());
     }
 
     /**
@@ -70,7 +96,7 @@ class LiveStockTest extends TestCase
     {
         SupplierProduct::where('is_shared_pool', true)->delete();
 
-        $this->getJson('/api/stock/roblox')->assertStatus(200)->assertExactJson([
+        $this->getJson('/api/stock/roblox')->assertStatus(200)->assertJson([
             'available_robux' => 0,
             'max_order_robux' => null,
             'status' => 'out_of_stock',
@@ -162,10 +188,10 @@ class LiveStockTest extends TestCase
     /**
      * @param  array<string, mixed>  $changes
      */
-    private function pool(array $changes = []): void
+    private function pool(array $changes = [], string $route = 'instant_transfer'): void
     {
         SupplierProduct::updateOrCreate(
-            ['supplier_id' => Supplier::where('code', 'limblox')->sole()->id, 'product_code' => 'instant_transfer'],
+            ['supplier_id' => Supplier::where('code', 'limblox')->sole()->id, 'product_code' => $route],
             ['is_shared_pool' => true, 'quantity' => 9000, 'max_per_order' => 5000, 'stock_status' => StockStatus::InStock, 'observed_at' => now(), ...$changes],
         );
     }

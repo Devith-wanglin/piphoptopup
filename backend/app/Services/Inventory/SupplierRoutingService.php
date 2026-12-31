@@ -6,6 +6,7 @@ namespace App\Services\Inventory;
 
 use App\Enums\MappingState;
 use App\Enums\OrderStatus;
+use App\Enums\RobuxRoute;
 use App\Enums\RoutingDecisionStatus;
 use App\Enums\StockStatus;
 use App\Enums\SupplierHealth;
@@ -525,7 +526,7 @@ class SupplierRoutingService
                         throw new RoutingRevalidationFailedException('recipient_missing');
                     }
 
-                    $quote = $this->limblox->instantQuote($units, (string) $userId);
+                    $quote = $this->limblox->quote(RobuxRoute::from($mapping->product->product_code), $units, (string) $userId);
                     $price = ($quote['kind'] ?? null) === 'buyable' && is_numeric($quote['priceUsd'] ?? null)
                         ? (float) $quote['priceUsd']
                         : null;

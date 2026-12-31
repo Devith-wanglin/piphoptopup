@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
@@ -69,6 +69,56 @@ describe('suppliers', () => {
     within(card).getByText(TEXTS.capability.stock_quantity);
     within(card).getByText(TEXTS.evidence.not_supported);
     within(card).getByText('Evidence of Topix');
+  });
+
+  describe('balance', () => {
+    const { balance: BALANCE } = kmAdmin;
+    const withBalance = (changes) =>
+      ok({
+        data: [
+          { ...supplier('topix', 'Topix', 2, 0), balance: { balance_usd: '5.47', checked_at: '2026-12-31T05:00:00Z', low_balance_usd: '5.00', is_low: false } },
+          { ...supplier('limblox', 'LimbLox', 1, 0), balance: { balance_usd: null, checked_at: null, low_balance_usd: '5.00', is_low: false, ...changes } },
+        ],
+      });
+    const card = (name) => within(screen.getByRole('heading', { name }).closest('section'));
+
+    it('is shown with the time of the check, also when it is low or unknown', async () => {
+      await open({ 'GET /suppliers': [withBalance()] });
+      card('Topix').getByText('$5.47');
+      card('Topix').getByText(BALANCE.enough);
+      card('Topix').getByText(BALANCE.checkedAt('2026-12-31 12:00'));
+      card('LimbLox').getByText(BALANCE.unknown);
+      expect(card('LimbLox').queryByText(BALANCE.enough)).toBeNull();
+      cleanup();
+
+      await open({ 'GET /suppliers': [withBalance({ balance_usd: '4.12', is_low: true })] });
+      card('LimbLox').getByText('$4.12');
+      card('LimbLox').getByText(BALANCE.low);
+    });
+
+    it('has a limit that an admin can change', async () => {
+      const { user, requestsTo } = await open({
+        'GET /suppliers': [withBalance()],
+        'PATCH /suppliers/topix': [
+          fail(400, 'VALIDATION_FAILED', { details: { low_balance_usd: ['x'] } }),
+          ok({ data: { balance_usd: '5.47', checked_at: null, low_balance_usd: '10.00', is_low: true } }),
+        ],
+      });
+      const field = card('Topix').getByLabelText(BALANCE.limit);
+      const save = card('Topix').getByRole('button', { name: `${kmAdmin.common.save} Topix` });
+      expect(save.disabled).toBe(true);
+
+      await user.clear(field);
+      await user.type(field, 'much');
+      await user.click(save);
+      await card('Topix').findByText(BALANCE.limitRule);
+
+      await user.clear(field);
+      await user.type(field, '10');
+      await user.click(save);
+      await screen.findByText(BALANCE.saved('Topix'));
+      expect(requestsTo('PATCH /suppliers/topix').map(({ body }) => body)).toEqual([{ low_balance_usd: 'much' }, { low_balance_usd: '10' }]);
+    });
   });
 
   it('never shows the shared pool as a number of packages', async () => {

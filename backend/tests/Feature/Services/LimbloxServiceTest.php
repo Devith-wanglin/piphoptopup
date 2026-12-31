@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Tests\Feature\Services;
 
 use App\Enums\AdminAlert;
+use App\Enums\RobuxRoute;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
 use App\Jobs\NotifyAdminJob;
 use App\Services\Suppliers\LimbloxService;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -35,8 +37,8 @@ class LimbloxServiceTest extends TestCase
         $service = $this->app->make(LimbloxService::class);
 
         $service->balance();
-        $service->instantQuote(100, '156');
-        $service->instantStock();
+        $service->quote(RobuxRoute::Instant, 100, '156');
+        $service->stock(RobuxRoute::Instant);
         $service->placeSmartOrder(['robloxUserId' => '156', 'robux' => 100, 'allowedRoutes' => ['instant']], self::KEY);
         $service->order(self::LIMBLOX_ORDER_ID);
 
@@ -69,7 +71,7 @@ class LimbloxServiceTest extends TestCase
         $this->fakeLimblox();
         $service = $this->app->make(LimbloxService::class);
 
-        $quote = $service->instantQuote(100, '156');
+        $quote = $service->quote(RobuxRoute::Instant, 100, '156');
 
         $this->assertSame('buyable', $quote['kind']);
         [$request] = $this->requestsTo('/instant/quote');
@@ -83,11 +85,10 @@ class LimbloxServiceTest extends TestCase
 
         $this->assertSame([
             'total_robux' => 14500,
-            'min_order_robux' => 10,
             'max_order_robux' => 5000,
-            'lowest_rate_usd_per_1k' => '5.80',
+            'rate_usd_per_1k' => '5.80',
             'as_of' => '2026-12-05T18:00:00.000Z',
-        ], $this->app->make(LimbloxService::class)->instantStock());
+        ], $this->app->make(LimbloxService::class)->stock(RobuxRoute::Instant));
         $this->assertSame('GET', $this->requestsTo('/instant/stock')[0]->method());
     }
 
@@ -97,31 +98,85 @@ class LimbloxServiceTest extends TestCase
             'totalAvailableRobux' => 0, 'maxSingleOrderRobux' => 0, 'lowestRateUsdPer1k' => null, 'levels' => [],
         ]))]);
 
-        $stock = $this->app->make(LimbloxService::class)->instantStock();
+        $stock = $this->app->make(LimbloxService::class)->stock(RobuxRoute::Instant);
 
-        $this->assertSame([0, 0, null], [$stock['total_robux'], $stock['max_order_robux'], $stock['lowest_rate_usd_per_1k']]);
+        $this->assertSame([0, 0, null], [$stock['total_robux'], $stock['max_order_robux'], $stock['rate_usd_per_1k']]);
     }
 
-    public function test_the_group_stock_is_another_question(): void
+    public function test_the_other_routes_have_a_stock_of_their_own(): void
     {
+        $this->freezeSecond();
         $this->fakeLimblox();
+        $service = $this->app->make(LimbloxService::class);
 
-        $this->assertSame(122426, $this->app->make(LimbloxService::class)->groupStock());
-        $this->assertCount(1, $this->requestsTo('/stock'));
+        // The price of the groups that have most of the stock, and not the lowest one.
+        $this->assertSame(
+            ['total_robux' => 122426, 'max_order_robux' => 50000, 'rate_usd_per_1k' => '8.00', 'as_of' => '2026-12-30T20:09:01.902Z'],
+            $service->stock(RobuxRoute::Group),
+        );
+        $this->assertSame(
+            ['total_robux' => null, 'max_order_robux' => 14206, 'rate_usd_per_1k' => '8.5700', 'as_of' => now()->toIso8601ZuluString()],
+            $service->stock(RobuxRoute::Gamepass),
+        );
+        $this->assertSame([['robux' => 10_000_000], ['robux' => 1000]], array_map(fn (Request $request): array => $request->data(), $this->requestsTo('/gamepass/quote')));
     }
 
     /**
-     * @param  array<string, mixed>  $changes
+     * @param  array<string, mixed>  $answer
      */
-    #[TestWith([['route' => 'instant_transfer']])]
-    #[TestWith([['totalAvailableRobux' => null]])]
-    #[TestWith([['totalAvailableRobux' => -1]])]
-    public function test_a_group_stock_that_is_not_readable_is_no_number(array $changes): void
+    #[TestWith([['kind' => 'unavailable', 'reason' => 'checkout_unavailable']])]
+    #[TestWith([['kind' => 'unavailable', 'reason' => 'no_stock', 'maxRobux' => null]])]
+    #[TestWith([['kind' => 'unavailable', 'reason' => 'no_stock', 'maxRobux' => 24]])]
+    public function test_nobody_sells_gamepasses_now(array $answer): void
     {
-        $this->fakeLimblox(['/stock' => Http::response($this->limbloxGroupStock($changes))]);
+        $this->fakeLimblox(['/gamepass/quote' => Http::response($answer)]);
+
+        $stock = $this->app->make(LimbloxService::class)->stock(RobuxRoute::Gamepass);
+
+        $this->assertSame([null, 0, null], [$stock['total_robux'], $stock['max_order_robux'], $stock['rate_usd_per_1k']]);
+        $this->assertCount(1, $this->requestsTo('/gamepass/quote'));
+    }
+
+    /**
+     * @param  array<string, mixed>  $answer
+     */
+    #[TestWith([RobuxRoute::Group, '/stock', ['route' => 'instant_transfer', 'totalAvailableRobux' => 5, 'maxSingleOrderRobux' => 5, 'asOf' => '2026-12-30T20:09:01.902Z']])]
+    #[TestWith([RobuxRoute::Group, '/stock', ['route' => 'group_payout', 'totalAvailableRobux' => null, 'maxSingleOrderRobux' => 5, 'asOf' => '2026-12-30T20:09:01.902Z']])]
+    #[TestWith([RobuxRoute::Gamepass, '/gamepass/quote', ['maxRobux' => 5]])]
+    #[TestWith([RobuxRoute::Gamepass, '/gamepass/quote', ['kind' => 'unavailable', 'maxRobux' => 'many']])]
+    public function test_another_stock_that_is_not_readable_is_no_number(RobuxRoute $route, string $path, array $answer): void
+    {
+        $this->fakeLimblox([$path => Http::response($answer)]);
 
         $this->expectException(SupplierException::class);
-        $this->app->make(LimbloxService::class)->groupStock();
+        $this->app->make(LimbloxService::class)->stock($route);
+    }
+
+    public function test_the_cost_of_every_amount_is_rounded_up_to_cents(): void
+    {
+        $this->fakeLimblox();
+        $service = $this->app->make(LimbloxService::class);
+
+        // The cheapest seller who can send so many: 5.80 for 1,000 Robux.
+        $this->assertSame([10 => 6, 100 => 58, 5000 => 2900], $service->costs(RobuxRoute::Instant, [10, 100, 5000, 5001]));
+        // The groups with most of the stock: 8.00 for 1,000 Robux. Nobody can send 50,001.
+        $this->assertSame([100 => 80, 1700 => 1360, 50000 => 40000], $service->costs(RobuxRoute::Group, [100, 1700, 50000, 50001]));
+        // Every amount of a gamepass has its own quote.
+        $this->assertSame([25 => 21, 1000 => 857], $service->costs(RobuxRoute::Gamepass, [25, 1000, 14207]));
+        $this->assertCount(1, $this->requestsTo('/instant/stock'));
+        $this->assertCount(3, $this->requestsTo('/gamepass/quote'));
+    }
+
+    public function test_only_a_gamepass_is_quoted_without_a_player(): void
+    {
+        $this->fakeLimblox();
+        $service = $this->app->make(LimbloxService::class);
+
+        $service->quote(RobuxRoute::Group, 100, '156');
+        $service->quote(RobuxRoute::Gamepass, 100, '156');
+
+        $this->assertSame(['robux' => 100, 'robloxUserId' => '156'], $this->requestsTo('/quote')[0]->data());
+        $this->assertSame(['robux' => 100], $this->requestsTo('/gamepass/quote')[0]->data());
     }
 
     /**
@@ -134,7 +189,7 @@ class LimbloxServiceTest extends TestCase
 
         $this->expectException(SupplierException::class);
         $this->expectExceptionMessage('limblox did not return a stock');
-        $this->app->make(LimbloxService::class)->instantStock();
+        $this->app->make(LimbloxService::class)->stock(RobuxRoute::Instant);
     }
 
     /**

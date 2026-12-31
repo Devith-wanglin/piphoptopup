@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Inventory;
 
 use App\Enums\MappingState;
+use App\Enums\RobuxRoute;
 use App\Enums\StockStatus;
 use App\Exceptions\OutOfStockException;
 use App\Exceptions\PermanentSupplierException;
@@ -161,9 +162,10 @@ class SellabilityGuard
         }
 
         $units = $mapping->pool_units;
+        $quantity = $product->knownQuantity();
         $canFill = $units !== null
-            && $product->quantity !== null
-            && $product->quantity >= $units
+            && $quantity !== null
+            && $quantity >= $units
             && ($product->max_per_order === null || $product->max_per_order >= $units);
 
         return $canFill
@@ -182,17 +184,18 @@ class SellabilityGuard
     {
         $supplier = $decision['supplier'];
         $userId = $order->roblox_user_id;
+        $route = RobuxRoute::ofSku($order->package->primary_sku);
         $units = PackageSupplierMapping::where('package_id', $order->package_id)
             ->whereRelation('supplier', 'code', LimbloxService::SUPPLIER)
             ->value('pool_units');
 
-        if ($userId === null || $userId <= 0 || $units === null) {
+        if ($route === null || $userId === null || $userId <= 0 || $units === null) {
             // Nothing to ask with. The driver refuses this order in its own way.
             return $this->allow('live_quote_skipped', $supplier);
         }
 
         try {
-            $quote = $this->limblox->instantQuote($units, (string) $userId);
+            $quote = $this->limblox->quote($route, $units, (string) $userId);
         } catch (PermanentSupplierException $e) {
             return $this->block(self::CHECK_UNAVAILABLE, 'live_quote_failed', $supplier);
         } catch (SupplierException) {
@@ -203,7 +206,8 @@ class SellabilityGuard
             return $this->allow('live_quote_buyable', $supplier);
         }
         if (($quote['kind'] ?? null) === 'unavailable') {
-            return ($quote['reason'] ?? null) === 'no_stock'
+            // The answer for a group has no reason: no group has so many Robux.
+            return ($quote['reason'] ?? ($route === RobuxRoute::Group ? 'no_stock' : null)) === 'no_stock'
                 ? $this->block(self::OUT_OF_STOCK, 'live_quote_no_stock', $supplier)
                 : $this->block(self::CHECK_UNAVAILABLE, 'live_quote_failed', $supplier);
         }

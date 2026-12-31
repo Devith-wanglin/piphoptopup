@@ -316,7 +316,8 @@ class WebhookAlertRaceTest extends TestCase
 
         $first = function () use ($hasGivenUp, $hasWorked): int {
             Event::listen(MessageLogged::class, function (MessageLogged $log) use ($hasGivenUp, $hasWorked): void {
-                if (str_contains($log->message, '[broken]')) {
+                // The check of our balance gets lost too, but earlier, when the order does not wait for an admin yet.
+                if (str_contains($log->message, '[broken]') && $this->order->fresh()->status === OrderStatus::ManualReview) {
                     file_put_contents($hasGivenUp, '1');
                     $this->waitFor($hasWorked, bytes: 2);
                 }

@@ -15,6 +15,7 @@ export default function OrderSummary({ order }) {
     [km.fields.package, translate(order.package_name)],
     [km.fields.player, formatPlayer({ name: order.player_name, playerId: order.player_id, zoneId: order.zone_id })],
     [km.fields.amount, formatPrice(order.amount_usd, order.amount_khr)],
+    ['Gamepass', order.gamepass && `${order.gamepass.id} (${order.gamepass.price_robux.toLocaleString('en-US')} Robux)`],
     [km.fields.reference, order.supplier_ref],
   ].filter(([, value]) => value);
 

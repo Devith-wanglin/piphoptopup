@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Inventory;
 
 use App\Enums\MappingState;
+use App\Enums\RobuxRoute;
 use App\Exceptions\MappingNotFoundException;
 use App\Exceptions\MappingOutdatedException;
 use App\Exceptions\PermanentSupplierException;
@@ -34,7 +35,10 @@ class SupplierMappingService
      */
     public const int ATTEMPTS = 3;
 
-    public function __construct(private readonly TopixCatalog $topix) {}
+    public function __construct(
+        private readonly TopixCatalog $topix,
+        private readonly SupplierBalanceService $balances,
+    ) {}
 
     /**
      * Give a package the mappings that its SKU names. A new mapping is unverified, and so is one whose product has changed:
@@ -78,6 +82,7 @@ class SupplierMappingService
         return Supplier::orderBy('id')->get()->map(fn (Supplier $supplier): array => [
             'code' => $supplier->code,
             'name' => $supplier->name,
+            'balance' => $this->balances->present($supplier),
             'capabilities' => SupplierCapabilities::of($supplier->code),
             'mappings' => array_map(
                 fn (MappingState $state): array => [
@@ -155,12 +160,35 @@ class SupplierMappingService
     }
 
     /**
+     * For a package that we have made for a route of LimbLox. Its SKU comes from the route itself, so there is nothing that an
+     * admin could compare.
+     */
+    public function verifyRoute(Package $package, int $adminId): void
+    {
+        $mapping = $this->mappings()->where('package_id', $package->id)->whereRelation('product', 'is_shared_pool', true)->sole();
+        $before = $this->facts($mapping);
+        $mapping->update(['state' => MappingState::Verified, 'verified_by' => $adminId, 'verified_at' => now()]);
+        AdminAuditLog::record('mapping.updated', $mapping, $before, $this->facts($mapping), $adminId);
+    }
+
+    /**
      * @return array<string, array{product_code: string, is_shared_pool: bool, pool_units: int|null}> by supplier
      */
     private function productsOf(Package $package): array
     {
         if (! isset(TopixCatalog::GAMES[$package->game->slug])) {
             return [];
+        }
+
+        $route = $package->isGiftCard() ? null : RobuxRoute::ofSku($package->primary_sku);
+        $robux = RobuxRoute::robuxIn($package->primary_sku);
+        $pool = $route === null || $robux === null ? [] : [
+            LimbloxService::SUPPLIER => ['product_code' => $route->value, 'is_shared_pool' => true, 'pool_units' => $robux],
+        ];
+
+        // Topix only has the Robux that we sell as Instant Transfer.
+        if (in_array($route, [RobuxRoute::Group, RobuxRoute::Gamepass], true)) {
+            return $pool;
         }
 
         try {
@@ -170,17 +198,10 @@ class SupplierMappingService
             return [];
         }
 
-        $products = [TopixService::SUPPLIER => ['product_code' => "{$game}:{$denom}", 'is_shared_pool' => false, 'pool_units' => null]];
-
-        if (TopixCatalog::isRobux($package->primary_sku) && ctype_digit($denom) && (int) $denom > 0) {
-            $products[LimbloxService::SUPPLIER] = [
-                'product_code' => LimbloxService::INSTANT_POOL,
-                'is_shared_pool' => true,
-                'pool_units' => (int) $denom,
-            ];
-        }
-
-        return $products;
+        return [
+            TopixService::SUPPLIER => ['product_code' => "{$game}:{$denom}", 'is_shared_pool' => false, 'pool_units' => null],
+            ...$pool,
+        ];
     }
 
     /**

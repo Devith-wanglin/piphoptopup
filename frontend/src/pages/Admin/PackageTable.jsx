@@ -3,7 +3,7 @@ import Table from '../../components/Table';
 import km from '../../locales/km';
 import kmAdmin from '../../locales/kmAdmin';
 import { formatPrice, formatUsd } from '../../utils/format';
-import { isRobuxSku } from '../../utils/robux';
+import { getRobuxRoute } from '../../utils/robux';
 import ProfitText from './ProfitText';
 
 const COLUMNS = [
@@ -16,16 +16,16 @@ const COLUMNS = [
   kmAdmin.packages.action,
 ];
 
-/** While the sale of Robux is paused, customers cannot buy the active packages either. */
-const getStatus = (pkg, isRobuxPaused) => {
+/** While the sale of a route of Robux is paused, customers cannot buy its active packages either. */
+const getStatus = (pkg, pausedRoutes) => {
   if (!pkg.is_active) {
     return kmAdmin.packages.inactive;
   }
 
-  return isRobuxPaused && isRobuxSku(pkg.primary_sku) ? kmAdmin.packages.paused : kmAdmin.packages.active;
+  return pausedRoutes.includes(getRobuxRoute(pkg.primary_sku)) ? kmAdmin.packages.paused : kmAdmin.packages.active;
 };
 
-export default function PackageTable({ packages, isRobuxPaused, onEdit }) {
+export default function PackageTable({ packages, pausedRoutes, onEdit }) {
   return (
     <Table label={kmAdmin.nav.packages} columns={COLUMNS}>
       {packages.map((pkg) => (
@@ -43,7 +43,7 @@ export default function PackageTable({ packages, isRobuxPaused, onEdit }) {
           <td className="whitespace-nowrap px-4 py-3">
             <ProfitText price={pkg.sell_price_usd} cost={pkg.cost_price} />
           </td>
-          <td className="px-4 py-3">{getStatus(pkg, isRobuxPaused)}</td>
+          <td className="px-4 py-3">{getStatus(pkg, pausedRoutes)}</td>
           <td className="px-4 py-3">
             <Button size="small" variant="secondary" onClick={() => onEdit(pkg)}>
               {kmAdmin.packages.edit} <span className="sr-only">{pkg.name}</span>

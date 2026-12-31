@@ -13,11 +13,22 @@ import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
 import km from '../../locales/km';
 import { formatKhr } from '../../utils/format';
 import { formatPlayerId } from '../../utils/playerId';
-import { getRobuxAmount, isRobux, needsTwoStep } from '../../utils/robux';
+import {
+  GAMEPASS,
+  getRobuxAmount,
+  getRobuxRoute,
+  getRouteStock,
+  INSTANT,
+  isRobux,
+  isSoldOut,
+  needsTwoStep,
+  parseGamepassId,
+} from '../../utils/robux';
 import CtaButton from './CtaButton';
 import ErrorAlert from './ErrorAlert';
 import GameEmblem from './GameEmblem';
 import PaymentMethodPicker from './PaymentMethodPicker';
+import GamepassForm from './Roblox/GamepassForm';
 import RobloxAvatar from './Roblox/RobloxAvatar';
 import RobuxNotice from './RobuxNotice';
 
@@ -34,32 +45,50 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const [chosenMethod, setChosenMethod] = useState(null);
   const [orderError, setOrderError] = useState(null);
   const [isCreating, setIsCreating] = useState(false);
-  // The last package and payment method that the customer tried to order with, and their key. When the answer got lost,
-  // the next try with the same key gets the order that already exists.
+  const [gamepassText, setGamepassText] = useState('');
+  const [hasGamepassError, setHasGamepassError] = useState(false);
+  const gamepassRef = useRef(null);
+  // What the customer tried to order last, and its key. When the answer got lost, the next try with the same key gets the
+  // order that already exists.
   const lastTry = useRef(null);
 
-  // Roblox has two products, and the customer has already chosen one of them.
+  // Roblox has two products, and Robux have three routes. The customer has already chosen.
   const wantsRobux = isRobux(game.slug, player.deliveryType);
-  const packages = data?.packages.filter((pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux);
+  const route = wantsRobux ? (player.robuxRoute ?? INSTANT) : undefined;
+  const needsGamepass = route === GAMEPASS;
+  const packages = data?.packages.filter(
+    (pkg) => isRobux(game.slug, pkg.delivery_type) === wantsRobux && (!wantsRobux || getRobuxRoute(pkg.sku) === route),
+  );
   const selected = packages?.find(({ id }) => id === selectedId);
   // The server leaves out what is not set up. A server without this list only knows the Bakong KHQR.
   const paymentMethods = data?.payment_methods ?? ['bakong_khqr'];
   const paymentMethod = paymentMethods.includes(chosenMethod) ? chosenMethod : paymentMethods[0];
-  const { stock } = useRobloxLiveStock(wantsRobux);
+  const { stock: allStock } = useRobloxLiveStock(wantsRobux);
+  const stock = getRouteStock(allStock, route);
   // Only a live number may stop a sale. The server checks the stock of every order anyway.
-  const isOutOfStock = ({ sku }) =>
-    Boolean(stock?.is_live) &&
-    (stock.status === 'out_of_stock' || getRobuxAmount(sku) > (stock.max_order_robux ?? stock.available_robux));
+  const maxRobux = Math.min(
+    stock?.is_live ? (stock.max_order_robux ?? stock.available_robux ?? Infinity) : Infinity,
+    player.maxRobux ?? Infinity,
+  );
+  const isOutOfStock = ({ sku }) => wantsRobux && (isSoldOut(stock) || getRobuxAmount(sku) > maxRobux);
   const isSelectedGone = Boolean(selected) && isOutOfStock(selected);
   // The notice above the packages is out of sight when a customer has scrolled down to the big ones.
   const isTwoStepNeeded = wantsRobux && Boolean(selected) && needsTwoStep(selected.sku);
 
   // The order is created by this click and not when the payment step appears, because React may run effects twice.
   const handleCreateOrder = async () => {
-    setIsCreating(true);
+    const gamepassId = needsGamepass ? parseGamepassId(gamepassText) : null;
     setOrderError(null);
-    if (lastTry.current?.packageId !== selected.id || lastTry.current.paymentMethod !== paymentMethod) {
-      lastTry.current = { packageId: selected.id, paymentMethod, key: createIdempotencyKey() };
+    setHasGamepassError(needsGamepass && !gamepassId);
+    if (needsGamepass && !gamepassId) {
+      gamepassRef.current.focus();
+      return;
+    }
+
+    setIsCreating(true);
+    const purchase = [selected.id, paymentMethod, gamepassId].join();
+    if (lastTry.current?.purchase !== purchase) {
+      lastTry.current = { purchase, key: createIdempotencyKey() };
     }
     try {
       const order = await createOrder(
@@ -70,6 +99,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
           payment_method: paymentMethod,
           ...(player.zoneId && { zone_id: player.zoneId }),
           ...(player.ageVerified && { age_verified: true }),
+          ...(gamepassId && { gamepass_id: gamepassId }),
         },
         lastTry.current.key,
       );
@@ -125,7 +155,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
       )}
       {listError && <ErrorAlert error={listError} onRetry={reload} />}
       {packages?.length === 0 && <p className="text-muted-foreground">{km.packages.none}</p>}
-      {wantsRobux && packages?.length > 0 && <RobuxNotice username={player.playerId} />}
+      {wantsRobux && packages?.length > 0 && <RobuxNotice username={player.playerId} route={route} />}
       {packages && (
         <AnimatedBackgroundGroup>
           <div
@@ -145,6 +175,19 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
             ))}
           </div>
         </AnimatedBackgroundGroup>
+      )}
+      {needsGamepass && selected && (
+        <GamepassForm
+          ref={gamepassRef}
+          pkg={selected}
+          value={gamepassText}
+          hasError={hasGamepassError}
+          disabled={isCreating}
+          onChange={(text) => {
+            setGamepassText(text);
+            setHasGamepassError(false);
+          }}
+        />
       )}
       {packages?.length > 0 && (
         <PaymentMethodPicker

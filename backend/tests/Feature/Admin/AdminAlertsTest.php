@@ -49,7 +49,7 @@ class AdminAlertsTest extends TestCase
 
         $this->getJson(self::URL.'/summary')
             ->assertStatus(200)
-            ->assertExactJson(['data' => ['open' => 2, 'acknowledged' => 1, 'critical_open' => 1]]);
+            ->assertExactJson(['data' => ['open' => 2, 'acknowledged' => 1, 'critical_open' => 1, 'low_balances' => []]]);
     }
 
     public function test_it_lists_alerts_with_their_relations_and_delivery(): void

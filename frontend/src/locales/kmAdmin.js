@@ -186,7 +186,7 @@ const kmAdmin = {
     profitPerSale: 'ប្រាក់ចំណេញក្នុងការលក់ម្ដង៖',
     backupSku: 'Backup SKU (បើមាន)',
     robloxSku:
-      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix។ robux_viaid:100 ផ្ញើ 100 Robux តាម supplier ដែលកំណត់ក្នុង ROBLOX_SUPPLIER_DRIVER (Topix ឬ Limblox)។',
+      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix។ robux_viaid:100 ផ្ញើ 100 Robux តាម Instant Transfer, robux_group:100 តាម Group Payout និង robux_gamepass:100 តាម Gamepass។',
     badgeNote: 'កំណត់ចំណាំលើកញ្ចប់ (បើមាន)',
     badgeNoteExample: 'ទិញបានម្ដងគត់ក្នុងមួយគណនី',
     isActive: 'កំពុងលក់៖ អតិថិជនអាចទិញកញ្ចប់នេះបាន',
@@ -201,17 +201,43 @@ const kmAdmin = {
     },
   },
 
-  // The switch for the sale of Robux, above the packages of Roblox.
+  // The routes of Robux, above the packages of Roblox. `name` is the name of a route.
   robux: {
-    onSale: 'កំពុងលក់។',
-    paused: 'បានផ្អាកលក់។ អតិថិជនឃើញថា អស់ស្តុកបណ្តោះអាសន្ន។',
-    allInactive:
-      'កញ្ចប់ robux_viaid ទាំងអស់ឈប់លក់។ អតិថិជនឃើញថា អស់ស្តុកបណ្តោះអាសន្ន។ បើអ្នកបើកលក់វិញ កញ្ចប់ទាំងនេះនឹងដាក់លក់ទាំងអស់។',
-    noPackage: 'មិនទាន់មានកញ្ចប់ robux_viaid ទេ។ អតិថិជនឃើញថា អស់ស្តុកបណ្តោះអាសន្ន។',
+    title: 'វិធីផ្ញើ Robux',
+    hint: 'អតិថិជនជ្រើសរើសបានតែវិធីដែលកំពុងលក់។ ស្តុកប្ដូរដោយស្វ័យប្រវត្តិរៀងរាល់ 1 នាទី។',
+    onSale: 'កំពុងលក់',
+    paused: 'បានផ្អាកលក់',
+    allInactive: 'កញ្ចប់ទាំងអស់ឈប់លក់។ បើអ្នកបើកលក់ កញ្ចប់ទាំងនេះនឹងដាក់លក់ទាំងអស់។',
+    noPackage: 'មិនទាន់មានកញ្ចប់ទេ។ សូមកំណត់តម្លៃ ដើម្បីបង្កើតកញ្ចប់ រួចទើបបើកលក់។',
     stop: 'ផ្អាកលក់',
-    start: 'បើកលក់វិញ',
-    stopped: 'បានផ្អាកលក់ Robux។',
-    started: 'បានបើកលក់ Robux វិញ។',
+    start: 'បើកលក់',
+    stopped: (name) => `បានផ្អាកលក់ ${name}។`,
+    started: (name) => `បានបើកលក់ ${name}។`,
+    packages: (active, total) => `កំពុងលក់ ${active} ក្នុងចំណោម ${total} កញ្ចប់`,
+    minimum: (robux) => `ទិញបានចាប់ពី ${robux}`,
+    setPrices: 'កំណត់តម្លៃ',
+    markup: 'បន្ថែមលើថ្លៃដើម (%)',
+    pricesHint: (name) =>
+      `តម្លៃលក់ = ថ្លៃដើមរបស់ LimbLox ឥឡូវនេះ បូកភាគរយនេះ។ កញ្ចប់ ${name} ទាំងអស់ប្ដូរតម្លៃ។ បើមិនទាន់មានកញ្ចប់ ប្រព័ន្ធបង្កើតឱ្យ។`,
+    apply: 'ដាក់តម្លៃ',
+    priced: (created, updated) => `បានបង្កើត ${created} កញ្ចប់ និងប្ដូរតម្លៃ ${updated} កញ្ចប់។`,
+    withoutPrice: (amounts) => `ឥឡូវនេះ LimbLox គ្មានតម្លៃសម្រាប់ ${amounts} Robux ទេ។ តម្លៃចាស់នៅដដែល។`,
+    markupRule: 'សូមបំពេញចំនួនពី 0 ដល់ 200 (យ៉ាងច្រើន 2 ខ្ទង់ក្រោយចំណុច)។',
+  },
+
+  // Our money at the suppliers.
+  balance: {
+    title: 'សមតុល្យ',
+    unknown: 'មិនទាន់ពិនិត្យ',
+    low: 'ជិតអស់',
+    enough: 'គ្រប់គ្រាន់',
+    checkedAt: (time) => `ពិនិត្យនៅ ${time} (ម៉ោងកម្ពុជា)`,
+    limit: 'ជូនដំណឹងពេលតិចជាង (USD)',
+    limitHint: 'ប្រព័ន្ធពិនិត្យរៀងរាល់ 5 នាទី និងក្រោយការបញ្ជាទិញនីមួយៗ រួចផ្ញើសារ Telegram ពេលសមតុល្យតិចជាងចំនួននេះ។',
+    limitRule: 'សូមបំពេញចំនួនពី 0 ដល់ 99999.99 (យ៉ាងច្រើន 2 ខ្ទង់ក្រោយចំណុច)។',
+    saved: (name) => `បានរក្សាទុកកម្រិតជូនដំណឹងរបស់ ${name}។`,
+    warning: (name, balance, limit) => `សមតុល្យនៅ ${name} នៅសល់តែ ${balance} ដែលតិចជាង ${limit}។ សូមបញ្ចូលលុយ ដើម្បីកុំឱ្យការលក់ឈប់។`,
+    open: 'មើលអ្នកផ្គត់ផ្គង់',
   },
 
   report: {
@@ -325,16 +351,13 @@ const kmAdmin = {
     minutes: (count) => `${count} នាទី`,
     // Next to the time of the last check.
     clock: (time) => `ម៉ោង ${time}`,
-    instantOnly: 'ចំនួននេះជាស្តុករួម Instant Transfer ដែលយើងលក់។ វាប្ដូរដោយស្វ័យប្រវត្តិរៀងរាល់ 1 នាទី។',
-    marketPool: 'ស្តុករួម Instant Transfer ក្នុងទីផ្សារ LimbLox',
-    groupPayout: (robux) =>
-      `Group payout៖ ${robux}។ យើងមិនលក់ផ្លូវនេះទេ ព្រោះអ្នកទិញត្រូវចូល Group ហើយរង់ចាំ 3 ទៅ 14 ថ្ងៃ។ គេហទំព័រ LimbLox បូកវាចូលក្នុងចំនួនសរុប។`,
     marketPoolHint: (limit) =>
-      `អតិថិជនទាំងអស់របស់ LimbLox ប្រើស្តុកនេះរួមគ្នា។ វាមិនមែនជាចំនួនកញ្ចប់របស់យើងទេ។ ប្រព័ន្ធប្រាប់ថាជិតអស់ ពេលនៅសល់ ${limit} ឬតិចជាងនេះ។`,
+      `អតិថិជនទាំងអស់របស់ LimbLox ប្រើស្តុកទាំងនេះរួមគ្នា។ វាមិនមែនជាចំនួនកញ្ចប់របស់យើងទេ។ ប្រព័ន្ធប្រាប់ថាជិតអស់ ពេលនៅសល់ ${limit} ឬតិចជាងនេះ។ LimbLox មិនប្រាប់ចំនួនសរុបសម្រាប់ Gamepass ទេ។`,
     sharedByAll: 'ស្តុករួមក្នុងទីផ្សារ មិនមែនចំនួនកញ្ចប់ទេ',
     maxPerOrder: (robux) => `ទិញបានច្រើនបំផុតម្ដង ${robux}`,
     exceedsPool: 'ស្តុករួមមិនគ្រប់សម្រាប់កញ្ចប់នេះទេ',
-    poolCost: (usd) => `${usd} ក្នុង 1,000 Robux ឡើងទៅ`,
+    // The price depends on the seller and the amount, so this is not the price of every order.
+    poolCost: (usd) => `ថ្លៃដើមប្រហែល ${usd} ក្នុង 1,000 Robux`,
     lastKnown: 'ចំនួនចុងក្រោយដែលដឹង',
     noQuantity: 'គ្មានចំនួន',
     neverChecked: 'មិនទាន់ពិនិត្យ',
@@ -396,6 +419,8 @@ const kmAdmin = {
       supplier_recovered: 'អ្នកផ្គត់ផ្គង់ដំណើរការវិញហើយ',
       sync_failure: 'ពិនិត្យស្តុកមិនជោគជ័យ',
       order_stuck: 'ការបញ្ជាទិញជាប់គាំង',
+      low_balance: 'សមតុល្យអ្នកផ្គត់ផ្គង់ជិតអស់',
+      balance_restored: 'សមតុល្យត្រូវបានបញ្ចូលឡើងវិញ',
     },
     severities: {
       CRITICAL: 'ធ្ងន់ធ្ងរបំផុត',

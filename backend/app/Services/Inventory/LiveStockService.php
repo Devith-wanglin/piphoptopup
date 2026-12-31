@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services\Inventory;
 
+use App\Enums\RobuxRoute;
 use App\Enums\StockStatus;
 use App\Models\SupplierProduct;
+use App\Services\Roblox\RobuxRouteService;
 use App\Services\Suppliers\LimbloxService;
-use App\Services\Suppliers\TopixService;
 use Illuminate\Support\Facades\Cache;
 
 /**
@@ -21,7 +22,9 @@ class LiveStockService
     private const int CACHE_SECONDS = 30;
 
     /**
-     * @return array{available_robux: int, max_order_robux: int|null, status: string, updated_at: string|null, is_live: bool}
+     * The stock of Instant Transfer, as before there were other routes, and the stock of every route in `routes`.
+     *
+     * @return array<string, mixed>
      */
     public function robux(): array
     {
@@ -29,17 +32,33 @@ class LiveStockService
     }
 
     /**
-     * @return array{available_robux: int, max_order_robux: int|null, status: string, updated_at: string|null, is_live: bool}
+     * @return array<string, mixed>
      */
     private function read(): array
     {
-        $pool = SupplierProduct::where('is_shared_pool', true)
+        $pools = SupplierProduct::where('is_shared_pool', true)
             ->whereRelation('supplier', 'code', LimbloxService::SUPPLIER)
-            ->first();
-        $robux = $pool->quantity ?? 0;
+            ->get()
+            ->keyBy('product_code');
+        $routes = [];
+
+        foreach (RobuxRoute::cases() as $route) {
+            $routes[$route->value] = $this->present($route, $pools->get($route->value));
+        }
+
+        return [...$routes[RobuxRoute::Instant->value], 'routes' => $routes];
+    }
+
+    /**
+     * @return array{available_robux: int|null, max_order_robux: int|null, status: string, updated_at: string|null, is_live: bool}
+     */
+    private function present(RobuxRoute $route, ?SupplierProduct $pool): array
+    {
+        $robux = $pool?->knownQuantity() ?? 0;
 
         return [
-            'available_robux' => $robux,
+            // Nobody knows the whole stock of gamepasses.
+            'available_robux' => $route === RobuxRoute::Gamepass ? null : $robux,
             // One order can be smaller than the whole stock, because it comes from one seller.
             'max_order_robux' => $pool?->max_per_order,
             'status' => match (true) {
@@ -58,12 +77,9 @@ class LiveStockService
      */
     private function isLive(SupplierProduct $pool): bool
     {
-        // An empty ROBLOX_SUPPLIER_DRIVER means the same as SUPPLIER_DRIVER, see SmileOneService::supplierNameFor().
-        $deliveredBy = config('services.roblox.supplier_driver') ?: config('services.supplier.driver');
-
-        return $pool->quantity !== null
+        return $pool->knownQuantity() !== null
             && ! in_array($pool->stock_status, [StockStatus::ApiError, StockStatus::Unknown], true)
             && $pool->observed_at?->gte(now()->subMinutes(config('inventory.suppliers.limblox.fresh'))) === true
-            && $deliveredBy !== TopixService::SUPPLIER;
+            && ! RobuxRouteService::isWithTopix();
     }
 }
