@@ -71,7 +71,7 @@ describe('order', () => {
     const reminder = screen.getByRole('note');
     within(reminder).getByText('ចំណាំសម្រាប់ Admin មុនវេរប្រាក់សងអតិថិជន៖');
     expect(within(reminder).getAllByRole('listitem').map((step) => step.textContent)).toEqual([
-      expect.stringContaining('ការពារសងជាន់គ្នា'),
+      expect.stringMatching(/មិនជោគជ័យ \(failed\).*ការពារសងជាន់គ្នា/),
       expect.stringContaining('Piphoptopup alert'),
       expect.stringContaining('ហាមសងប្រាក់'),
       expect.stringContaining('ស្ថានភាព Order ភ្លាមក្រោយសងរួច'),

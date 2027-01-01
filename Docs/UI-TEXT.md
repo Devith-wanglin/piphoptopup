@@ -139,9 +139,9 @@ No component contains Khmer words of its own.
 
 > ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង (លើកលែងតែករណីអតិថិជនបញ្ចូលឈ្មោះ ឬ ID គណនីខុស ហើយប្រព័ន្ធបានផ្ទេរជោគជ័យរួចរាល់)។
 
-- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours, except when the customer entered a wrong name or ID and the delivery to that account succeeded. The Roblox page warns about wrong names and accounts before the payment (`km.robloxAccount.rules`).
+- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours, except when the customer entered a wrong name or ID and the delivery to that account succeeded. The Roblox page says the same before the payment, also for accounts that cannot get Robux (`km.robloxAccount.noRefund` and `rules`).
 - Customers read it on `manual_review` and on `failed` after a payment, above the support button. `manual_review` needs it most: an admin pays the money back first and sets the order to `failed` after that.
-- The app sends no money back by itself. Every order in the admin panel shows what to check before a refund (`kmAdmin.refundReminder`, also chosen by the owner). It names `Refunded`, but the app has no such status: an order that was paid back is `failed`.
+- The app sends no money back by itself. Every order in the admin panel shows what to check before a refund (`kmAdmin.refundReminder`, also chosen by the owner). There is no status of its own for a refund: an order that was paid back is `failed`.
 - On the screen of an order, the support button opens Telegram with a message that has the order number and the amount (`km.support.message`).
 
 In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.

@@ -200,6 +200,8 @@ describe('which accounts can get Robux', () => {
     const card = within(screen.getByRole('region', { name: km.robloxAccount.checkBeforeBuying }));
 
     card.getByText(km.robloxAccount.noRefund);
+    // In the headline and in the rule. An order that failed is paid back (`km.support.refundPolicy`).
+    expect(card.getAllByText(/បើផ្ញើជោគជ័យរួចហើយ/)).toHaveLength(2);
     expect(card.getAllByRole('listitem').slice(0, 4).map(({ textContent }) => textContent)).toEqual([
       `ROBLOX KIDS${km.robloxAccount.cannotBuy}`,
       `ROBLOX SELECT${km.robloxAccount.cannotBuy}`,
