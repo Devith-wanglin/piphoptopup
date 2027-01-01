@@ -135,13 +135,13 @@ No component contains Khmer words of its own.
 | `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ`, that we have received the money (`km.order.failedText`), and the refund policy below | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
 
-**Refund policy** (`km.support.refundPolicy`). The owner chose it word for word on 31 December 2026. It keeps its Khmer digits and `លេខសម្គាល់ការបញ្ជាទិញ (Order ID)`:
+**Refund policy** (`km.support.refundPolicy`). The owner chose it word for word on 31 December 2026, and added the exception on 2 January 2027. It keeps its Khmer digits and `លេខសម្គាល់ការបញ្ជាទិញ (Order ID)`:
 
-> ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង។
+> ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង (លើកលែងតែករណីអតិថិជនបញ្ចូលឈ្មោះ ឬ ID គណនីខុស ហើយប្រព័ន្ធបានផ្ទេរជោគជ័យរួចរាល់)។
 
-- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours.
+- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours, except when the customer entered a wrong name or ID and the delivery to that account succeeded. The Roblox page warns about wrong names and accounts before the payment (`km.robloxAccount.rules`).
 - Customers read it on `manual_review` and on `failed` after a payment, above the support button. `manual_review` needs it most: an admin pays the money back first and sets the order to `failed` after that.
-- The app sends no money back by itself. Before you pay, look at the order in the admin panel: `failed` means that the money may already be back.
+- The app sends no money back by itself. Every order in the admin panel shows what to check before a refund (`kmAdmin.refundReminder`, also chosen by the owner). It names `Refunded`, but the app has no such status: an order that was paid back is `failed`.
 - On the screen of an order, the support button opens Telegram with a message that has the order number and the amount (`km.support.message`).
 
 In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.

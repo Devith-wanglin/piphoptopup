@@ -631,7 +631,9 @@ describe('help on every step', () => {
     expect(findLink().getAttribute('href')).toBe(
       `https://t.me/devith_virgo?text=${encodeURIComponent(km.support.message(ORDER_NUMBER, '$0.99 / 4,000៛'))}`,
     );
-    expect(screen.queryAllByText(km.support.refundPolicy)).toHaveLength(hasPolicy ? 1 : 0);
+    // With the exception, so that it does not contradict `km.robloxAccount.rules`.
+    const policy = /វេរប្រាក់សងវិញគ្រប់ចំនួន.*\(លើកលែងតែករណីអតិថិជនបញ្ចូលឈ្មោះ ឬ ID គណនីខុស ហើយប្រព័ន្ធបានផ្ទេរជោគជ័យរួចរាល់\)។$/;
+    expect(screen.queryAllByText(policy)).toHaveLength(hasPolicy ? 1 : 0);
   });
 
   it('moves the focus to a new step, so that keyboards and screen readers do not start at the top again', async () => {
