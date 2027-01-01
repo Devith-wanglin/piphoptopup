@@ -55,7 +55,7 @@ export default function LoginPage() {
   return (
     <main className="mx-auto max-w-sm px-4 py-12">
       <Card>
-        <h1 className="text-xl font-bold">TopUpKH Admin</h1>
+        <h1 className="text-xl font-bold">Piphoptopup Admin</h1>
         <form onSubmit={handleSubmit} className="space-y-4">
           <Field
             id="email"
