@@ -65,6 +65,19 @@ describe('order', () => {
     expectNoDecision();
   });
 
+  it.each(['manual_review', 'failed', 'completed'])('reminds the admin what to check before a refund of a %s order', async (status) => {
+    await openOrder({ 'GET /orders/7': [ok({ data: { ...REVIEW.data.data, status } })] });
+
+    const reminder = screen.getByRole('note');
+    within(reminder).getByText('ចំណាំសម្រាប់ Admin មុនវេរប្រាក់សងអតិថិជន៖');
+    expect(within(reminder).getAllByRole('listitem').map((step) => step.textContent)).toEqual([
+      expect.stringMatching(/មិនជោគជ័យ \(failed\).*ការពារសងជាន់គ្នា/),
+      expect.stringContaining('Piphoptopup alert'),
+      expect.stringContaining('ហាមសងប្រាក់'),
+      expect.stringContaining('ស្ថានភាព Order ភ្លាមក្រោយសងរួច'),
+    ]);
+  });
+
   it('completes an order in manual review', async () => {
     const { user, requestsTo } = await openOrder({
       'GET /orders/7': [REVIEW, COMPLETED],

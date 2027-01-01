@@ -85,7 +85,7 @@ This is the complete list for Phase 1 and Phase 2. The other documents link here
 - [ ] Deploy with `docker/docker-compose.prod.yml` (`DEPLOYMENT.md`). The files are ready, but never ran on a real server. Do not use `docker-compose.yml` there: it runs the Vite dev server, publishes the MySQL and Redis ports, and has a default database password.
 - [ ] Check that the `queue` container and the `scheduler` container run on the server. Without the scheduler, payments are not polled.
 - [ ] Run on a Linux disk. On a Windows drive such as `D:\`, starting PHP took about 34 seconds, so payments are found late. For a fast demo on Windows, move the project into the WSL2 file system.
-- [ ] Set `VITE_SUPPORT_URL` before the production build. The checkout tells customers to contact support, but shows no link without it.
+- [ ] Open the support button of the shop once and check that it leads to `@devith_virgo`. `VITE_SUPPORT_URL` changes the link; without it, the shop uses `https://t.me/devith_virgo`.
 - [ ] Keep the application log with level `info` (`LOG_LEVEL=info` or `debug`). It is the only record of who settled an order by hand and why. The `daily` log channel deletes files after 14 days, unless `LOG_DAILY_DAYS` says otherwise.
 
 ## Definition of Done

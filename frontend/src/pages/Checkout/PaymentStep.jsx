@@ -11,9 +11,13 @@ import SupportNote from './SupportNote';
 /** The seller has not bought the gamepass of the customer yet. */
 const NEEDS_GAMEPASS = ['pending_payment', 'paid', 'processing', 'manual_review'];
 
-export default function PaymentStep({ initialOrder, onNewOrder }) {
+export default function PaymentStep({ initialOrder, onNewOrder, onRenewed }) {
   const { order, error, isPolling, checkAgain } = useOrderPolling(initialOrder);
   const isMissing = error?.code === 'ORDER_NOT_FOUND';
+  // OrderStatus shows the support button itself, together with the refund policy.
+  const hasRefundPolicy =
+    !isMissing &&
+    (order.status === 'manual_review' || (order.status === 'failed' && order.failure_reason !== 'payment_expired'));
   const canCheckAgain = !isPolling && !isMissing && order.status !== 'completed';
 
   return (
@@ -26,7 +30,13 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
           </AlertDescription>
         </Alert>
       )}
-      <OrderStatus order={order} isMissing={isMissing} isPolling={isPolling} onNewOrder={onNewOrder} />
+      <OrderStatus
+        order={order}
+        isMissing={isMissing}
+        isPolling={isPolling}
+        onNewOrder={onNewOrder}
+        onRenewed={onRenewed}
+      />
       {order.gamepass && NEEDS_GAMEPASS.includes(order.status) && (
         <Alert role="note" variant="warning">
           <TriangleAlertIcon aria-hidden="true" />
@@ -39,7 +49,7 @@ export default function PaymentStep({ initialOrder, onNewOrder }) {
         </Button>
       )}
       <OrderSummary order={order} />
-      <SupportNote hasOrder />
+      {!hasRefundPolicy && <SupportNote order={order} />}
     </div>
   );
 }

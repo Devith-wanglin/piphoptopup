@@ -4,10 +4,10 @@ import { AnimatedBackgroundGroup } from '@/components/ui/animated-background';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { createOrder } from '../../api/orders';
 import { listPackages } from '../../api/packages';
 import PackageCard from '../../components/PackageCard';
 import RobloxLiveStockBadge from '../../components/RobloxLiveStockBadge';
+import useCreateOrder from '../../hooks/useCreateOrder';
 import useFetch from '../../hooks/useFetch';
 import useRobloxLiveStock from '../../hooks/useRobloxLiveStock';
 import km from '../../locales/km';
@@ -34,23 +34,15 @@ import RobuxNotice from './RobuxNotice';
 
 const SKELETON_CARDS = ['a', 'b', 'c', 'd', 'e', 'f'];
 
-/** 32 random hex digits. Not crypto.randomUUID(), which browsers only have on https and localhost. */
-const createIdempotencyKey = () =>
-  Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
-
 export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   const loadPackages = useCallback(() => listPackages(game.slug), [game.slug]);
   const { data, error: listError, isLoading, reload } = useFetch(loadPackages);
   const [selectedId, setSelectedId] = useState(null);
   const [chosenMethod, setChosenMethod] = useState(null);
-  const [orderError, setOrderError] = useState(null);
-  const [isCreating, setIsCreating] = useState(false);
+  const { create, error: orderError, isCreating, clearError } = useCreateOrder(onOrderCreated);
   const [gamepassText, setGamepassText] = useState('');
   const [hasGamepassError, setHasGamepassError] = useState(false);
   const gamepassRef = useRef(null);
-  // What the customer tried to order last, and its key. When the answer got lost, the next try with the same key gets the
-  // order that already exists.
-  const lastTry = useRef(null);
 
   // Roblox has two products, and Robux have three routes. The customer has already chosen.
   const wantsRobux = isRobux(game.slug, player.deliveryType);
@@ -78,41 +70,24 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
   // The order is created by this click and not when the payment step appears, because React may run effects twice.
   const handleCreateOrder = async () => {
     const gamepassId = needsGamepass ? parseGamepassId(gamepassText) : null;
-    setOrderError(null);
+    clearError();
     setHasGamepassError(needsGamepass && !gamepassId);
     if (needsGamepass && !gamepassId) {
       gamepassRef.current.focus();
       return;
     }
 
-    setIsCreating(true);
-    const purchase = [selected.id, paymentMethod, gamepassId].join();
-    if (lastTry.current?.purchase !== purchase) {
-      lastTry.current = { purchase, key: createIdempotencyKey() };
-    }
-    try {
-      const order = await createOrder(
-        {
-          game: game.slug,
-          package_id: selected.id,
-          player_id: player.playerId,
-          payment_method: paymentMethod,
-          ...(player.zoneId && { zone_id: player.zoneId }),
-          ...(player.ageVerified && { age_verified: true }),
-          ...(gamepassId && { gamepass_id: gamepassId }),
-        },
-        lastTry.current.key,
-      );
-      onOrderCreated(order);
-    } catch (error) {
-      setOrderError(error);
-      setIsCreating(false);
-      if (error.code === 'PACKAGE_NOT_FOUND') {
-        reload();
-      }
-      if (error.code === 'IDEMPOTENCY_KEY_REUSED') {
-        lastTry.current = null;
-      }
+    const error = await create({
+      game: game.slug,
+      package_id: selected.id,
+      player_id: player.playerId,
+      payment_method: paymentMethod,
+      ...(player.zoneId && { zone_id: player.zoneId }),
+      ...(player.ageVerified && { age_verified: true }),
+      ...(gamepassId && { gamepass_id: gamepassId }),
+    });
+    if (error?.code === 'PACKAGE_NOT_FOUND') {
+      reload();
     }
   };
 
@@ -149,7 +124,7 @@ export default function PackageStep({ game, player, onBack, onOrderCreated }) {
         <div role="status" className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4">
           <span className="sr-only">{km.packages.loading}</span>
           {SKELETON_CARDS.map((card) => (
-            <Skeleton key={card} className="h-52 rounded-2xl" />
+            <Skeleton key={card} className="h-[8.25rem] rounded-2xl" />
           ))}
         </div>
       )}
