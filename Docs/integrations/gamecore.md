@@ -1,6 +1,6 @@
 # `gamecore`: gift cards and the fallback for Robux, from the Nexus Shop API
 
-Status: built and tested with faked answers. **Never tried with a real account.** The documentation was read on 2 January 2027 (version 1.12.3): https://nexus.amadeustech.dev/docs/api
+Status: the products were read from the real account on 3 January 2027, and all 29 fit. **Nothing was ever ordered there.** Orders, balance and webhooks are tested with faked answers. The documentation was read on 2 January 2027 (version 1.12.3): https://nexus.amadeustech.dev/docs/api
 
 **Three names that are easy to mix up:**
 
@@ -20,20 +20,22 @@ So the shop token of Nexus belongs in **`GAMECORE_API_KEY`**. In `NEXUS_API_KEY`
 | Robux by Instant Transfer (`robux_viaid:<amount>`) | Limblox, by user ID | **Nexus, by username** (`roblox:robux-username:<amount>`), for amounts that an admin has started |
 | Robux by Group Payout, Gamepass | Limblox | - |
 | Roblox gift cards in Robux (`RBX-PIN-<amount> Robux`) | **Nexus** (`roblox:robux-code:<amount>`) when an admin has started the card | Otherwise Topix |
-| Roblox gift cards in USD (`RBX-PIN-10`) | Our own stock | - |
+| Roblox gift cards in USD (`RBX-PIN-10`) | Our own stock. Nexus has some in other categories, and we do not use them | - |
 
 Customers never read the name of a supplier.
 
 ## 2. The API
 
+**Two versions.** Cards are in `/api/v3`. Robux by username are only in the old `/api/v1`: version 3 answers 404 for them. Nexus calls version 1 deprecated, without a date for its end. A product must be read and ordered through the same version, see `GameCoreCatalog::apiOf()`. Orders, the balance and webhooks are the same in both.
+
 Base address `https://nexus.amadeustech.dev`. The sandbox is `https://nexus-sandbox.amadeustech.dev`. Every request has the header `Authorization: Shop <shop id>:<token>`.
 
 | Our use | Request | Class |
 |---|---|---|
-| Catalog, and the stock check of every minute | `GET /api/v3/products?categoryId=roblox:robux-username&include=metadata`, and the same for `roblox:robux-code`. Only products that can be ordered now are listed, so a missing one is sold out | `GameCoreCatalog`, `StockSyncService` |
-| Price and fields right before the payment and before the order | `GET /api/v3/products/{id}` | `GameCoreSupplierDriver` |
+| Catalog, and the stock check of every minute | `GET /api/v1/products?categoryId=roblox:robux-username&include=metadata`, and `GET /api/v3/products` with `roblox:robux-code`. Only products that can be ordered now are listed, so a missing one is sold out | `GameCoreCatalog`, `StockSyncService` |
+| Price and fields right before the payment and before the order | `GET /api/v1/products/{id}` or `GET /api/v3/products/{id}`. A 404 is only text, without JSON | `GameCoreSupplierDriver` |
 | Our money | `GET /api/v2/shops/my/balance` | `GameCoreService` |
-| Order | `POST /api/v3/orders`: `product`, `deliveryData`, `externalId`, `amount` (always 1), `maxTotalPrice` | `GameCoreSupplierDriver` |
+| Order | `POST /api/v1/orders` or `POST /api/v3/orders`, like the product: `product`, `deliveryData`, `externalId`, `amount` (always 1), `maxTotalPrice` | `GameCoreSupplierDriver` |
 | Result | `GET /api/v3/orders/{id}`: `status`, and `cdKeys[0].code` is the code of a card | `GameCoreService` |
 | Is there an order from a try before? | `GET /api/v3/orders/external/{externalId}` | `GameCoreService` |
 | Webhook | `statusChange`. The header `Sign` is the hex HMAC-SHA256 over the raw body. The key is the **whole shop token**, with the number and the colon | `GameCoreWebhookSignature` |
@@ -41,6 +43,7 @@ Base address `https://nexus.amadeustech.dev`. The sandbox is `https://nexus-sand
 What is easy to get wrong:
 - **A failed order frees its `externalId`.** The same request then buys a second time. And `DELIVERY_UNCONFIRMED` is a failed order that the customer may have got. So before every repeat, we ask for the order of the try before.
 - `externalId` is `Order::idempotencyKey()` and not the order number. Another server with the same token can have the same order number, and would get the gift card of this one.
+- The username goes into the field `playerId`. The old version can change this name at any time, so we read it again right before the first request.
 - `deliveryData` must be an object: `{}` for a card, never `[]`.
 - There is no webhook secret. A new token in the Control Panel changes the key of the signature at once.
 - The address of the webhook is **not** in our requests. Enter it in the Control Panel.
@@ -60,7 +63,7 @@ What is easy to get wrong:
 - **The sandbox and real money never meet.** With the sandbox, no customer who pays real money can buy. With the real address, no test payment can buy.
 - The product and the field are saved in `orders.fulfillment_request_ref` (`gamecore:<order>:<product id>:<field>`) before the first request, so every try sends the same.
 
-What an answer to `POST /api/v3/orders` means:
+What an answer to a new order means:
 
 | Answer | Meaning | What we do |
 |---|---|---|
@@ -69,16 +72,21 @@ What an answer to `POST /api/v3/orders` means:
 | 500 `DELIVERY_UNCONFIRMED` | The customer may have got it | Nothing is sent again. `manual_review` with `delivery_unclear` at once |
 | Everything else: a timeout, every other 500, 409 `DUPLICATE_EXTERNAL_ID`, an answer without JSON | **Nobody knows** | Ask for the order with our `externalId` first. Send again only when Nexus has none |
 
-## 4. Not confirmed
+## 4. What is known, and what is not
 
-The public documentation does not name our two product families. The owner has seen them in the account (shop 170) on 2 January 2027. Look at these points before the first real order:
+Read from the real account (shop 170) on 3 January 2027, with GET requests only:
 
-1. `php artisan gamecore:sync-catalog` must list `roblox:robux-username:*` and `roblox:robux-code:*`. The form of `categoryId` differs between the examples of the documentation.
-2. The name of the username field. We take the only required text field when its ID or its label says username or nickname. Otherwise the product shows the problem `fields`.
-3. The `type` of the products. We expect `topup`, and `gift_card` or `cdkey`.
-4. In which countries the cards work. `regions` comes from `metadata.region` and can be empty.
-5. How long "Robux by username" takes, and whether Roblox holds the Robux back for some days.
-6. The answer of `GET /api/v3/orders/external/{externalId}`. It is named once and has no example. When we cannot read it, nothing is sent again, and the order goes to `manual_review` with `delivery_unclear`.
+- All 18 `roblox:robux-username:*` and all 11 `roblox:robux-code:*` exist, and every ID ends in the amount of its name.
+- Robux by username: `type` is `topup`, one required text field `playerId` ("Roblox username"), one per order. An order usually takes about 1.5 minutes (`estimatedDeliverySec`).
+- Cards: `type` is `cdkey` or `gift_card`, without a field. Usually about 3 minutes, when Nexus says it.
+- **`roblox:robux-code:2000` is only for the USA.** For 50, 300, 2500, 5250 and 11000, Nexus names no region. The others are global.
+
+Still open before the first real order:
+
+1. Whether the cards without a region work in Cambodia. Do not start the one for the USA.
+2. Whether Roblox holds the Robux of "by username" back for some days.
+3. The answer of `GET /api/v3/orders/external/{externalId}`. It is named once and has no example. When we cannot read it, or when it is a 404 without JSON, nothing is sent again, and the order goes to `manual_review` with `delivery_unclear`.
+4. When Nexus ends version 1. The products by username then show `not_listed`, and nothing is sold. Limblox still delivers. Change `GameCoreCatalog::apiOf()` when version 3 has them.
 
 **Codes that do not work:** a code product without an instruction of its own gets a default one from Nexus. It asks for a continuous screen recording of the purchase and the activation. Customers do not make one, so a claim for a bad code can be refused.
 
