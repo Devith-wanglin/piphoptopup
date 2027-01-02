@@ -18,11 +18,12 @@ use App\Models\SupplierProduct;
 use App\Services\Inventory\SupplierMappingService;
 use App\Services\Suppliers\GameCoreCatalog;
 use App\Services\Suppliers\GameCoreService;
+use App\Services\Suppliers\TopixService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * The products of GameCore on the page of the Roblox packages: load them, link one to a package, set the prices, and start or stop the
+ * The products of Nexus on the page of the Roblox packages: load them, link one to a package, set the prices, and start or stop the
  * sale. Nothing of it is sold before its start.
  */
 class AdminGameCoreService
@@ -51,7 +52,7 @@ class AdminGameCoreService
                 ])
                 ->map(fn (SupplierProduct $product): array => [
                     'id' => $product->id,
-                    'product_id' => GameCoreCatalog::idOf($product),
+                    'product_id' => $product->product_code,
                     'name' => $product->name,
                     ...array_intersect_key($product->details, array_flip(['kind', 'amount', 'regions', 'problem'])),
                     'cost_usd' => $product->cost_usd,
@@ -91,7 +92,7 @@ class AdminGameCoreService
     }
 
     /**
-     * Link a product to the packages with the same amount. They leave their old product of GameCore. A gift card that we do not have gets a
+     * Link a product to the packages with the same amount. They leave their old product of Nexus. A gift card that we do not have gets a
      * package, with the usual markup.
      *
      * @return array{is_enabled: bool, products: list<array<string, mixed>>}
@@ -119,9 +120,18 @@ class AdminGameCoreService
             }
             foreach ($packages as $package) {
                 $before = $package->only(['backup_sku']);
-                $package->update(['backup_sku' => GameCoreCatalog::linkTo(GameCoreCatalog::idOf($product))]);
+                $package->update(['backup_sku' => GameCoreCatalog::linkTo($product->product_code)]);
                 AdminAuditLog::record('gamecore.linked', $package, $before, $package->only(['backup_sku']), $adminId);
                 $this->mappings->syncPackage($package);
+
+                // Customers must not see a new card before its start. Every card in Robux could also come from Topix, and only the next
+                // price list tells whether this one does.
+                if ($package->wasRecentlyCreated) {
+                    SupplierProduct::whereRelation('supplier', 'code', TopixService::SUPPLIER)
+                        ->whereRelation('mappings', 'package_id', $package->id)
+                        ->whereNull('observed_at')
+                        ->update(['stock_status' => StockStatus::OutOfStock, 'stock_reason' => 'not_listed']);
+                }
             }
         }, SupplierMappingService::ATTEMPTS);
 
@@ -157,8 +167,8 @@ class AdminGameCoreService
     }
 
     /**
-     * Give the linked packages of one kind the price of GameCore plus a markup, rounded up to cents. The 5 % of GameCore are already in its
-     * price. Limblox delivers Robux most of the time, so for them this only raises a price that is too low for GameCore.
+     * Give the linked packages of one kind the price of Nexus plus a markup, rounded up to cents. Limblox delivers Robux most of the time,
+     * so for them this only raises a price that is too low for Nexus.
      *
      * @param  string  $markupPercent  up to two decimals
      * @return array{updated: int, is_enabled: bool, products: list<array<string, mixed>>}
@@ -216,20 +226,12 @@ class AdminGameCoreService
 
     private function createCard(Game $roblox, SupplierProduct $product): Package
     {
-        [$number, $unit] = explode(' ', $product->details['amount']);
+        $robux = (int) $product->details['amount'];
 
         return $roblox->packages()->create([
-            // The page translates the names of cards in Robux and in USD.
-            'name' => match ($unit) {
-                'ROBUX' => "{$number} Robux Gift Card",
-                'USD' => "\${$number} Gift Card",
-                default => "{$number} {$unit} Gift Card",
-            },
-            'primary_sku' => 'RBX-PIN-'.match ($unit) {
-                'ROBUX' => "{$number} Robux",
-                'USD' => $number,
-                default => "{$number} {$unit}",
-            },
+            // The page translates this name.
+            'name' => "{$robux} Robux Gift Card",
+            'primary_sku' => "RBX-PIN-{$robux} Robux",
             'delivery_type' => Package::GIFT_CARD,
             'is_active' => true,
             ...$this->prices($product, (string) config('services.supplier.markup_percent')),

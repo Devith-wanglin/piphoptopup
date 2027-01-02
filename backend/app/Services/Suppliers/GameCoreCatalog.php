@@ -13,14 +13,13 @@ use App\Models\PackageSupplierMapping;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Services\Roblox\PinStockService;
-use App\Support\ServiceMode;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Which products of GameCore we sell. An admin links a package to one of them: `backup_sku` of the package is then
- * `gamecore:<product id>`. The product must have the same amount as the package, such as "400 ROBUX" or "10 USD", or the link does
- * not count. So a wrong link can never deliver another amount.
+ * Which products of Nexus we sell. An admin links a package to one of them: `backup_sku` of the package is then
+ * `gamecore:<product id>`, such as `gamecore:roblox:robux-username:400`. The ID names the kind and the amount, and both must be those of
+ * the package, or the link does not count. So a wrong link can never deliver another amount.
  *
  * A new product is paused. It is only sold after an admin has started it, which also verifies its mapping.
  */
@@ -36,48 +35,42 @@ class GameCoreCatalog
      */
     public const string CARD = 'card';
 
+    /**
+     * The categories at Nexus. The ID of a product is its category, a colon and the amount of Robux: `roblox:robux-code:800`. We save it
+     * as the `product_code`.
+     */
+    public const array CATEGORIES = [self::TOP_UP => 'roblox:robux-username', self::CARD => 'roblox:robux-code'];
+
     private const string LINK_PREFIX = 'gamecore:';
 
     /**
-     * The only number in the name, and its unit: "1.700 Robux", "30 AUD", "$10".
+     * What the ID or the label of the only field says that we can fill in. The documentation does not name it for these products.
      */
-    private const string AMOUNT = '/^\D*?(\$)?(\d[\d., ]*?)\s*(robux|[a-z]{3}\b)?(?!.*\d)/i';
-
-    /**
-     * The only field that we can fill in. The documentation does not name it for Roblox, and it can differ for every product.
-     */
-    private const string USERNAME_FIELD = '/^(?=[\w-]{1,30}$).*(user_?name|nick(name)?|login)$/i';
+    private const string USERNAME = '/user[ _-]?name|nick/i';
 
     public function __construct(
         private readonly GameCoreService $gamecore,
         private readonly PinStockService $pins,
     ) {}
 
-    public static function linkTo(int $productId): string
+    public static function linkTo(string $productId): string
     {
         return self::LINK_PREFIX.$productId;
     }
 
     /**
-     * @return int|null the product ID at GameCore, or null when the package has no link
+     * @return string|null the product ID at Nexus, or null when the package has no link
      */
-    public static function linkOf(Package $package): ?int
+    public static function linkOf(Package $package): ?string
     {
-        return preg_match('/^'.self::LINK_PREFIX.'([1-9]\d{0,17})$/D', (string) $package->backup_sku, $match) === 1 ? (int) $match[1] : null;
-    }
+        $link = (string) $package->backup_sku;
+        $id = str_starts_with($link, self::LINK_PREFIX) ? substr($link, strlen(self::LINK_PREFIX)) : '';
 
-    public static function codeOf(int $productId): string
-    {
-        return GameCoreService::GAME.':'.$productId;
-    }
-
-    public static function idOf(SupplierProduct $product): int
-    {
-        return (int) substr($product->product_code, strlen(GameCoreService::GAME.':'));
+        return self::read($id) === null ? null : $id;
     }
 
     /**
-     * What a customer gets for this package, written like describe() writes it for a product. Null when GameCore cannot have it.
+     * What a customer gets for this package, written like describe() writes it for a product. Null when Nexus cannot have it.
      */
     public static function amountOf(Package $package): ?string
     {
@@ -87,48 +80,36 @@ class GameCoreCatalog
             return $robux === null ? null : "{$robux} ROBUX";
         }
 
-        // RBX-PIN-10 is a card of 10 USD. Every other card names its unit.
-        return preg_match('/^RBX-PIN-([1-9]\d*)(?: (Robux|[A-Z]{3}))?$/D', $package->primary_sku, $match) === 1
-            ? $match[1].' '.strtoupper($match[2] ?? 'USD')
-            : null;
+        // Nexus has no cards in USD, such as RBX-PIN-10.
+        return preg_match('/^RBX-PIN-([1-9]\d*) Robux$/D', $package->primary_sku, $match) === 1 ? "{$match[1]} ROBUX" : null;
     }
 
     /**
      * What we have to know about a product before we can sell it.
      *
-     * @param  array<string, mixed>  $product  as in the answer of GameCore
+     * @param  array<string, mixed>  $product  as in the answer of Nexus
      * @return array{kind: string|null, amount: string|null, username_field: string|null, regions: list<string>, problem: string|null} without
      *                                                                                                                                 a kind, we cannot order it, and `problem` says why
      */
     public static function describe(array $product): array
     {
-        $fields = is_array($product['deliveryDataSchema'] ?? null) ? $product['deliveryDataSchema'] : [];
+        [$kind, $amount] = self::read((string) ($product['id'] ?? '')) ?? [null, null];
+        $fields = is_array($product['deliveryData'] ?? null) ? $product['deliveryData'] : [];
         $required = array_values(array_filter($fields, fn (mixed $field): bool => is_array($field) && ($field['required'] ?? false) === true));
-        $field = count($required) === 1 && ($required[0]['type'] ?? null) === 'text' && is_string($required[0]['id'] ?? null)
-            && preg_match(self::USERNAME_FIELD, $required[0]['id']) === 1 ? $required[0]['id'] : null;
-        $type = $product['deliveryType'] ?? null;
-        $amount = self::amountIn(is_string($product['name'] ?? null) ? trim($product['name']) : '');
-        $kind = match (true) {
-            $type === 'gift_card' && $required === [] => self::CARD,
-            $type === 'id_only' && $field !== null && str_ends_with((string) $amount, ' ROBUX') => self::TOP_UP,
+        $field = $kind === self::TOP_UP && count($required) === 1 ? self::usernameField($required[0]) : null;
+        $problem = match (true) {
+            $kind === null, ! self::sellsOne($product['amountType'] ?? null) => 'amount',
+            ! in_array($product['type'] ?? null, $kind === self::CARD ? ['gift_card', 'cdkey'] : ['topup'], true) => 'delivery_type',
+            $kind === self::CARD ? $required !== [] : $field === null => 'fields',
             default => null,
         };
-        $regions = array_map(
-            fn (mixed $region): string => is_array($region) ? (string) ($region['country'] ?? $region['key'] ?? '') : '',
-            is_array($product['regions'] ?? null) ? $product['regions'] : [],
-        );
 
         return [
-            'kind' => $amount === null ? null : $kind,
+            'kind' => $problem === null ? $kind : null,
             'amount' => $amount,
-            'username_field' => $kind === self::TOP_UP ? $field : null,
-            'regions' => array_values(array_filter($regions)),
-            'problem' => match (true) {
-                $kind !== null && $amount !== null => null,
-                ! in_array($type, ['gift_card', 'id_only'], true) => 'delivery_type',
-                $amount === null => 'amount',
-                default => 'fields',
-            },
+            'username_field' => $problem === null ? $field : null,
+            'regions' => self::regionsOf($product['metadata']['region'] ?? null),
+            'problem' => $problem,
         ];
     }
 
@@ -138,7 +119,7 @@ class GameCoreCatalog
     public static function linkedProduct(Package $package): ?SupplierProduct
     {
         $id = self::linkOf($package);
-        $product = $id === null ? null : SupplierProduct::where('product_code', self::codeOf($id))
+        $product = $id === null ? null : SupplierProduct::where('product_code', $id)
             ->whereRelation('supplier', 'code', GameCoreService::SUPPLIER)
             ->first();
 
@@ -146,7 +127,7 @@ class GameCoreCatalog
     }
 
     /**
-     * The products that GameCore delivers for these packages, sold out or not. An admin has started them.
+     * The products that Nexus delivers for these packages, sold out or not. An admin has started them.
      *
      * @param  iterable<Package>  $packages
      * @return array<int, SupplierProduct> by the ID of the package
@@ -190,7 +171,7 @@ class GameCoreCatalog
 
     /**
      * The linked gift cards that nobody can deliver now, so customers must not see them. Before the start, a card in Robux still comes
-     * from Topix, and a card in USD from our own stock.
+     * from Topix, unless Topix does not list it, and a card in USD comes from our own stock.
      *
      * @param  iterable<Package>  $packages
      * @return list<int> the IDs of the packages
@@ -205,9 +186,13 @@ class GameCoreCatalog
 
         $started = $this->started($cards);
         $offers = $this->offers($cards);
+        $notAtTopix = PackageSupplierMapping::whereIn('package_id', $cards->pluck('id'))
+            ->whereRelation('supplier', 'code', TopixService::SUPPLIER)
+            ->whereRelation('product', 'stock_status', StockStatus::OutOfStock)
+            ->pluck('package_id');
 
         return $cards->reject(fn (Package $card): bool => isset($offers[$card->id])
-            || (! isset($started[$card->id]) && TopixCatalog::isGiftCard($card->primary_sku))
+            || (! isset($started[$card->id]) && TopixCatalog::isGiftCard($card->primary_sku) && ! $notAtTopix->contains($card->id))
             || $this->pins->countAvailable($this->pins->valueOf($card) ?? 0) > 0)->pluck('id')->values()->all();
     }
 
@@ -222,29 +207,27 @@ class GameCoreCatalog
     }
 
     /**
-     * Read the whole list, so that an admin can link its products. New products are paused. The stock and the price of a linked
+     * Read both categories, so that an admin can link their products. New products are paused. The stock and the price of a linked
      * product stay as they are, because StockSyncService checks them and sends the alerts.
      *
-     * @return int how many products GameCore has listed
+     * @return int how many products Nexus has listed
      *
      * @throws SupplierException
      */
     public function sync(): int
     {
         // Before the transaction, so that no lock waits for the network.
-        $products = collect($this->gamecore->products())
-            ->filter(fn (array $product): bool => is_int($product['id'] ?? null) && is_string($product['name'] ?? null))
-            ->keyBy(fn (array $product): string => self::codeOf($product['id']));
+        $products = collect(self::CATEGORIES)
+            ->flatMap(fn (string $category): array => $this->gamecore->products($category))
+            ->filter(fn (array $product): bool => is_string($product['id'] ?? null) && is_string($product['name'] ?? null))
+            ->keyBy('id');
 
         if ($products->isEmpty()) {
-            throw new SupplierException('UNKNOWN: gamecore lists nothing for Roblox. Enable Roblox on the Catalog page of the partner cabinet.');
+            throw new SupplierException('UNKNOWN: Nexus lists no Robux by username and no gift cards for our shop. Look at the filter rules of the shop in its Control Panel.');
         }
 
-        // Not in a migration: until GameCore is used, an older version of this app must not find a supplier that it does not know.
-        $supplier = Supplier::firstOrCreate(
-            ['code' => GameCoreService::SUPPLIER],
-            ['name' => 'GameCore', ...(ServiceMode::isMock() ? ['balance_usd' => 50, 'balance_checked_at' => now()] : [])],
-        );
+        // Not in a migration: until Nexus is used, an older version of this app must not find a supplier that it does not know.
+        $supplier = Supplier::updateOrCreate(['code' => GameCoreService::SUPPLIER], ['name' => GameCoreService::NAME]);
 
         DB::transaction(function () use ($supplier, $products): void {
             SupplierProduct::insertOrIgnore($products->keys()->map(fn (string $code): array => [
@@ -275,15 +258,15 @@ class GameCoreCatalog
     }
 
     /**
-     * Our price in USD, with the 5 % of GameCore already in it. 0 means that the product cannot be ordered now.
+     * Our price in USD, with every fee already in it.
      *
      * @param  array<string, mixed>  $product
      */
     public static function priceOf(array $product): ?float
     {
-        $price = $product['wholesalePrice'] ?? null;
+        $price = $product['price'] ?? null;
 
-        return is_numeric($price) && $price > 0 && ($product['inStock'] ?? true) !== false ? (float) $price : null;
+        return is_numeric($price) && $price > 0 ? (float) $price : null;
     }
 
     private static function fits(SupplierProduct $product, Package $package): bool
@@ -295,19 +278,53 @@ class GameCoreCatalog
             && ($product->details['kind'] ?? null) === ($package->isGiftCard() ? self::CARD : self::TOP_UP);
     }
 
-    private static function amountIn(string $name): ?string
+    /**
+     * @return array{string, string}|null the kind and the amount that the ID of a product names
+     */
+    private static function read(string $productId): ?array
     {
-        if (preg_match(self::AMOUNT, $name, $match) !== 1) {
-            return null;
+        $kind = preg_match('/^(.+):([1-9]\d{0,8})$/D', $productId, $match) === 1 ? array_search($match[1], self::CATEGORIES, true) : false;
+
+        return $kind === false ? null : [$kind, "{$match[2]} ROBUX"];
+    }
+
+    /**
+     * @param  array<string, mixed>  $field
+     */
+    private static function usernameField(array $field): ?string
+    {
+        $id = is_string($field['id'] ?? null) ? $field['id'] : '';
+        $label = is_string($field['label'] ?? null) ? $field['label'] : '';
+
+        return ($field['type'] ?? null) === 'text' && preg_match('/^[\w-]{1,30}$/D', $id) === 1 && preg_match(self::USERNAME, "{$id} {$label}") === 1
+            ? $id
+            : null;
+    }
+
+    /**
+     * Each of our orders buys the amount 1.
+     */
+    private static function sellsOne(mixed $rule): bool
+    {
+        return match (is_array($rule) ? $rule['type'] ?? null : null) {
+            'one' => true,
+            'multiple' => ($rule['min'] ?? 1) <= 1 && ($rule['max'] ?? 1) >= 1,
+            default => false,
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function regionsOf(mixed $region): array
+    {
+        if (! is_array($region)) {
+            return [];
+        }
+        if (($region['global'] ?? false) === true) {
+            return ['global'];
         }
 
-        $number = trim($match[2], ' .,');
-        $unit = strtoupper($match[3] ?? '');
-        $unit = $unit === '' && $match[1] === '$' ? 'USD' : $unit;
-
-        // "10.50" is no whole amount, and "1.700" is a thousand.
-        return $unit === '' || preg_match('/^\d{1,3}([., ]\d{3})+$|^\d+$/D', $number) !== 1
-            ? null
-            : (int) preg_replace('/\D/', '', $number).' '.$unit;
+        return array_values(array_filter((array) (($region['countries'] ?? []) ?: ($region['regions'] ?? [])), is_string(...)));
     }
 }

@@ -11,8 +11,8 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 
 /**
- * GameCore in mock mode. It answers our requests with the JSON of the documentation, so everything around it runs like with the real
- * one: the catalog, the prices, the idempotency key and the gift card codes. Nothing leaves the computer.
+ * Nexus in mock mode. It answers our requests with the JSON of the documentation, so everything around it runs like with the real
+ * one: the catalog, the prices, the repeated orders and the gift card codes. Nothing leaves the computer.
  */
 class MockGameCore
 {
@@ -20,24 +20,27 @@ class MockGameCore
 
     private const int KEEP_SECONDS = 86400;
 
+    private const float BALANCE = 50;
+
     /**
-     * Two kinds of a real catalog: Robux by username, and codes. The last three cannot be sold by this app.
+     * The amounts that the owner has seen in the account on 2 January 2027.
      */
-    private const array PRODUCTS = [
-        [80, '80 Robux', 'id_only', 0.67], [200, '200 Robux', 'id_only', 1.66], [400, '400 Robux', 'id_only', 3.31],
-        [800, '800 Robux', 'id_only', 6.62], [1000, '1000 Robux', 'id_only', 8.27], [2000, '2000 Robux', 'id_only', 16.53],
-        [4500, '4500 Robux', 'id_only', 37.18],
-        [10100, '100 Robux', 'gift_card', 1.32], [10400, '400 Robux', 'gift_card', 5.09], [10800, '800 Robux', 'gift_card', 9.97],
-        [11000, '1000 Robux', 'gift_card', 12.34], [20010, '10 USD', 'gift_card', 10.29], [20030, '30 AUD', 'gift_card', 20.48],
-        [30400, '400 Robux (Login)', 'login_required', 3.05], [30500, '500 Robux', 'service', 4.12], [30600, 'Premium', 'gift_card', 5.24],
+    private const array AMOUNTS = [
+        GameCoreCatalog::TOP_UP => [80, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500],
+        GameCoreCatalog::CARD => [50, 100, 300, 500, 800, 2000, 2500, 4500, 5250, 10000, 11000],
     ];
 
     /**
-     * Replaces the settings too, so that a real key in .env is never used here.
+     * Invented prices for one Robux, in USD.
+     */
+    private const array RATES = [GameCoreCatalog::TOP_UP => 0.00827, GameCoreCatalog::CARD => 0.0124];
+
+    /**
+     * Replaces the settings too, so that a real token in .env is never used here.
      */
     public static function install(): void
     {
-        config(['services.gamecore' => ['enabled' => true, 'base_url' => self::URL, 'api_key' => 'gc_test_mock', 'webhook_secret' => 'mock']]);
+        config(['services.gamecore' => ['enabled' => true, 'base_url' => self::URL, 'api_key' => '1:mock']]);
         Http::fake([self::URL.'/*' => self::answer(...)]);
     }
 
@@ -46,113 +49,113 @@ class MockGameCore
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
         return match (true) {
-            $request->method() === 'POST' && $path === '/b2b/orders' => self::order($request),
-            str_starts_with($path, '/b2b/orders/') => self::found(Cache::get('mock.gamecore.order.'.basename($path)), 'Order not found'),
-            $path === '/b2b/catalog/games/roblox/products' => self::found(array_map(self::product(...), self::PRODUCTS), ''),
-            str_starts_with($path, '/b2b/catalog/products/') => self::found(self::productById((int) basename($path)), 'Product not found'),
-            default => self::refused('Not found', 404),
+            $request->method() === 'POST' && $path === '/api/v3/orders' => self::order($request),
+            str_starts_with($path, '/api/v3/orders/external/') => self::found(
+                Cache::get('mock.gamecore.order.'.Cache::get('mock.gamecore.number.'.rawurldecode(basename($path)))),
+            ),
+            str_starts_with($path, '/api/v3/orders/') => self::found(Cache::get('mock.gamecore.order.'.basename($path))),
+            $path === '/api/v3/products' => Http::response(array_values(array_filter(
+                self::products(),
+                fn (array $product): bool => str_starts_with($product['id'], $request['categoryId'].':'),
+            ))),
+            str_starts_with($path, '/api/v3/products/') => self::found(self::product(basename($path))),
+            $path === '/api/v2/shops/my/balance' => Http::response(['balance' => self::BALANCE]),
+            default => self::found(null),
         };
     }
 
     private static function order(Request $request): PromiseInterface
     {
-        $key = $request->header('X-Idempotency-Key')[0] ?? '';
-        $item = $request['items'][0] ?? [];
-        $product = self::productById((int) ($item['productId'] ?? 0));
+        $product = self::product((string) $request['product']);
 
-        if ($key === '') {
-            return self::refused('X-Idempotency-Key header is required', 400);
-        }
         if ($product === null) {
-            return self::refused('Product not found or unavailable', 400);
+            return self::refused('PRODUCT_NOT_FOUND', 'Product not found', 400);
+        }
+        if (isset($request['maxTotalPrice']) && $product['price'] > $request['maxTotalPrice']) {
+            return self::refused('PRICE_CHANGED', 'The price is above maxTotalPrice', 409);
         }
 
-        // The same key gets the same order, and no second one.
-        $code = Cache::remember("mock.gamecore.key.{$key}", self::KEEP_SECONDS, fn (): string => 'mock-'.strtoupper(Str::random(6)));
-        $isCard = $product['deliveryType'] === 'gift_card';
-        Cache::add("mock.gamecore.order.{$code}", [
-            'code' => $code,
-            'externalOrderId' => $request['externalOrderId'] ?? null,
-            'gameId' => 'roblox',
-            'gameName' => 'Roblox',
+        // The same number gets the same order, and no second one.
+        $id = (int) Cache::remember("mock.gamecore.number.{$request['externalId']}", self::KEEP_SECONDS, fn (): int => random_int(1, 2_000_000_000));
+        Cache::add("mock.gamecore.order.{$id}", [
+            'id' => $id,
+            'product' => $product['id'],
+            'externalId' => $request['externalId'],
+            'amount' => 1,
+            'split' => null,
+            'totalPrice' => $product['price'],
             'status' => 'completed',
-            'totalAmount' => $product['wholesalePrice'],
-            'currency' => 'USD',
+            'deliveryData' => $request['deliveryData'],
+            'cdKeys' => $product['type'] === 'gift_card' ? [['code' => 'TEST-'.strtoupper(Str::random(4).'-'.Str::random(4))]] : null,
+            'accounts' => null,
             'createdAt' => now()->toIso8601ZuluString('millisecond'),
-            'completedAt' => now()->toIso8601ZuluString('millisecond'),
-            'items' => [[
-                'id' => 1,
-                'productId' => $product['id'],
-                'productName' => $product['name'],
-                'amount' => 1,
-                'price' => $product['wholesalePrice'],
-                'status' => 'completed',
-                'cdKeys' => $isCard ? [['code' => 'TEST-'.strtoupper(Str::random(4).'-'.Str::random(4))]] : [],
-                'errorCode' => null,
-                'errorMessage' => null,
-                'completedAt' => now()->toIso8601ZuluString('millisecond'),
-            ]],
+            'updatedAt' => now()->toIso8601ZuluString('millisecond'),
         ], self::KEEP_SECONDS);
 
-        return Http::response(['success' => true, 'isTest' => true, 'data' => [
-            'paymentCode' => 'P-MOCK',
-            'totalAmount' => $product['wholesalePrice'],
-            'currency' => 'USD',
-            'orders' => [['code' => $code, 'gameId' => 'roblox', 'gameName' => 'Roblox', 'total' => $product['wholesalePrice'], 'itemCount' => 1]],
-        ]]);
+        return Http::response(Cache::get("mock.gamecore.order.{$id}"), 201);
     }
 
     /**
      * @return array<string, mixed>|null
      */
-    private static function productById(int $id): ?array
+    private static function product(string $id): ?array
     {
-        $product = array_find(self::PRODUCTS, fn (array $product): bool => $product[0] === $id);
-
-        return $product === null ? null : self::product($product);
+        return array_find(self::products(), fn (array $product): bool => $product['id'] === $id);
     }
 
     /**
-     * @param  array{int, string, string, float}  $product
+     * All of them, and one of each category that this app cannot sell.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private static function products(): array
+    {
+        $username = ['type' => 'text', 'id' => 'username', 'label' => 'Username', 'required' => true];
+        $password = ['type' => 'secret', 'id' => 'password', 'label' => 'Password', 'required' => true];
+        $products = [
+            self::describe(GameCoreCatalog::TOP_UP, '5000', '5000 Robux', 41.35, [$username, $password]),
+            self::describe(GameCoreCatalog::CARD, 'premium', 'Roblox Premium', 5.24, []),
+        ];
+
+        foreach (self::AMOUNTS as $kind => $amounts) {
+            foreach ($amounts as $amount) {
+                $products[] = self::describe(
+                    $kind, (string) $amount, "{$amount} Robux", round($amount * self::RATES[$kind], 2), $kind === GameCoreCatalog::TOP_UP ? [$username] : [],
+                );
+            }
+        }
+
+        return $products;
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $fields
      * @return array<string, mixed>
      */
-    private static function product(array $product): array
+    private static function describe(string $kind, string $suffix, string $name, float $price, array $fields): array
     {
-        [$id, $name, $type, $price] = $product;
-
         return [
-            'id' => $id,
+            'id' => GameCoreCatalog::CATEGORIES[$kind].':'.$suffix,
             'name' => $name,
-            'nameLocale' => 'en',
-            'slug' => Str::slug($name),
             'icon' => null,
-            'wholesalePrice' => $price,
-            'currency' => 'USD',
-            'deliveryType' => $type,
-            'region' => 'global',
-            'regions' => [['key' => 'global', 'country' => null]],
-            'server' => null,
-            'platform' => null,
-            'amountType' => ['type' => 'fixed', 'value' => (int) $name],
-            'inStock' => true,
-            'deliveryDataSchema' => match ($type) {
-                'id_only' => [['id' => 'username', 'type' => 'text', 'label' => 'Roblox username', 'required' => true]],
-                'login_required' => [
-                    ['id' => 'login', 'type' => 'text', 'label' => 'Login', 'required' => true],
-                    ['id' => 'password', 'type' => 'password', 'label' => 'Password', 'required' => true],
-                ],
-                default => [],
-            },
+            'price' => $price,
+            'deliveryData' => $fields,
+            'type' => $kind === GameCoreCatalog::CARD ? 'gift_card' : 'topup',
+            'platform' => $kind === GameCoreCatalog::CARD ? 'other' : null,
+            'haveInstruction' => false,
+            'amountType' => ['type' => 'one'],
+            'status' => 'available',
+            'metadata' => ['region' => ['regions' => [], 'countries' => [], 'excludedCountries' => [], 'global' => true]],
         ];
     }
 
-    private static function found(?array $data, string $error): PromiseInterface
+    private static function found(?array $data): PromiseInterface
     {
-        return $data === null ? self::refused($error, 404) : Http::response(['success' => true, 'data' => $data]);
+        return $data === null ? Http::response(['error' => 'Not found'], 404) : Http::response($data);
     }
 
-    private static function refused(string $error, int $status): PromiseInterface
+    private static function refused(string $code, string $message, int $status): PromiseInterface
     {
-        return Http::response(['success' => false, 'error' => $error], $status);
+        return Http::response(['errorCode' => $code, 'errorMessage' => $message], $status);
     }
 }

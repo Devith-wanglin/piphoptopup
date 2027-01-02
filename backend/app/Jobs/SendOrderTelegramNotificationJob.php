@@ -14,6 +14,7 @@ use App\Models\Order;
 use App\Services\Notification\TelegramService;
 use App\Services\Orders\FulfillmentService;
 use App\Services\Payment\BakongService;
+use App\Services\Suppliers\GameCoreService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Queue\Queueable;
@@ -95,6 +96,8 @@ class SendOrderTelegramNotificationJob implements ShouldQueue
             'Player ID' => $order->player_id,
             'Zone' => $order->zone_id,
         ];
+        // The name of the company, because the admin looks for the order there.
+        $supplier = $order->fulfillment_supplier === GameCoreService::SUPPLIER ? GameCoreService::NAME : $order->fulfillment_supplier;
         $amount = "{$order->amount_usd} USD / ".number_format($order->amount_khr).' KHR';
 
         if ($this->notification === OrderNotification::Payment) {
@@ -116,7 +119,7 @@ class SendOrderTelegramNotificationJob implements ShouldQueue
         if ($order->status === OrderStatus::Completed) {
             return $this->format('✅', 'DELIVERED', [
                 ...$details,
-                'Supplier' => $order->fulfillment_supplier,
+                'Supplier' => $supplier,
                 'Supplier ref' => $order->fulfillment_ref,
             ]);
         }
@@ -127,7 +130,7 @@ class SendOrderTelegramNotificationJob implements ShouldQueue
         return $this->format($isUnclear ? '⚠️' : '❌', $isUnclear ? 'DELIVERY UNCLEAR' : 'FAILED', [
             ...$details,
             'Amount' => $amount,
-            'Supplier' => $order->fulfillment_supplier,
+            'Supplier' => $supplier,
             // A supplier that has refused the order does not have it, but our reference stays in the order.
             'Supplier ref' => $order->fulfillment_supplier === null ? null : ($order->fulfillment_ref ?? $order->fulfillment_request_ref),
             'Status' => $order->status->value,

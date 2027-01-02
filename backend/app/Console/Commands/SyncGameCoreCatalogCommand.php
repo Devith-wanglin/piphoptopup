@@ -18,7 +18,7 @@ class SyncGameCoreCatalogCommand extends Command
 {
     protected $signature = 'gamecore:sync-catalog';
 
-    protected $description = 'Read the Roblox products of GameCore, so that an admin can link and start them. New products are paused';
+    protected $description = 'Read the Roblox products of Nexus, so that an admin can link and start them. New products are paused';
 
     public function handle(GameCoreCatalog $catalog): int
     {
@@ -39,7 +39,7 @@ class SyncGameCoreCatalogCommand extends Command
         $this->table(
             ['Product ID', 'Name', 'Kind', 'Price (USD)', 'Regions', 'Sale', 'Problem'],
             SupplierProduct::whereRelation('supplier', 'code', GameCoreService::SUPPLIER)->orderBy('id')->get()->map(fn (SupplierProduct $product): array => [
-                GameCoreCatalog::idOf($product),
+                $product->product_code,
                 $product->name,
                 $product->details['kind'] ?? '-',
                 $product->cost_usd ?? '-',
@@ -48,7 +48,7 @@ class SyncGameCoreCatalogCommand extends Command
                 $product->details['problem'] ?? '',
             ])->all(),
         );
-        $this->info("GameCore lists {$total} products. Link and start them on /admin/packages?game=roblox.");
+        $this->info("Nexus lists {$total} products. Link and start them on /admin/packages?game=roblox.");
 
         return self::SUCCESS;
     }

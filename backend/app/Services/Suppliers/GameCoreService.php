@@ -7,23 +7,24 @@ namespace App\Services\Suppliers;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\SupplierException;
 use App\Services\Supplier\SupplierClient;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 /**
- * The Product API of GameCore, one method per endpoint that we need. Written after https://gamecore-api.tech/en/docs (read
- * 31 December 2026) and not tried with a real account yet. SupplierClient adds the X-Api-Key header, and never an Origin
- * header: GameCore refuses that with 403.
+ * The supplier `gamecore` is the Nexus Shop API of Amadeus Tech, see Docs/integrations/gamecore.md. It is not The Nexus of
+ * TheNexusSupplierDriver.
  *
- * The documentation has no endpoint for our balance, see SupplierBalanceService.
+ * One method per endpoint that we need, written after https://nexus.amadeustech.dev/docs/api (version 1.12.3, read 2 January 2027)
+ * and not tried with a real account yet. SupplierClient adds the shop token.
  */
 class GameCoreService
 {
     public const string SUPPLIER = 'gamecore';
 
     /**
-     * The slug of Roblox in their catalog.
+     * What an admin reads. In the account of another company, they would not find the order, and would deliver it twice.
      */
-    public const string GAME = 'roblox';
+    public const string NAME = 'Nexus';
 
     public const string COMPLETED = 'completed';
 
@@ -32,14 +33,20 @@ class GameCoreService
     public const string PENDING = 'pending';
 
     /**
-     * The first one also stands for an order of which only a part was delivered. The others are not reachable by the API.
+     * Nexus has not charged the order, but the customer may have got it.
      */
-    private const array FAILED_STATUSES = ['failed', 'cancelled', 'refunded'];
+    public const string UNCLEAR = 'unclear';
+
+    public const string UNCLEAR_CODE = 'DELIVERY_UNCONFIRMED';
+
+    private const string SANDBOX_HOST = 'nexus-sandbox.';
+
+    private const int BALANCE_CACHE_SECONDS = 60;
 
     public function __construct(private readonly SupplierClient $client) {}
 
     /**
-     * Whether we may buy something new. Orders that GameCore already has are finished without it.
+     * Whether we may buy something new. Orders that Nexus already has are finished without it.
      */
     public static function isEnabled(): bool
     {
@@ -47,20 +54,28 @@ class GameCoreService
     }
 
     /**
-     * Everything of Roblox that our account can order now. A product that is sold out is missing.
+     * The sandbox invents its deliveries. A customer who has paid real money must never get one.
+     */
+    public static function isSandbox(): bool
+    {
+        return str_starts_with((string) parse_url((string) config('services.gamecore.base_url'), PHP_URL_HOST), self::SANDBOX_HOST);
+    }
+
+    /**
+     * Everything of one category that our shop can order now. A product that is sold out is missing.
      *
+     * @param  string  $category  one of GameCoreCatalog::CATEGORIES
      * @return list<array<string, mixed>>
      *
      * @throws SupplierException
      */
-    public function products(): array
+    public function products(string $category): array
     {
-        // Without the locale, names can be in Russian.
-        $products = $this->client->get(self::SUPPLIER, '/b2b/catalog/games/'.self::GAME.'/products', ['locale' => 'en'])['data'] ?? null;
+        $products = $this->client->get(self::SUPPLIER, '/api/v3/products', ['categoryId' => $category, 'include' => 'metadata']);
 
-        return is_array($products) && array_is_list($products)
+        return array_is_list($products)
             ? array_values(array_filter($products, is_array(...)))
-            : throw new SupplierException('UNKNOWN: gamecore did not return a list of products.');
+            : throw new SupplierException("UNKNOWN: Nexus did not return a list of products for {$category}.");
     }
 
     /**
@@ -70,80 +85,111 @@ class GameCoreService
      *
      * @throws SupplierException
      */
-    public function product(int $id): array
+    public function product(string $id): array
     {
         try {
-            $product = $this->client->get(self::SUPPLIER, "/b2b/catalog/products/{$id}", ['locale' => 'en'])['data'] ?? null;
+            $product = $this->client->get(self::SUPPLIER, "/api/v3/products/{$id}");
         } catch (PermanentSupplierException $e) {
             throw str_contains($e->getMessage(), 'status 404')
-                ? new PermanentSupplierException("OUT_OF_STOCK: gamecore does not sell the product {$id} now.", PermanentSupplierException::OUT_OF_STOCK, $e)
+                ? new PermanentSupplierException("OUT_OF_STOCK: Nexus does not sell the product {$id} now.", PermanentSupplierException::OUT_OF_STOCK, $e)
                 : $e;
         }
 
-        return is_array($product)
+        return ($product['id'] ?? null) === $id
             ? $product
-            : throw new SupplierException("UNKNOWN: gamecore did not return the product {$id}.");
+            : throw new SupplierException("UNKNOWN: Nexus did not return the product {$id}.");
     }
 
     /**
-     * What became of an order. Each of our orders is one item, and its status counts more than the one of the order. A status that
-     * we do not know means that GameCore is still working on it.
+     * What became of an order. A status that we do not know means that Nexus is still working on it.
      *
-     * @return array{status: string, code: string|null, cost_usd: string|null, problem: string|null, product_id: int|null, external_id: string|null}
+     * @return array{status: string, code: string|null, cost_usd: string|null, problem: string|null, product_id: string|null, external_id: string|null}
      *
      * @throws SupplierException
      */
-    public function order(string $code): array
+    public function order(string $id): array
     {
-        $answer = $this->client->get(self::SUPPLIER, '/b2b/orders/'.rawurlencode($code));
-        $order = $answer['data'] ?? null;
-        $items = is_array($order) ? $order['items'] ?? null : null;
+        $order = $this->client->get(self::SUPPLIER, '/api/v3/orders/'.rawurlencode($id));
 
-        if (! is_array($order) || ! is_string($order['status'] ?? null) || ! is_array($items) || count($items) !== 1 || ! is_array($items[0] ?? null)) {
-            throw new SupplierException("UNKNOWN: gamecore did not return the order {$code}.");
+        if (! is_int($order['id'] ?? null) || (string) $order['id'] !== $id || ! is_string($order['status'] ?? null)) {
+            throw new SupplierException("UNKNOWN: Nexus did not return the order {$id}.");
         }
 
-        self::refuseTestOrder($answer);
-        $item = $items[0];
-        $status = match (true) {
-            ($item['status'] ?? null) === 'completed' => self::COMPLETED,
-            in_array($order['status'], self::FAILED_STATUSES, true) => self::FAILED,
+        $text = fn (string $field): ?string => is_string($order[$field] ?? null) ? $order[$field] : null;
+        $problem = $text('errorCode');
+        $status = match ($order['status']) {
+            'completed' => self::COMPLETED,
+            'failed' => $problem === self::UNCLEAR_CODE ? self::UNCLEAR : self::FAILED,
             default => self::PENDING,
         };
-        $problem = implode(': ', array_filter([$item['errorCode'] ?? null, $item['errorMessage'] ?? null], is_string(...)));
 
         return [
             'status' => $status,
-            'code' => $status === self::COMPLETED ? $this->codeOf($item, $code) : null,
-            'cost_usd' => is_numeric($order['totalAmount'] ?? null) ? (string) $order['totalAmount'] : null,
-            'problem' => $problem === '' ? null : $problem,
-            'product_id' => is_int($item['productId'] ?? null) ? $item['productId'] : null,
-            'external_id' => is_string($order['externalOrderId'] ?? null) ? $order['externalOrderId'] : null,
+            'code' => $status === self::COMPLETED ? $this->codeOf($order) : null,
+            'cost_usd' => is_numeric($order['totalPrice'] ?? null) ? (string) $order['totalPrice'] : null,
+            'problem' => $problem,
+            'product_id' => $text('product'),
+            'external_id' => $text('externalId'),
         ];
     }
 
     /**
-     * An account in test mode invents its deliveries. A customer who has paid real money must never get one.
+     * The order that Nexus has for our own number. The documentation names this question only once and without an example, so it takes
+     * one order and also a list of them. Everything else is no answer.
      *
-     * @param  array<string, mixed>  $answer
+     * @return array{id: string, product: string}|null null when Nexus has none
      *
-     * @throws PermanentSupplierException
+     * @throws SupplierException
      */
-    public static function refuseTestOrder(array $answer): void
+    public function orderByExternalId(string $externalId): ?array
     {
-        $isTest = ($answer['isTest'] ?? $answer['data']['isTest'] ?? false) === true;
-
-        if ($isTest && config('services.bakong.driver') !== 'mock') {
-            throw new PermanentSupplierException('UNKNOWN: gamecore says that this is a test order, so nothing was delivered. Use a live key.');
+        try {
+            $answer = $this->client->get(self::SUPPLIER, '/api/v3/orders/external/'.rawurlencode($externalId));
+        } catch (PermanentSupplierException $e) {
+            return str_contains($e->getMessage(), 'status 404') ? null : throw $e;
         }
+
+        $orders = array_is_list($answer) ? $answer : [$answer];
+
+        foreach ($orders as $order) {
+            if (! is_array($order) || ! is_int($order['id'] ?? null) || ! is_string($order['product'] ?? null)
+                || ! is_string($order['status'] ?? null) || ($order['externalId'] ?? $externalId) !== $externalId) {
+                throw new SupplierException("UNKNOWN: Nexus did not return the order with our number {$externalId}.");
+            }
+        }
+
+        // The newest that has not failed, or else the newest.
+        $order = collect($orders)->sortByDesc(fn (array $order): array => [$order['status'] !== 'failed', $order['id']])->first();
+
+        return $order === null ? null : ['id' => (string) $order['id'], 'product' => $order['product']];
     }
 
     /**
-     * @param  array<string, mixed>  $item
+     * Our money at Nexus, in USD.
+     *
+     * @param  bool  $isFresh  asks Nexus also when the last answer is only seconds old
+     *
+     * @throws SupplierException
      */
-    private function codeOf(array $item, string $order): ?string
+    public function balance(bool $isFresh = false): float
     {
-        $keys = is_array($item['cdKeys'] ?? null) ? array_values($item['cdKeys']) : [];
+        if ($isFresh) {
+            Cache::forget('gamecore.balance');
+        }
+
+        return (float) Cache::remember('gamecore.balance', self::BALANCE_CACHE_SECONDS, function (): float {
+            $balance = $this->client->get(self::SUPPLIER, '/api/v2/shops/my/balance')['balance'] ?? null;
+
+            return is_numeric($balance) ? (float) $balance : throw new SupplierException('UNKNOWN: Nexus did not return a balance.');
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $order
+     */
+    private function codeOf(array $order): ?string
+    {
+        $keys = is_array($order['cdKeys'] ?? null) ? array_values($order['cdKeys']) : [];
 
         // A top-up has none.
         if ($keys === []) {
@@ -154,7 +200,7 @@ class GameCoreService
 
         if ($code === '') {
             // Never the answer itself, because it has the code.
-            Log::error('gamecore.code.unreadable', ['gamecore_order' => $order, 'keys' => count($keys)]);
+            Log::error('gamecore.code.unreadable', ['gamecore_order' => $order['id'], 'keys' => count($keys)]);
         }
 
         return $code === '' ? null : $code;

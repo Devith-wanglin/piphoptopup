@@ -129,7 +129,7 @@ class ActionCenterText
         return match ($code) {
             'topix' => 'Topix',
             'limblox' => 'LimbLox',
-            'gamecore' => 'GameCore',
+            'gamecore' => 'Nexus',
             default => 'អ្នកផ្គត់ផ្គង់',
         };
     }

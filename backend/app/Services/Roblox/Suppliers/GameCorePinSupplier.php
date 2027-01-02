@@ -5,17 +5,15 @@ declare(strict_types=1);
 namespace App\Services\Roblox\Suppliers;
 
 use App\Exceptions\DeliveryPendingException;
-use App\Exceptions\SupplierException;
 use App\Interfaces\PinSupplierInterface;
 use App\Models\Order;
 use App\Models\Package;
-use App\Models\Supplier;
 use App\Services\Supplier\SupplierClient;
 use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\GameCoreSupplierDriver;
 
 /**
- * Buys Roblox gift cards from GameCore, for the packages that an admin has linked there, see GameCoreCatalog.
+ * Buys Roblox gift cards from Nexus, for the packages that an admin has linked there, see GameCoreCatalog.
  */
 class GameCorePinSupplier implements PinSupplierInterface
 {
@@ -43,9 +41,9 @@ class GameCorePinSupplier implements PinSupplierInterface
 
         $purchase = $this->driver->result($order);
 
-        // GameCore calls it delivered, but there is no code that we can read. An admin must look there, and nobody buys a second one.
+        // Nexus calls it delivered, but there is no code that we can read. An admin must look there, and nobody buys a second one.
         if ($purchase['code'] === null) {
-            throw new DeliveryPendingException("TIMEOUT: GameCore has delivered {$order->fulfillment_ref} without a readable code.");
+            throw new DeliveryPendingException("TIMEOUT: Nexus has delivered {$order->fulfillment_ref} without a readable code.");
         }
 
         return ['code' => $purchase['code'], 'cost_usd' => $purchase['cost_usd']];
@@ -58,7 +56,6 @@ class GameCorePinSupplier implements PinSupplierInterface
 
     public function checkBalance(): string
     {
-        return (string) (Supplier::where('code', GameCoreService::SUPPLIER)->value('balance_usd')
-            ?? throw new SupplierException('UNKNOWN: nobody has entered our balance at GameCore.'));
+        return (string) $this->gamecore->balance(isFresh: true);
     }
 }

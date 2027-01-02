@@ -22,17 +22,7 @@ class SupplierController extends Controller
 
     public function update(UpdateSupplierRequest $request, string $code, SupplierBalanceService $balances): JsonResponse
     {
-        $data = $request->validated();
-        $adminId = $request->user()->id;
-
-        if (isset($data['balance_usd'])) {
-            $balance = $balances->setBalance($code, (string) $data['balance_usd'], $adminId);
-        }
-        if (isset($data['low_balance_usd'])) {
-            $balance = $balances->setLimit($code, (string) $data['low_balance_usd'], $adminId);
-        }
-
-        return response()->json(['data' => $balance], 200);
+        return response()->json(['data' => $balances->setLimit($code, (string) $request->validated('low_balance_usd'), $request->user()->id)], 200);
     }
 
     public function mappings(ListMappingsRequest $request, SupplierMappingService $service): JsonResponse

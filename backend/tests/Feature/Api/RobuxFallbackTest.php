@@ -9,7 +9,6 @@ use App\Enums\OrderStatus;
 use App\Jobs\SendOrderTelegramNotificationJob;
 use App\Models\Order;
 use App\Models\Package;
-use App\Models\Supplier;
 use App\Models\SupplierProduct;
 use App\Services\Orders\FulfillmentService;
 use Closure;
@@ -34,13 +33,11 @@ use Tests\Support\RunsTwoWorkers;
 use Tests\TestCase;
 
 /**
- * Instant Transfer comes from Limblox. While Limblox cannot send it, GameCore sends the same amount to the username.
+ * Instant Transfer comes from Limblox. While Limblox cannot send it, Nexus sends the same amount to the username.
  */
 class RobuxFallbackTest extends TestCase
 {
     use CreatesOrders, FakesGameCore, FakesLimblox, FakesRoblox, FakesTopix, RefreshDatabase, RunsDeliveries, RunsTwoWorkers;
-
-    private const int PRODUCT = 170465685;
 
     private Package $package;
 
@@ -76,19 +73,21 @@ class RobuxFallbackTest extends TestCase
             [$order->status, $order->fulfillment_supplier, $order->fulfillment_ref, $order->supplier_ref],
         );
         $this->assertSame('3.31', (string) $order->fulfillmentAttempts()->sole()->cost_usd);
-        [$request] = $this->requestsTo('/b2b/orders');
-        $this->assertSame(
-            ['items' => [['productId' => self::PRODUCT, 'quantity' => 1, 'deliveryData' => ['username' => 'Builder_KH']]], 'externalOrderId' => $order->order_number],
-            $request->data(),
-        );
-        $this->assertSame([self::GAMECORE_TEST_KEY], $request->header('X-Api-Key'));
-        $this->assertSame([$order->idempotencyKey()], $request->header('X-Idempotency-Key'));
-        $this->assertFalse($request->hasHeader('Origin'));
+        [$request] = $this->gameCoreOrders();
+        $this->assertEquals([
+            'product' => 'roblox:robux-username:400',
+            'deliveryData' => ['username' => 'Builder_KH'],
+            'externalId' => $order->idempotencyKey(),
+            'amount' => 1,
+            'maxTotalPrice' => 3.99,
+        ], $request->data());
+        $this->assertSame(['Shop '.self::GAMECORE_TOKEN], $request->header('Authorization'));
+        foreach (['X-Api-Key', 'X-Idempotency-Key', 'Idempotency-Key', 'Origin'] as $header) {
+            $this->assertFalse($request->hasHeader($header), $header);
+        }
         // Nobody has asked Limblox to send anything.
         $this->assertSame([], $this->requestsTo('/orders/smart'));
         Bus::assertDispatched(SendOrderTelegramNotificationJob::class, fn (SendOrderTelegramNotificationJob $job): bool => $job->notification === OrderNotification::Delivery);
-        // The money is counted, because GameCore does not tell us the balance.
-        $this->assertSame('46.6900', Supplier::where('code', 'gamecore')->value('balance_usd'));
 
         // Neither the customer nor the shop page ever reads the name of a supplier.
         $answers = $created->getContent()
@@ -96,7 +95,7 @@ class RobuxFallbackTest extends TestCase
             .$this->getJson('/api/packages?game=roblox')->getContent()
             .$this->getJson('/api/stock/roblox')->getContent()
             .$this->getJson('/api/games')->getContent();
-        $this->assertDoesNotMatchRegularExpression('/gamecore|limblox/i', $answers);
+        $this->assertDoesNotMatchRegularExpression('/gamecore|nexus|limblox/i', $answers);
     }
 
     public function test_limblox_delivers_while_it_has_enough(): void
@@ -111,7 +110,7 @@ class RobuxFallbackTest extends TestCase
         $this->deliver($order);
 
         $this->assertSame([OrderStatus::Completed, 'limblox'], [$order->status, $order->fulfillment_supplier]);
-        $this->assertSame([], $this->requestsTo('/b2b/orders'));
+        $this->assertSame([], $this->gameCoreOrders());
     }
 
     /**
@@ -152,7 +151,7 @@ class RobuxFallbackTest extends TestCase
         $this->assertSame([OrderStatus::Completed, 'gamecore', self::GAMECORE_ORDER], [$order->status, $order->fulfillment_supplier, $order->supplier_ref]);
         $this->assertNull($order->failure_reason);
         $this->assertCount(1, $this->requestsTo('/orders/smart'));
-        $this->assertCount(1, $this->requestsTo('/b2b/orders'));
+        $this->assertCount(1, $this->gameCoreOrders());
         // An admin can read what has happened.
         $this->assertSame(['failed', 'success'], $order->fulfillmentAttempts()->orderBy('id')->get()->map(fn ($attempt): string => $attempt->status->value)->all());
     }
@@ -172,13 +171,13 @@ class RobuxFallbackTest extends TestCase
 
         $this->assertSame(OrderStatus::ManualReview, $order->status);
         $this->assertSame('limblox', $order->boundSupplier());
-        $this->assertSame([], $this->requestsTo('/b2b/orders'));
+        $this->assertSame([], $this->gameCoreOrders());
 
         // Also not when the pool is empty by now and somebody starts the delivery again.
         $this->setLimbloxPool(0);
         $order->update(['status' => OrderStatus::Processing]);
         $this->deliver($order);
-        $this->assertSame([], $this->requestsTo('/b2b/orders'));
+        $this->assertSame([], $this->gameCoreOrders());
     }
 
     /**
@@ -208,7 +207,7 @@ class RobuxFallbackTest extends TestCase
         $this->deliver($order = $this->paidOrder());
 
         $this->assertSame([OrderStatus::ManualReview, 'delivery_unclear', 'limblox'], [$order->status, $order->failure_reason, $order->fulfillment_supplier]);
-        $this->assertSame([], $this->requestsTo('/b2b/orders'));
+        $this->assertSame([], $this->gameCoreOrders());
     }
 
     /**
@@ -227,19 +226,19 @@ class RobuxFallbackTest extends TestCase
 
         $this->assertSame('limblox', $order->refresh()->fulfillment_supplier);
         $this->assertSame(self::LIMBLOX_ORDER_ID, $order->fulfillment_ref);
-        $this->assertSame([], $this->requestsTo('/b2b/orders'));
+        $this->assertSame([], $this->gameCoreOrders());
     }
 
     public function test_an_order_of_gamecore_stays_there_when_limblox_has_robux_again(): void
     {
-        $this->fakeGameCore(['/b2b/orders' => Http::sequence()->pushFailedConnection()->pushResponse(self::gameCoreAccepted())]);
+        $this->fakeGameCore([self::GAMECORE_ORDERS_PATH => Http::sequence()->pushFailedConnection()->pushResponse(Factory::response(self::gameCoreOrder('pending'), 201))]);
         $this->fakeLimblox();
         $this->start();
         $this->setLimbloxPool(0);
         $order = $this->paidOrder();
         Http::fake(function (Request $request): void {
-            // As soon as the first request to GameCore was made.
-            if (str_ends_with($request->url(), '/b2b/orders')) {
+            // As soon as the first request to Nexus was made.
+            if (str_ends_with($request->url(), self::GAMECORE_ORDERS_PATH)) {
                 $this->setLimbloxPool(5000);
             }
         });
@@ -248,8 +247,8 @@ class RobuxFallbackTest extends TestCase
 
         $this->assertSame([OrderStatus::Completed, 'gamecore'], [$order->status, $order->fulfillment_supplier]);
         $this->assertSame([], $this->requestsTo('/orders/smart'));
-        [$first, $second] = $this->requestsTo('/b2b/orders');
-        $this->assertSame([$first->body(), $first->header('X-Idempotency-Key')], [$second->body(), $second->header('X-Idempotency-Key')]);
+        [$first, $second] = $this->gameCoreOrders();
+        $this->assertSame($first->body(), $second->body());
     }
 
     /**
@@ -352,7 +351,7 @@ class RobuxFallbackTest extends TestCase
         $group = $this->topixPackage('robux_group:400', '3.99');
         $this->fakeGameCore();
         $this->start();
-        $group->update(['backup_sku' => 'gamecore:'.self::PRODUCT]);
+        $group->update(['backup_sku' => 'gamecore:'.self::GAMECORE_TOP_UP]);
         $this->setLimbloxPool(0);
 
         $this->artisan('inventory:map-packages');
@@ -365,7 +364,7 @@ class RobuxFallbackTest extends TestCase
      */
     private function start(): SupplierProduct
     {
-        $product = $this->startAtGameCore($this->package, self::PRODUCT);
+        $product = $this->startAtGameCore($this->package, self::GAMECORE_TOP_UP);
         $this->package->supplierMappings()->update(['state' => 'verified']);
 
         return $product;

@@ -103,7 +103,7 @@ Route::prefix('admin')->group(function (): void {
         // Up to one question to Limblox for each package.
         Route::post('/roblox/routes/{route}/prices', [AdminRobuxRouteController::class, 'setPrices'])->middleware('throttle:3,1,route-prices');
         Route::get('/roblox/gamecore', [AdminGameCoreController::class, 'index']);
-        // One question to GameCore.
+        // Two questions to Nexus.
         Route::post('/roblox/gamecore/sync', [AdminGameCoreController::class, 'sync'])->middleware('throttle:6,1,gamecore-sync');
         Route::post('/roblox/gamecore/prices', [AdminGameCoreController::class, 'setPrices']);
         Route::post('/roblox/gamecore/products/{id}/link', [AdminGameCoreController::class, 'link']);

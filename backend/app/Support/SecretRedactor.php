@@ -21,7 +21,6 @@ class SecretRedactor
             config('services.limblox.api_key'),
             config('services.limblox.webhook_secret'),
             config('services.gamecore.api_key'),
-            config('services.gamecore.webhook_secret'),
             config('services.smileone.api_key'),
             config('services.fazercards.api_key'),
             config('services.nexus.api_key'),

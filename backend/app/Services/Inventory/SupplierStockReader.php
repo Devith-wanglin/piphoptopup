@@ -38,14 +38,14 @@ class SupplierStockReader
     /**
      * What has to be asked for one after the other.
      *
-     * @return list<string> the codes of the games at Topix and GameCore, or the routes of LimbLox
+     * @return list<string> the codes of the games at Topix, the routes of LimbLox, or the categories at Nexus
      */
     public static function scopesOf(string $supplier): array
     {
         return match ($supplier) {
             TopixService::SUPPLIER => [...array_values(TopixCatalog::GAMES), TopixCatalog::GIFT_CARDS],
             LimbloxService::SUPPLIER => array_column(RobuxRoute::cases(), 'value'),
-            GameCoreService::SUPPLIER => [GameCoreService::GAME],
+            GameCoreService::SUPPLIER => array_values(GameCoreCatalog::CATEGORIES),
         };
     }
 
@@ -90,25 +90,26 @@ class SupplierStockReader
     }
 
     /**
-     * Everything that GameCore sells for Roblox now. It answers in mock mode too, see MockGameCore.
+     * Everything that Nexus sells in one category now. It answers in mock mode too, see MockGameCore.
      *
      * @return array<string, float> the price of every product. An empty list is no answer
      *
      * @throws SupplierException
      */
-    public function gameCorePrices(): array
+    public function gameCorePrices(string $category): array
     {
         $prices = [];
 
-        foreach ($this->gamecore->products() as $product) {
+        foreach ($this->gamecore->products($category) as $product) {
             $price = GameCoreCatalog::priceOf($product);
 
-            if ($price !== null && is_int($product['id'] ?? null)) {
-                $prices[GameCoreCatalog::codeOf($product['id'])] = $price;
+            // Orders for a `degraded` product fail more often, and then somebody has to pay the customer back by hand.
+            if ($price !== null && is_string($product['id'] ?? null) && ($product['status'] ?? null) !== 'degraded') {
+                $prices[$product['id']] = $price;
             }
         }
 
-        return $prices === [] ? throw new SupplierException('UNKNOWN: gamecore sent an empty list for Roblox.') : $prices;
+        return $prices === [] ? throw new SupplierException("UNKNOWN: Nexus sent an empty list for {$category}.") : $prices;
     }
 
     /**
@@ -147,6 +148,8 @@ class SupplierStockReader
     public function balance(string $supplier): float
     {
         return match (true) {
+            // MockGameCore answers in mock mode.
+            $supplier === GameCoreService::SUPPLIER => $this->gamecore->balance(isFresh: true),
             // Goes up and down like the pool, so that every state can be seen.
             ServiceMode::isMock() => round(max(0, 6 + 7 * $this->wave($supplier === TopixService::SUPPLIER ? 0 : 1800)), 2),
             $supplier === TopixService::SUPPLIER => $this->catalog->balance(isFresh: true),

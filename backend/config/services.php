@@ -95,12 +95,12 @@ return [
         'webhook_secret' => env('LIMBLOX_WEBHOOK_SECRET'),
     ],
 
-    // Roblox gift cards, and Robux by username while Limblox cannot send them. See App\Services\Suppliers\GameCoreCatalog.
+    // The Nexus Shop API of Amadeus Tech: Roblox gift cards, and Robux by username while Limblox cannot send them. See
+    // Docs/integrations/gamecore.md. `nexus` is another company.
     'gamecore' => [
         'enabled' => (bool) env('GAMECORE_ENABLED', false),
-        'base_url' => env('GAMECORE_BASE_URL') ?: 'https://api.gamecore-api.tech',
+        'base_url' => env('GAMECORE_BASE_URL') ?: 'https://nexus.amadeustech.dev',
         'api_key' => env('GAMECORE_API_KEY'),
-        'webhook_secret' => env('GAMECORE_WEBHOOK_SECRET'),
     ],
 
     'telegram' => [

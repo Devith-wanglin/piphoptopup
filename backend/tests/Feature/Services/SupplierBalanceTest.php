@@ -242,7 +242,7 @@ class SupplierBalanceTest extends TestCase
         ]);
 
         $this->patchJson('/api/admin/suppliers/limblox', ['low_balance_usd' => '3.50'])->assertStatus(200)->assertJsonPath('data', [
-            'balance_usd' => '4.00', 'checked_at' => '2026-12-31T12:00:00Z', 'low_balance_usd' => '3.50', 'is_low' => false, 'is_counted' => false,
+            'balance_usd' => '4.00', 'checked_at' => '2026-12-31T12:00:00Z', 'low_balance_usd' => '3.50', 'is_low' => false,
         ]);
 
         $this->getJson('/api/admin/suppliers')->assertJsonPath('data.1.balance.low_balance_usd', '3.50')->assertJsonPath('data.0.balance.low_balance_usd', '5.00');

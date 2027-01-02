@@ -19,19 +19,22 @@ use Illuminate\Support\Facades\Log;
 use stdClass;
 
 /**
- * Robux by username from GameCore. It steps in when Limblox cannot send an Instant Transfer, see RobuxFallbackService.
+ * Robux by username from Nexus. It steps in when Limblox cannot send an Instant Transfer, see RobuxFallbackService.
  * GameCorePinSupplier buys gift cards with the same requests.
  *
- * GameCore recognizes a repeat by its X-Idempotency-Key and its items. So the product and the name of its field are saved with the
- * order before the first request, and every further try sends the same items, also when an admin has changed the link since.
+ * Nexus recognizes a repeat by its `externalId`, its product and its data. So the product and the name of its field are saved with the
+ * order before the first request, and every further try sends the same, also when an admin has changed the link since.
+ *
+ * But an order that has failed there does not count any more, and it can fail with DELIVERY_UNCONFIRMED: then the customer may have the
+ * goods. So before every repeat, we ask for the order of the try before, and never send it again when there is one.
  */
 class GameCoreSupplierDriver implements SupplierInterface
 {
-    private const string ORDERS_PATH = '/b2b/orders';
-
-    private const string TEST_KEY_PREFIX = 'gc_test_';
+    private const string ORDERS_PATH = '/api/v3/orders';
 
     private const string REFERENCE_PREFIX = 'gamecore:';
+
+    private const string NO_MONEY_CODE = 'NOT_ENOUGH_SHOP_BALANCE';
 
     public function __construct(
         private readonly SupplierClient $client,
@@ -41,11 +44,11 @@ class GameCoreSupplierDriver implements SupplierInterface
     ) {}
 
     /**
-     * Our own reference of an order. It shows that GameCore got the order, or gets it next.
+     * Our own reference of an order. It shows that Nexus got the order, or gets it next.
      */
     public static function referenceOf(Order $order, SupplierProduct $product): string
     {
-        return self::REFERENCE_PREFIX.implode(':', [$order->order_number, GameCoreCatalog::idOf($product), $product->details['username_field'] ?? '']);
+        return self::REFERENCE_PREFIX.implode(':', [$order->order_number, $product->product_code, $product->details['username_field'] ?? '']);
     }
 
     public static function isReference(string $reference): bool
@@ -54,24 +57,31 @@ class GameCoreSupplierDriver implements SupplierInterface
     }
 
     /**
-     * @return array{int, string} the product ID at GameCore, and the field for the username, which is empty for a gift card
+     * @return array{string, string} the product ID at Nexus, and the field for the username, which is empty for a gift card
      */
     public static function readReference(string $reference): array
     {
-        [, , $productId, $field] = explode(':', $reference);
+        // The product ID has colons too.
+        $parts = explode(':', $reference);
 
-        return [(int) $productId, $field];
+        return [implode(':', array_slice($parts, 2, -1)), (string) end($parts)];
     }
 
     public function assertCanDeliver(Package $package): void
     {
         $this->assertReady();
         $offer = $this->catalog->offerOf($package) ?? throw new PermanentSupplierException(
-            "OUT_OF_STOCK: GameCore does not sell {$package->primary_sku} now.",
+            "OUT_OF_STOCK: Nexus does not sell {$package->primary_sku} now.",
             PermanentSupplierException::OUT_OF_STOCK,
         );
-        $price = $this->checkedPrice($package, GameCoreCatalog::idOf($offer), $offer->details['username_field'] ?? '', $package->sell_price);
-        $this->balances->assertEnough(GameCoreService::SUPPLIER, $price);
+        $price = $this->checkedPrice($package, $offer->product_code, $offer->details['username_field'] ?? '', $package->sell_price);
+        $balance = $this->gamecore->balance();
+
+        if ($balance < $price) {
+            $this->balances->reportTooLow(GameCoreService::SUPPLIER, (string) $balance, $price);
+
+            throw new PermanentSupplierException("UNKNOWN: our balance at Nexus is {$balance} USD, but {$price} USD are needed.");
+        }
     }
 
     public function fulfill(Order $order): array
@@ -84,7 +94,7 @@ class GameCoreSupplierDriver implements SupplierInterface
     }
 
     /**
-     * Send the order for the first time, or again with the same key after a try without a clear answer.
+     * Send the order for the first time, or again with the same number after a try without a clear answer.
      *
      * @throws SupplierException
      */
@@ -92,7 +102,7 @@ class GameCoreSupplierDriver implements SupplierInterface
     {
         $this->assertReady($order);
         $reference = $order->fulfillment_request_ref ?? self::referenceOf($order, GameCoreCatalog::linkedProduct($order->package)
-            ?? throw new PermanentSupplierException("UNKNOWN: {$order->package->primary_sku} is not linked to a product of GameCore with the same amount."));
+            ?? throw new PermanentSupplierException("UNKNOWN: {$order->package->primary_sku} is not linked to a product of Nexus with the same amount."));
         [$productId, $field] = self::readReference($reference);
 
         // Only before the first request. After it, a product that is gone can be the one that we have bought.
@@ -100,49 +110,41 @@ class GameCoreSupplierDriver implements SupplierInterface
             $price = $this->checkedPrice($order->package, $productId, $field, $order->amount_usd);
         }
 
-        $callback = rtrim((string) config('app.url'), '/').'/api/webhooks/gamecore';
-
         try {
-            $answer = $this->client->order(
+            $this->client->order(
                 GameCoreService::SUPPLIER,
                 self::ORDERS_PATH,
                 $order,
                 [
-                    'items' => [[
-                        'productId' => $productId,
-                        'quantity' => 1,
-                        // GameCore wants an object, and an empty array would be a list in JSON.
-                        'deliveryData' => $field === '' ? new stdClass : [$field => $order->player_id],
-                    ]],
-                    'externalOrderId' => $order->order_number,
-                    // GameCore refuses the whole order when it cannot reach the address, such as localhost.
-                    ...(str_starts_with($callback, 'https://') ? ['callbackUrl' => $callback] : []),
+                    'product' => $productId,
+                    // Nexus wants an object, and an empty array would be a list in JSON.
+                    'deliveryData' => $field === '' ? new stdClass : [$field => $order->player_id],
+                    // Not only the order number: another server with the same shop token can have the same one.
+                    'externalId' => $order->idempotencyKey(),
+                    'amount' => 1,
+                    // Nexus then refuses the order instead of taking more than the customer has paid.
+                    'maxTotalPrice' => (float) $order->amount_usd,
                 ],
-                function (array $answer): mixed {
-                    GameCoreService::refuseTestOrder($answer);
-                    $orders = $answer['data']['orders'] ?? null;
-
-                    return is_array($orders) && count($orders) === 1 ? $orders[0]['code'] ?? null : null;
-                },
+                fn (array $answer): mixed => $answer['id'] ?? null,
                 ['fulfillment_request_ref' => $reference],
+                fn (): ?string => $this->earlierOrder($order, $productId),
             );
         } catch (PermanentSupplierException $e) {
-            if (preg_match('/insufficient balance(?: \(available: (\d+(?:\.\d+)?)\))?/i', $e->getMessage(), $match) === 1) {
-                $this->balances->correct(GameCoreService::SUPPLIER, $match[1] ?? '0', $price ?? (float) $order->amount_usd);
+            if (str_contains($e->getMessage(), self::NO_MONEY_CODE)) {
+                $this->balances->reportTooLow(GameCoreService::SUPPLIER, '?', $price ?? (float) $order->amount_usd);
             }
 
             throw $e;
         }
 
-        $this->balances->spend(GameCoreService::SUPPLIER, (string) $order->fulfillment_ref, (float) ($answer['data']['totalAmount'] ?? 0));
         Log::info('gamecore.order.accepted', ['order_number' => $order->order_number, 'gamecore_order' => $order->fulfillment_ref]);
     }
 
     /**
-     * @return array{status: string, code: string|null, cost_usd: string|null, problem: string|null, product_id: int|null, external_id: string|null}
+     * @return array{status: string, code: string|null, cost_usd: string|null, problem: string|null, product_id: string|null, external_id: string|null}
      *
-     * @throws DeliveryPendingException while GameCore is still delivering
-     * @throws PermanentSupplierException when GameCore could not deliver. It has given our money back by itself
+     * @throws DeliveryPendingException while Nexus is still delivering
+     * @throws PermanentSupplierException when Nexus could not deliver and has given our money back, or when it does not know that
      */
     public function result(Order $order): array
     {
@@ -151,14 +153,18 @@ class GameCoreSupplierDriver implements SupplierInterface
         $result = $this->client->poll(fn (): array => $this->gamecore->order($code));
 
         if ($result['status'] === GameCoreService::FAILED) {
-            // Without the supplier name the order goes to manual review as `supplier_failed`. The order number of GameCore stays,
+            // Without the supplier name the order goes to manual review as `supplier_failed`. The order number of Nexus stays,
             // so that an admin can still find it.
             $order->update(['fulfillment_supplier' => null]);
 
             throw new PermanentSupplierException(self::failureText($code, $result['problem']));
         }
+        if ($result['status'] === GameCoreService::UNCLEAR) {
+            // The supplier name stays, so the order goes to manual review as `delivery_unclear`, and nobody sends it again.
+            throw new PermanentSupplierException("UNKNOWN: Nexus does not know whether {$code} was delivered ({$result['problem']}). Ask its support first.");
+        }
         if ($result['status'] !== GameCoreService::COMPLETED) {
-            throw new DeliveryPendingException("TIMEOUT: GameCore has not delivered {$code} yet.");
+            throw new DeliveryPendingException("TIMEOUT: Nexus has not delivered {$code} yet.");
         }
 
         return $result;
@@ -166,7 +172,24 @@ class GameCoreSupplierDriver implements SupplierInterface
 
     public static function failureText(string $code, ?string $problem): string
     {
-        return "UNKNOWN: GameCore could not deliver {$code} (".($problem ?? 'no reason given').').';
+        return "UNKNOWN: Nexus could not deliver {$code} (".($problem ?? 'no reason given').').';
+    }
+
+    /**
+     * The order that Nexus already has for a try before. When it has one, that one counts, whatever became of it.
+     *
+     * @throws DeliveryPendingException when Nexus does not answer
+     * @throws PermanentSupplierException when it is an order for something else
+     */
+    private function earlierOrder(Order $order, string $productId): ?string
+    {
+        $earlier = $this->client->poll(fn (): ?array => $this->gamecore->orderByExternalId($order->idempotencyKey()));
+
+        if ($earlier !== null && $earlier['product'] !== $productId) {
+            throw new PermanentSupplierException("UNKNOWN: Nexus has {$earlier['id']} with our number, but for {$earlier['product']} and not for {$productId}.");
+        }
+
+        return $earlier['id'] ?? null;
     }
 
     /**
@@ -174,7 +197,7 @@ class GameCoreSupplierDriver implements SupplierInterface
      *
      * @throws SupplierException
      */
-    private function checkedPrice(Package $package, int $productId, string $field, string $sellPrice): float
+    private function checkedPrice(Package $package, string $productId, string $field, string $sellPrice): float
     {
         $product = $this->gamecore->product($productId);
         $facts = GameCoreCatalog::describe($product);
@@ -182,18 +205,18 @@ class GameCoreSupplierDriver implements SupplierInterface
 
         if ($facts['kind'] !== $kind || $facts['amount'] !== GameCoreCatalog::amountOf($package) || (string) $facts['username_field'] !== $field) {
             throw new PermanentSupplierException(
-                "UNKNOWN: the product {$productId} of GameCore has changed and is not {$package->primary_sku} any more. Load the catalog again.",
+                "UNKNOWN: the product {$productId} of Nexus has changed and is not {$package->primary_sku} any more. Load the catalog again.",
             );
         }
 
         $price = GameCoreCatalog::priceOf($product) ?? throw new PermanentSupplierException(
-            "OUT_OF_STOCK: the product {$productId} of GameCore has no price now.",
+            "OUT_OF_STOCK: the product {$productId} of Nexus has no price now.",
             PermanentSupplierException::OUT_OF_STOCK,
         );
 
         if ($price > (float) $sellPrice) {
             throw new PermanentSupplierException(
-                "UNKNOWN: GameCore asks {$price} USD for {$package->primary_sku}, and we sell it for {$sellPrice} USD.",
+                "UNKNOWN: Nexus asks {$price} USD for {$package->primary_sku}, and we sell it for {$sellPrice} USD.",
             );
         }
 
@@ -210,7 +233,7 @@ class GameCoreSupplierDriver implements SupplierInterface
         $this->client->assertConfigured(GameCoreService::SUPPLIER);
 
         if (! GameCoreService::isEnabled()) {
-            throw new PermanentSupplierException('GameCore is switched off (GAMECORE_ENABLED).');
+            throw new PermanentSupplierException('Nexus is switched off (GAMECORE_ENABLED).');
         }
         // MockGameCore answers there.
         if (ServiceMode::isMock()) {
@@ -218,13 +241,13 @@ class GameCoreSupplierDriver implements SupplierInterface
         }
 
         $testMoney = BakongService::testMoneyReason($order);
-        $isTestKey = str_starts_with((string) config('services.gamecore.api_key'), self::TEST_KEY_PREFIX);
+        $isSandbox = GameCoreService::isSandbox();
 
-        if ($testMoney === null && $isTestKey) {
-            throw new PermanentSupplierException('The test key of GameCore gives invented orders, but customers pay with real money. Use a live key.');
+        if ($testMoney === null && $isSandbox) {
+            throw new PermanentSupplierException('The sandbox of Nexus gives invented orders, but customers pay with real money. Change GAMECORE_BASE_URL.');
         }
-        if ($testMoney !== null && ! $isTestKey) {
-            throw new PermanentSupplierException("GameCore takes real money, but {$testMoney}. Use a live key only with real payments.");
+        if ($testMoney !== null && ! $isSandbox) {
+            throw new PermanentSupplierException("Nexus takes real money, but {$testMoney}. Use its sandbox (GAMECORE_BASE_URL) until payments are real.");
         }
     }
 }

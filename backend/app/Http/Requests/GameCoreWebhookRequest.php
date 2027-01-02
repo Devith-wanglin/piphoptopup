@@ -8,26 +8,17 @@ use App\Exceptions\InvalidWebhookSignatureException;
 use App\Services\Suppliers\GameCoreWebhookSignature;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Log;
-use Symfony\Component\HttpKernel\Exception\ServiceUnavailableHttpException;
 
 class GameCoreWebhookRequest extends FormRequest
 {
+    public const string ORDER_EVENT = 'statusChange';
+
     /**
-     * Before the validation, and over the raw body, which is what GameCore has signed.
+     * Before the validation, and over the raw body, which is what Nexus has signed.
      */
     public function authorize(GameCoreWebhookSignature $signature): bool
     {
-        // GameCore creates the secret with the first event, so we cannot have it before. It repeats an event after a 503, but never
-        // after a 401.
-        if (blank(config('services.gamecore.webhook_secret'))) {
-            throw new ServiceUnavailableHttpException(message: 'GAMECORE_WEBHOOK_SECRET is not set.');
-        }
-
-        return $signature->isValid(
-            $this->getContent(),
-            (string) $this->header('X-Webhook-Timestamp'),
-            (string) $this->header('X-Webhook-Signature'),
-        );
+        return $signature->isValid($this->getContent(), (string) $this->header('Sign'));
     }
 
     protected function failedAuthorization(): never
@@ -48,12 +39,15 @@ class GameCoreWebhookRequest extends FormRequest
     }
 
     /**
-     * The body can have the code of a gift card. Only the number of the order is read from it.
+     * The body can have the code of a gift card. Only the kind of the event and the number of the order are read from it.
      *
      * @return array<string, list<string>>
      */
     public function rules(): array
     {
-        return ['data.orderCode' => ['required', 'string', 'max:100']];
+        return [
+            'type' => ['required', 'string', 'max:50'],
+            'order.id' => ['exclude_unless:type,'.self::ORDER_EVENT, 'required', 'integer', 'min:1'],
+        ];
     }
 }

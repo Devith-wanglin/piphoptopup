@@ -45,20 +45,20 @@ class SupplierCapabilities
             'errors' => [CapabilityStatus::Verified, 'Every error has a tag. Only no_stock was seen for real'],
             'sandbox' => [CapabilityStatus::NotTested, 'Test keys give invented answers'],
         ],
-        // From https://gamecore-api.tech/en/docs, read on 31 December 2026.
+        // From https://nexus.amadeustech.dev/docs/api (version 1.12.3), read on 2 January 2027.
         GameCoreService::SUPPLIER => [
-            'authentication' => [CapabilityStatus::NotTested, 'Header X-Api-Key'],
-            'balance' => [CapabilityStatus::NotSupported, 'No endpoint is documented. Error 402 names the balance'],
-            'catalogue' => [CapabilityStatus::NotTested, 'GET /b2b/catalog/games/roblox/products'],
-            'stock_quantity' => [CapabilityStatus::NotSupported, 'No endpoint has a quantity'],
-            'availability' => [CapabilityStatus::NotTested, 'Only products that can be ordered now are listed'],
-            'pricing' => [CapabilityStatus::NotTested, 'USD, with the 5 % of GameCore already in it'],
-            'order_submission' => [CapabilityStatus::NotTested, 'POST /b2b/orders with X-Idempotency-Key'],
-            'order_status' => [CapabilityStatus::NotTested, 'GET /b2b/orders/{code}'],
-            'webhooks' => [CapabilityStatus::NotTested, 'order.completed and order.failed, with a signature'],
-            'rate_limits' => [CapabilityStatus::NotTested, '500 requests per minute and IP address, with Retry-After'],
-            'errors' => [CapabilityStatus::NotTested, 'Documented, with a token at the start of the text'],
-            'sandbox' => [CapabilityStatus::NotTested, 'Only accounts that were registered with Telegram have test orders'],
+            'authentication' => [CapabilityStatus::NotTested, 'Header Authorization: Shop, with the shop token'],
+            'balance' => [CapabilityStatus::NotTested, 'GET /api/v2/shops/my/balance, in USD'],
+            'catalogue' => [CapabilityStatus::NotTested, 'GET /api/v3/products, one question for each category. The documentation does not name our two categories'],
+            'stock_quantity' => [CapabilityStatus::NotSupported, 'Only for products that are sold by quantity'],
+            'availability' => [CapabilityStatus::NotTested, 'Only products that can be ordered now are listed. `degraded` ones fail more often'],
+            'pricing' => [CapabilityStatus::NotTested, 'USD, with every fee already in it'],
+            'order_submission' => [CapabilityStatus::NotTested, 'POST /api/v3/orders with our own number in externalId'],
+            'order_status' => [CapabilityStatus::NotTested, 'GET /api/v3/orders/{id}'],
+            'webhooks' => [CapabilityStatus::NotTested, 'statusChange, with a signature. Never repeated after an answer'],
+            'rate_limits' => [CapabilityStatus::NotTested, 'None is documented for these questions'],
+            'errors' => [CapabilityStatus::NotTested, 'Documented, with an errorCode'],
+            'sandbox' => [CapabilityStatus::NotTested, 'A server of its own, nexus-sandbox.amadeustech.dev'],
         ],
     ];
 

@@ -94,7 +94,7 @@ class StockSyncService
                 ->filter(fn (CarbonImmutable $dueAt): bool => $dueAt->isPast())
                 ->sort()
                 ->keys();
-            $scopes = $supplier->code === LimbloxService::SUPPLIER ? $due : $due->take(1);
+            $scopes = $supplier->code === TopixService::SUPPLIER ? $due->take(1) : $due;
 
             if ($scopes->isNotEmpty()) {
                 $this->start($supplier, $scopes->all());
@@ -167,8 +167,8 @@ class StockSyncService
                 $this->save($run, $latency(), 1, fn (): array => $this->poolState($pool), $this->timeOf($pool['as_of']));
             } else {
                 $isGameCore = $run->supplier->code === GameCoreService::SUPPLIER;
-                $prices = $isGameCore ? $this->reader->gameCorePrices() : $this->reader->prices($run->scope);
-                // GameCore only lists what can be ordered now.
+                $prices = $isGameCore ? $this->reader->gameCorePrices($run->scope) : $this->reader->prices($run->scope);
+                // Nexus only lists what can be ordered now.
                 $listed = $isGameCore ? StockStatus::InStock : StockStatus::Unknown;
                 $this->save($run, $latency(), count($prices), fn (SupplierProduct $product): array => $this->listState($product, $prices, $listed), now()->toImmutable());
             }

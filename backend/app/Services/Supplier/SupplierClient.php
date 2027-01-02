@@ -15,6 +15,7 @@ use App\Models\Order;
 use App\Services\Orders\AlertQueue;
 use App\Services\Orders\FulfillmentService;
 use App\Services\Payment\BakongService;
+use App\Services\Suppliers\GameCoreService;
 use Closure;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
@@ -54,17 +55,12 @@ class SupplierClient
     /**
      * These suppliers take the key in this header, and an Idempotency-Key with every order.
      */
-    private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key', 'gamecore' => 'X-Api-Key'];
+    private const array KEY_HEADERS = ['fazercards' => 'X-API-Key', 'nexus' => 'X-Nexus-API-Key'];
 
     /**
-     * Where the header is not called Idempotency-Key.
+     * These suppliers take the key in the header Authorization, after this word.
      */
-    private const array IDEMPOTENCY_HEADERS = ['gamecore' => 'X-Idempotency-Key'];
-
-    /**
-     * These suppliers take the key as `Authorization: Bearer <key>`.
-     */
-    private const array BEARER_KEY_HEADERS = ['limblox' => 'Authorization'];
+    private const array AUTHORIZATION_SCHEMES = ['limblox' => 'Bearer', 'gamecore' => 'Shop'];
 
     /**
      * Takes the key inside the JSON, and requests only from a domain that is registered in our account.
@@ -76,6 +72,9 @@ class SupplierClient
      */
     private const string SMILE_ONE = 'smileone';
 
+    /**
+     * Recognizes an order that it gets twice by the `externalId` in the JSON, unless the first one has failed there.
+     */
     private const string GAMECORE = 'gamecore';
 
     private const int CONNECT_TIMEOUT_SECONDS = 5;
@@ -97,9 +96,10 @@ class SupplierClient
     private const string RETRY_AT = 'supplier.retry_at.';
 
     /**
-     * Error codes of The Nexus that come with status 409 or 422, but do not mean what the status says.
+     * Error codes of The Nexus that come with status 409 or 422, but do not mean what the status says. Those in capitals come from
+     * GameCore.
      */
-    private const array OUT_OF_STOCK_CODES = ['insufficient_stock', 'out_of_stock'];
+    private const array OUT_OF_STOCK_CODES = ['insufficient_stock', 'out_of_stock', 'PRODUCT_NOT_FOUND', 'NOT_ENOUGH_STOCK'];
 
     private const array TRY_AGAIN_CODES = ['busy_retry', 'fx_stale'];
 
@@ -113,15 +113,20 @@ class SupplierClient
     private const array REFUSAL_STATUSES = [
         self::TOPIX => [400, 402, 404],
         'limblox' => [400, 402, 404, 409, 422],
-        // 409 is about an earlier request with the same key, so an order may exist.
-        self::GAMECORE => [400, 402, 404, 422],
+        // 409 is usually about an earlier order with the same number, so it is no refusal. Only with PRICE_CHANGED_CODE.
+        self::GAMECORE => [400, 404],
     ];
 
     /**
-     * How GameCore starts the text of an error that has nothing to do with the order, so the same request works later. It says for each
-     * of them that nothing was created.
+     * GameCore asks more than the `maxTotalPrice` of our order, so it has created nothing.
      */
-    private const string GAMECORE_TRY_AGAIN = '/^(Concurrent balance modification|order_create_timeout:|platform_wallet_unavailable:|checkout\.delivery_rule_unavailable:)/';
+    private const string PRICE_CHANGED_CODE = 'PRICE_CHANGED';
+
+    /**
+     * With these codes of a 503, GameCore has delivered and charged nothing, and the same request can work later. A 503 without one can
+     * come from a proxy.
+     */
+    private const array GAMECORE_TRY_AGAIN_CODES = ['PROVIDER_ERROR', 'PROVIDER_CANCELLED', 'ROBLOX_SUPERPASS_UNAVAILABLE'];
 
     public function __construct(private readonly AlertQueue $alerts) {}
 
@@ -365,6 +370,8 @@ class SupplierClient
      * - claim() comes before the request.
      * - A supplier with idempotency keys gets the same key on every try, so it recognizes the order. When it clearly
      *   refuses the first try, nobody has the order, and `fulfillment_supplier` is removed again.
+     * - GameCore forgets our number when the order fails, and it can fail although the customer has the goods. So before a repeat,
+     *   $earlier asks for the order of the try before.
      * - A supplier without them gets the order only once, whatever the answer is.
      * - `fulfillment_ref` is saved as soon as the supplier has accepted the order. From then on, ask about that order
      *   instead of calling this again. When another worker has just saved it, this sends nothing and the job asks later.
@@ -373,24 +380,39 @@ class SupplierClient
      * @param  Closure(array<mixed>): mixed  $referenceIn  returns the order number of the supplier, or null when the
      *                                                     answer does not clearly say that it has accepted the order
      * @param  array<string, string>  $columns  saved together with the claim, see claim()
-     * @return array<mixed>
+     * @param  (Closure(): (string|null))|null  $earlier  called before a repeat. It returns the order number of the supplier when a try
+     *                                                    before has arrived, and throws when nobody knows that
+     * @return array<mixed> empty when a try before has arrived
      *
      * @throws SupplierException
      */
-    public function order(string $supplier, string $path, Order $order, array $data, Closure $referenceIn, array $columns = []): array
-    {
+    public function order(
+        string $supplier,
+        string $path,
+        Order $order,
+        array $data,
+        Closure $referenceIn,
+        array $columns = [],
+        ?Closure $earlier = null,
+    ): array {
         $this->assertConfigured($supplier);
 
         if (BakongService::isPaidInPayWaySandbox($order)) {
             throw new PermanentSupplierException("UNKNOWN: {$supplier} takes real money, but this order was paid in the sandbox of PayWay.");
         }
 
-        $isRepeatable = isset(self::KEY_HEADERS[$supplier]);
+        $hasKeyHeader = isset(self::KEY_HEADERS[$supplier]);
+        $isRepeatable = $hasKeyHeader || $supplier === self::GAMECORE;
         $isRefused = false;
         $isFirstTry = $this->claim($supplier, $order, $columns);
 
         if ($order->fulfillment_ref !== null) {
             throw new DeliveryPendingException("{$supplier} already has the order as {$order->fulfillment_ref}.");
+        }
+        if (! $isFirstTry && $earlier !== null && ($reference = $earlier()) !== null) {
+            $this->saveAccepted($supplier, $order, $reference);
+
+            return [];
         }
 
         try {
@@ -399,7 +421,7 @@ class SupplierClient
                 'POST',
                 $path,
                 $data,
-                $isRepeatable ? [self::IDEMPOTENCY_HEADERS[$supplier] ?? 'Idempotency-Key' => $order->idempotencyKey()] : [],
+                $hasKeyHeader ? ['Idempotency-Key' => $order->idempotencyKey()] : [],
                 self::ORDER_TIMEOUT_SECONDS,
             );
 
@@ -441,8 +463,13 @@ class SupplierClient
             return $response->clientError() && $response->json('code') !== self::KEY_USED_BEFORE_CODE;
         }
 
-        return in_array($response->status(), [...self::REFUSAL_STATUSES[$supplier], 401, 403, self::TOO_MANY_REQUESTS], true)
-            || (is_array($response->json()) && preg_match(self::GAMECORE_TRY_AGAIN, $this->errorText($supplier, $response->json())) === 1);
+        return match ($response->status()) {
+            // Without JSON, the answer comes from something in between.
+            400, 401, 403, 404, self::TOO_MANY_REQUESTS => is_array($response->json()),
+            409 => $response->json('errorCode') === self::PRICE_CHANGED_CODE,
+            503 => in_array($response->json('errorCode'), self::GAMECORE_TRY_AGAIN_CODES, true),
+            default => false,
+        };
     }
 
     /**
@@ -473,7 +500,10 @@ class SupplierClient
     public function errorText(string $supplier, array $answer): string
     {
         $text = implode(': ', array_filter(
-            [$answer['code'] ?? $answer['status'] ?? null, $answer['error'] ?? $answer['message'] ?? null],
+            [
+                $answer['code'] ?? $answer['errorCode'] ?? $answer['status'] ?? null,
+                $answer['error'] ?? $answer['errorMessage'] ?? $answer['message'] ?? null,
+            ],
             is_scalar(...),
         ));
 
@@ -599,8 +629,8 @@ class SupplierClient
         if (isset(self::KEY_HEADERS[$supplier])) {
             $headers[self::KEY_HEADERS[$supplier]] = config("services.{$supplier}.api_key");
         }
-        if (isset(self::BEARER_KEY_HEADERS[$supplier])) {
-            $headers[self::BEARER_KEY_HEADERS[$supplier]] = 'Bearer '.config("services.{$supplier}.api_key");
+        if (isset(self::AUTHORIZATION_SCHEMES[$supplier])) {
+            $headers['Authorization'] = self::AUTHORIZATION_SCHEMES[$supplier].' '.config("services.{$supplier}.api_key");
         }
         if ($supplier === self::TOPIX) {
             $headers['Origin'] = config('services.topix.origin');
@@ -641,7 +671,7 @@ class SupplierClient
             return $answer;
         }
 
-        $code = is_array($answer) ? ($answer['code'] ?? null) : null;
+        $code = is_array($answer) ? ($answer['code'] ?? $answer['errorCode'] ?? null) : null;
         $text = is_array($answer) ? $this->errorText($supplier, $answer) : 'not readable';
         $problem = "{$supplier} answered with status {$status} ({$text})";
 
@@ -656,11 +686,11 @@ class SupplierClient
         }
 
         $isRefusal = isset(self::REFUSAL_STATUSES[$supplier])
-            ? is_array($answer) && in_array($status, self::REFUSAL_STATUSES[$supplier], true)
-                && ! ($supplier === self::GAMECORE && preg_match(self::GAMECORE_TRY_AGAIN, $text) === 1)
+            ? is_array($answer) && (in_array($status, self::REFUSAL_STATUSES[$supplier], true) || $code === self::PRICE_CHANGED_CODE)
             : $response->clientError() && $status !== self::TOO_MANY_REQUESTS && ! in_array($code, self::TRY_AGAIN_CODES, true);
 
-        if ($isRefusal) {
+        // The customer may already have the goods. That is no refusal, so the claim stays, but another try could deliver them twice.
+        if ($isRefusal || $code === GameCoreService::UNCLEAR_CODE) {
             throw new PermanentSupplierException("UNKNOWN: {$problem}.");
         }
 

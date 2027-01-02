@@ -13,7 +13,10 @@ class GameCoreWebhookController extends Controller
 {
     public function __invoke(GameCoreWebhookRequest $request, GameCoreOrderService $orders): JsonResponse
     {
-        $orders->handleEvent($request->validated('data.orderCode'));
+        // Other events, such as `productStatus`, are not about an order.
+        if ($request->validated('type') === GameCoreWebhookRequest::ORDER_EVENT) {
+            $orders->handleEvent((string) $request->validated('order.id'));
+        }
 
         return response()->json(['ok' => true], 200);
     }

@@ -1594,7 +1594,7 @@
               }
             },
             {
-              "name": "List GameCore Products",
+              "name": "List Nexus Products (gamecore)",
               "event": [
                 {
                   "listen": "test",
