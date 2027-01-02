@@ -102,7 +102,7 @@ trait RunsDeliveries
             ? ['❌ [TopUpKH] FAILED', AdminAlert::ManualReview->title()]
             : ['⚠️ [TopUpKH] DELIVERY UNCLEAR', AdminAlert::DeliveryUnclear->title()];
         $this->assertSame(
-            [...$expected, $order->order_number, $reason, $supplier, $supplier === null ? null : ($reference ?? $order->fulfillment_request_ref)],
+            [...$expected, $order->order_number, $reason, $supplier === 'gamecore' ? 'Nexus' : $supplier, $supplier === null ? null : ($reference ?? $order->fulfillment_request_ref)],
             [$message[0], $message[1], $message['Order'], $message['Reason'], $message['Supplier'] ?? null, $message['Supplier ref'] ?? null],
         );
     }

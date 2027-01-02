@@ -8,10 +8,13 @@ use App\Enums\RobuxRoute;
 use App\Exceptions\SupplierException;
 use App\Models\SupplierProduct;
 use App\Services\Supplier\SupplierClient;
+use App\Services\Suppliers\GameCoreCatalog;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
 use App\Support\ServiceMode;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * Asks a supplier about its stock. One read() is one request of at most 10 seconds, because the only queue worker also
@@ -19,29 +22,38 @@ use App\Support\ServiceMode;
  */
 class SupplierStockReader
 {
+    /**
+     * While this key is in the cache, the mock of LimbLox has no Robux for Instant Transfer, see MockFallbackCommand.
+     */
+    public const string MOCK_SOLD_OUT = 'mock.limblox.sold_out';
+
     public function __construct(
         private readonly SupplierClient $client,
         private readonly TopixService $topix,
         private readonly LimbloxService $limblox,
         private readonly TopixCatalog $catalog,
+        private readonly GameCoreService $gamecore,
     ) {}
 
     /**
      * What has to be asked for one after the other.
      *
-     * @return list<string> the codes of the games at Topix, or the routes of LimbLox
+     * @return list<string> the codes of the games at Topix, the routes of LimbLox, or the categories at Nexus
      */
     public static function scopesOf(string $supplier): array
     {
         return match ($supplier) {
             TopixService::SUPPLIER => [...array_values(TopixCatalog::GAMES), TopixCatalog::GIFT_CARDS],
             LimbloxService::SUPPLIER => array_column(RobuxRoute::cases(), 'value'),
+            GameCoreService::SUPPLIER => array_values(GameCoreCatalog::CATEGORIES),
         };
     }
 
     public function isConfigured(string $supplier): bool
     {
-        return ServiceMode::isMock() || filled(config("services.{$supplier}.api_key"));
+        return $supplier === GameCoreService::SUPPLIER
+            ? GameCoreService::isEnabled()
+            : ServiceMode::isMock() || filled(config("services.{$supplier}.api_key"));
     }
 
     /**
@@ -75,6 +87,29 @@ class SupplierStockReader
         }
 
         return $prices === [] ? throw new SupplierException("UNKNOWN: topix sent an empty price list for {$game}.") : $prices;
+    }
+
+    /**
+     * Everything that Nexus sells in one category now. It answers in mock mode too, see MockGameCore.
+     *
+     * @return array<string, float> the price of every product. An empty list is no answer
+     *
+     * @throws SupplierException
+     */
+    public function gameCorePrices(string $category): array
+    {
+        $prices = [];
+
+        foreach ($this->gamecore->products($category) as $product) {
+            $price = GameCoreCatalog::priceOf($product);
+
+            // Orders for a `degraded` product fail more often, and then somebody has to pay the customer back by hand.
+            if ($price !== null && is_string($product['id'] ?? null) && ($product['status'] ?? null) !== 'degraded') {
+                $prices[$product['id']] = $price;
+            }
+        }
+
+        return $prices === [] ? throw new SupplierException("UNKNOWN: Nexus sent an empty list for {$category}.") : $prices;
     }
 
     /**
@@ -113,6 +148,8 @@ class SupplierStockReader
     public function balance(string $supplier): float
     {
         return match (true) {
+            // MockGameCore answers in mock mode.
+            $supplier === GameCoreService::SUPPLIER => $this->gamecore->balance(isFresh: true),
             // Goes up and down like the pool, so that every state can be seen.
             ServiceMode::isMock() => round(max(0, 6 + 7 * $this->wave($supplier === TopixService::SUPPLIER ? 0 : 1800)), 2),
             $supplier === TopixService::SUPPLIER => $this->catalog->balance(isFresh: true),
@@ -136,13 +173,13 @@ class SupplierStockReader
 
     /**
      * The pool of Instant Transfer goes up and down between 0 and 14,000 Robux within two hours, so that every status can be
-     * seen. The others always have some.
+     * seen, unless MOCK_SOLD_OUT keeps it at 0. The others always have some.
      *
      * @return array{total_robux: int|null, max_order_robux: int, rate_usd_per_1k: string|null, as_of: string}
      */
     private function inventedPool(RobuxRoute $route): array
     {
-        $instant = (int) max(0, 6500 + 7500 * $this->wave());
+        $instant = Cache::has(self::MOCK_SOLD_OUT) ? 0 : (int) max(0, 6500 + 7500 * $this->wave());
         [$total, $max, $rate] = match ($route) {
             RobuxRoute::Instant => [$instant, min($instant, 5000), $instant > 0 ? '5.80' : null],
             RobuxRoute::Group => [120_000, 50_000, '6.75'],

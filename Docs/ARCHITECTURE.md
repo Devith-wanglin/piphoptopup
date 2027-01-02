@@ -66,7 +66,7 @@ Below is the complete file. Save it as `ARCHITECTURE.md` in your GitHub repo roo
 | PHP | PHP-FPM | 8.4 | |
 | Container | Docker + Compose | latest | |
 | Payment | Bakong Open API (KHQR), or AnajakPay. ABA PayWay for ABA Pay | v1 | Dynamic QR, and one question per order. See `API-CONTRACT.md` Sections 4.2, 4.4 and 4.6 |
-| Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), Limblox (Robux Send only, Instant Transfer), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 and `Docs/integrations/limblox/` |
+| Supplier | Topix (MLBB, Free Fire, Robux, Roblox gift cards), Limblox (Robux Send only, Instant Transfer), Nexus (`gamecore`: Roblox gift cards, and Robux by username while Limblox has none), The Nexus or Smile.one (MLBB), FazerCards (Roblox codes) | - | Reseller APIs, see `API-CONTRACT.md` Section 7.1 and `Docs/integrations/limblox/` |
 | Alerts | Telegram Bot API | - | Admin notifications |
 | Testing | Postman | - | API collections per phase |
 
@@ -178,7 +178,8 @@ project/
 │   │   │   │   ├── LimbloxService.php       # The Limblox API for Robux Send: balance, quote, smart order, order status
 │   │   │   │   ├── LimbloxSupplierDriver.php # Checks Robux Send before the payment, and buys by Instant Transfer
 │   │   │   │   ├── LimbloxOrderService.php  # Handles POST /api/webhooks/limblox as a hint, then reads GET /orders/{id}
-│   │   │   │   └── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
+│   │   │   │   ├── LimbloxWebhookSignature.php # Checks webhook-id, webhook-timestamp and webhook-signature
+│   │   │   │   └── GameCore*.php            # Nexus Shop API: catalog, orders and webhook. MockGameCore answers in mock mode
 │   │   │   ├── ActionCenter/
 │   │   │   │   ├── ActionCenterService.php # One feed of active alerts and actionable orders, with notes and timeline
 │   │   │   │   └── ActionCenterText.php    # Khmer title, description and safe next step of each issue

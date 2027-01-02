@@ -10,11 +10,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class AdminUserSeederTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, RunsLiveCode;
 
     private const string EMAIL = 'admin@topupkh.com';
 

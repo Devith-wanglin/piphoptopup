@@ -369,6 +369,24 @@ Never put supplier keys in the frontend, an admin note, a ticket or a chat. Chan
 - **A failed Group Payout does not give our money back by itself.** The error of the order has a link to limblox.com. Claim it there within 30 days, and pay the customer back.
 - **A failed Gamepass** is refunded to our balance. Usually the customer has changed or deleted the gamepass. Pay the customer back, or ask for a new gamepass and a new order.
 
+### 5.10 Nexus (`gamecore`): nothing is sold, or an order waits
+
+The supplier `gamecore` is the account on `nexus.amadeustech.dev`. It is not The Nexus, and not the company GameCore.
+
+| What you see | What to do |
+|---|---|
+| The products say that the stock check is old | `INVENTORY_SYNC_ENABLED=true` must be set. Look at `/admin/inventory` for the last error. After 5 minutes without a good check, nothing of Nexus is sold |
+| A product is out of stock, but Nexus lists it | Its status there is `degraded`: its orders fail more often. It comes back by itself |
+| Customers get 503 `DELIVERY_UNAVAILABLE` for a card | The balance on `/admin/suppliers` is too low: add money at Nexus. Or the price of Nexus is above the sell price |
+| The attempt says `INVALID_KEY` | The shop token is wrong, or somebody has made a new one in the Control Panel. The old one stops at once, for orders and for webhooks |
+| `manual_review` with `delivery_unclear` and supplier Nexus | Look for our order number (`externalId` starts with it) in the Control Panel **before** anything else. For a card, take the code from there |
+| The same, and the attempt says `DELIVERY_UNCONFIRMED` | Nexus does not know whether the customer has it, and has not charged us. Ask its support with the number of the order. Never deliver it again before the answer |
+| `manual_review` with `supplier_failed` | Nexus has nothing, or has given the money back. The attempt in the order says why. Deliver by hand or pay the customer back |
+| Instant Transfer comes from Nexus although Limblox has Robux | The stock check of Limblox fails or is older than 5 minutes |
+| A customer says that a code does not work | Nexus usually asks for a continuous screen recording of the purchase and the activation, see `integrations/gamecore.md`, section 4 |
+
+**Back to the version before Nexus:** first pause all of its products and wait until no order of it is open. The old version does not know this supplier, and its admin pages show an error while the row `gamecore` is in the table `suppliers`.
+
 ## 6. Emergency rollback flags
 
 Edit `.env.production`, then run `dc up -d`. Wait for `dc ps` to show healthy containers.

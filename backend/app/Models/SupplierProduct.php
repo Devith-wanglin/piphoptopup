@@ -18,6 +18,8 @@ class SupplierProduct extends Model
     protected $fillable = [
         'supplier_id',
         'product_code',
+        'name',
+        'details',
         'is_shared_pool',
         'is_paused',
         'stock_status',
@@ -35,6 +37,7 @@ class SupplierProduct extends Model
     protected function casts(): array
     {
         return [
+            'details' => 'array',
             'is_shared_pool' => 'boolean',
             'is_paused' => 'boolean',
             'stock_status' => StockStatus::class,
@@ -53,6 +56,24 @@ class SupplierProduct extends Model
     public function knownQuantity(): ?int
     {
         return $this->quantity ?? ($this->product_code === RobuxRoute::Gamepass->value ? $this->max_per_order : null);
+    }
+
+    /**
+     * Whether the last good check of a shared pool has found enough for one order of this size.
+     */
+    public function canFill(int $units): bool
+    {
+        return in_array($this->stock_status, [StockStatus::InStock, StockStatus::LowStock], true)
+            && (int) $this->knownQuantity() >= $units
+            && ($this->max_per_order === null || $this->max_per_order >= $units);
+    }
+
+    /**
+     * Whether the supplier has answered in the last minutes, and the last question did not fail.
+     */
+    public function isFresh(int $minutes): bool
+    {
+        return $this->stock_status !== StockStatus::ApiError && $this->observed_at?->gte(now()->subMinutes($minutes)) === true;
     }
 
     /**

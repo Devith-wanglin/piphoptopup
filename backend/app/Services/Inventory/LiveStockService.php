@@ -6,7 +6,10 @@ namespace App\Services\Inventory;
 
 use App\Enums\RobuxRoute;
 use App\Enums\StockStatus;
+use App\Models\Game;
+use App\Models\Package;
 use App\Models\SupplierProduct;
+use App\Services\Roblox\RobuxFallbackService;
 use App\Services\Roblox\RobuxRouteService;
 use App\Services\Suppliers\LimbloxService;
 use Illuminate\Support\Facades\Cache;
@@ -20,6 +23,8 @@ class LiveStockService
     public const string CACHE_KEY = 'live_stock:roblox';
 
     private const int CACHE_SECONDS = 30;
+
+    public function __construct(private readonly RobuxFallbackService $fallback) {}
 
     /**
      * The stock of Instant Transfer, as before there were other routes, and the stock of every route in `routes`.
@@ -46,7 +51,28 @@ class LiveStockService
             $routes[$route->value] = $this->present($route, $pools->get($route->value));
         }
 
+        // Amounts that customers can order although the pool is too small for them. The page must not call them sold out.
+        $instant = $routes[RobuxRoute::Instant->value];
+        $amounts = $this->replacedAmounts();
+        $routes[RobuxRoute::Instant->value] = [
+            ...$instant,
+            'status' => $amounts !== [] && $instant['status'] === 'out_of_stock' ? 'low_stock' : $instant['status'],
+            'also_available' => $amounts,
+        ];
+
         return [...$routes[RobuxRoute::Instant->value], 'routes' => $routes];
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function replacedAmounts(): array
+    {
+        $packages = Package::where('is_active', true)->whereRelation('game', 'slug', Game::ROBLOX)->get()->keyBy('id');
+
+        return collect($this->fallback->replaced($packages))
+            ->map(fn (SupplierProduct $product, int $id): int => (int) RobuxRoute::robuxIn($packages[$id]->primary_sku))
+            ->unique()->sort()->values()->all();
     }
 
     /**

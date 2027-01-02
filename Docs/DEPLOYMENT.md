@@ -126,6 +126,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `ROBLOX_SUPPLIER_DRIVER` | Who sends Robux Send: `topix` or `limblox`. The template has `limblox`, together with `ROBLOX_LOOKUP_DRIVER=roblox`. See the migration plan in `Docs/integrations/limblox/09`. Empty means `SUPPLIER_DRIVER` |
 | `ROBLOX_LOOKUP_DRIVER` | `topix` with Topix. Set `roblox` together with `ROBLOX_SUPPLIER_DRIVER=limblox`: Limblox checks the recipient with a quote before the payment |
 | `LIMBLOX_BASE_URL`, `LIMBLOX_API_KEY`, `LIMBLOX_WEBHOOK_SECRET` | Only for Limblox. Default address `https://limblox.com/api/v1`. The key stays on the server. Do not send an `Origin` header to Limblox |
+| `GAMECORE_ENABLED`, `GAMECORE_BASE_URL`, `GAMECORE_API_KEY` | Nexus (`nexus.amadeustech.dev`): Roblox gift cards, and Robux while Limblox cannot send them. `false` buys nothing new there. The key is the whole shop token. See "Start Nexus" below |
 | `ROBLOX_STOCK_GROUP_URL` | Only for Robux: link to the group where customers read when they are back in stock. Without it, the page shows no link |
 | `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ADMIN_CHAT_ID` | Without them, every alert fails and nobody hears about paid orders with a problem |
 | `TELEGRAM_ORDER_ALERTS_ENABLED` | `true` sends a message for every paid and every delivered order. A failed delivery is always reported |
@@ -212,6 +213,16 @@ dc run --rm -e ROBLOX_SUPPLIER_DRIVER=topix php php artisan db:seed --class=Topi
 The prices are those of Topix plus `SUPPLIER_MARKUP_PERCENT`, so compare them with Limblox at once. An order is refused before the payment when the quote of Limblox is above the sell price.
 
 **Robux by Group Payout and Gamepass:** both routes are stopped after the migration. Set their prices and start them on `/admin/packages?game=roblox`, see `INVENTORY_SYSTEM_RUNBOOK.md`, section 5.9. They need `ROBLOX_SUPPLIER_DRIVER=limblox` and `ROBLOX_LOOKUP_DRIVER=roblox`, and the stock checks (`INVENTORY_SYNC_ENABLED=true`) to show live numbers.
+
+**Start Nexus** (`GAMECORE_*`: gift cards, and the fallback for Instant Transfer). Nothing of it is sold before the last step:
+1. In the Control Panel of Nexus (`https://nexus.amadeustech.dev`): add money, copy the whole shop token (`<shop id>:<token>`), and enter the webhook address `https://<API domain>/api/webhooks/gamecore`. Nexus does not take the address from us.
+2. In `.env.production`: `GAMECORE_ENABLED=true`, `GAMECORE_API_KEY=<shop id>:<token>` and `INVENTORY_SYNC_ENABLED=true`. `NEXUS_API_KEY` belongs to another company, so never put this token there.
+3. Update one service after the other, and never run a plain `dc up -d` for this: `dc up -d --no-deps queue`, then `dc up -d --no-deps scheduler`, then `dc up -d --no-deps --wait php`.
+4. `dc exec php php artisan gamecore:sync-catalog` shows every product. It orders nothing. Compare the product IDs with those in the Control Panel.
+5. Look at `/admin/suppliers`. The balance of Nexus comes by itself within 5 minutes.
+6. On `/admin/packages?game=roblox`, link the products, set the prices and start **one** cheap product. Buy it yourself, and compare the time and the price with the page.
+
+To stop it: pause the products there, or set `GAMECORE_ENABLED=false`. Orders that Nexus already has are still finished.
 
 **Right after the first start**
 1. Log in at `https://<domain>/admin`. The admin panel also opens on the domain of the shop, but a trusted device is only remembered here.

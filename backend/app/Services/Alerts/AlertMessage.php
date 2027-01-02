@@ -6,6 +6,7 @@ namespace App\Services\Alerts;
 
 use App\Enums\AlertType;
 use App\Models\InventoryAlert;
+use App\Services\Suppliers\GameCoreService;
 
 /**
  * The text of the Telegram message of an alert. Every value goes through e(), because Telegram reads HTML.
@@ -41,7 +42,7 @@ class AlertMessage
      *
      * @var array<string, string>
      */
-    private const array GAMES = ['topix' => 'MLBB / Free Fire', 'limblox' => 'Roblox'];
+    private const array GAMES = ['topix' => 'MLBB / Free Fire', 'limblox' => 'Roblox', 'gamecore' => 'Roblox'];
 
     public static function text(InventoryAlert $alert): string
     {
@@ -73,7 +74,7 @@ class AlertMessage
                 $value = $value ? 'yes' : 'no';
             }
 
-            $lines[] = "{$label}: <code>".e((string) $value).'</code>';
+            $lines[] = "{$label}: <code>".e($value === GameCoreService::SUPPLIER ? GameCoreService::NAME : (string) $value).'</code>';
         }
 
         return implode("\n", $lines);

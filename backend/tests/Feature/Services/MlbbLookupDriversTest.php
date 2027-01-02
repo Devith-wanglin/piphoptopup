@@ -18,11 +18,12 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class MlbbLookupDriversTest extends TestCase
 {
-    use RefreshDatabase, RunsDeliveries;
+    use RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     private const string URL = 'https://smile-one.test/br/smilecoin/api/getrole';
 

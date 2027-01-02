@@ -257,6 +257,12 @@ describe('order', () => {
     within(success).getByText('$10.00');
   });
 
+  it('names the company where the owner finds the order', async () => {
+    await openOrder({ 'GET /orders/7': [ok({ data: { ...ORDER, fulfillment_supplier: 'gamecore', fulfillment_ref: '42', transactions: [] } })] });
+
+    screen.getByText('Nexus');
+  });
+
   it('shows our own reference when the supplier has not given one', async () => {
     const order = { ...ORDER, failure_reason: 'delivery_unclear', fulfillment_ref: null, transactions: [] };
     await openOrder({ 'GET /orders/7': [ok({ data: { ...order, fulfillment_request_ref: 'TOPUKH-1-a' } })] });
@@ -274,7 +280,7 @@ describe('order', () => {
       transactions: [],
     };
     const { user } = await openOrder({ 'GET /orders/7': [ok({ data: order })] });
-    screen.getByText(kmAdmin.review.withTopixPin);
+    screen.getByText(kmAdmin.review.withSupplierPin);
 
     await user.click(screen.getByRole('button', { name: kmAdmin.review.markCompleted }));
     expect(screen.getByRole('dialog').textContent).toContain(kmAdmin.review.completedCheck);

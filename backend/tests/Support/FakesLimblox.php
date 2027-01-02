@@ -20,6 +20,8 @@ use Illuminate\Testing\TestResponse;
  */
 trait FakesLimblox
 {
+    use RunsLiveCode;
+
     private const string LIMBLOX_URL = 'https://limblox.test/api/v1';
 
     private const string LIMBLOX_KEY = 'sk_test_limblox_key';

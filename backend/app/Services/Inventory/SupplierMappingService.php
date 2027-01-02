@@ -10,10 +10,13 @@ use App\Exceptions\MappingNotFoundException;
 use App\Exceptions\MappingOutdatedException;
 use App\Exceptions\PermanentSupplierException;
 use App\Models\AdminAuditLog;
+use App\Models\Game;
 use App\Models\Package;
 use App\Models\PackageSupplierMapping;
 use App\Models\Supplier;
 use App\Models\SupplierProduct;
+use App\Services\Suppliers\GameCoreCatalog;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
@@ -22,7 +25,8 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Links packages to the products of the suppliers. The SKU of the package names the product, never its display name.
+ * Links packages to the products of the suppliers. The SKU of the package names the product, never its display name. For GameCore it
+ * is the backup SKU, see GameCoreCatalog.
  *
  * It only describes. Who delivers an order still depends on the settings, see SmileOneService::supplierNameFor().
  */
@@ -185,6 +189,11 @@ class SupplierMappingService
         $pool = $route === null || $robux === null ? [] : [
             LimbloxService::SUPPLIER => ['product_code' => $route->value, 'is_shared_pool' => true, 'pool_units' => $robux],
         ];
+        $linked = $package->game->slug === Game::ROBLOX ? GameCoreCatalog::linkedProduct($package) : null;
+
+        if ($linked !== null) {
+            $pool[GameCoreService::SUPPLIER] = ['product_code' => $linked->product_code, 'is_shared_pool' => false, 'pool_units' => null];
+        }
 
         // Topix only has the Robux that we sell as Instant Transfer.
         if (in_array($route, [RobuxRoute::Group, RobuxRoute::Gamepass], true)) {
@@ -194,8 +203,8 @@ class SupplierMappingService
         try {
             ['game' => $game, 'denom' => $denom] = $this->topix->productOf($package);
         } catch (PermanentSupplierException) {
-            // A gift card from our own stock, or a placeholder. No supplier has it.
-            return [];
+            // A gift card from our own stock or from GameCore, or a placeholder.
+            return array_intersect_key($pool, [GameCoreService::SUPPLIER => true]);
         }
 
         return [

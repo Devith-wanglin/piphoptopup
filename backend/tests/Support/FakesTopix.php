@@ -24,6 +24,8 @@ use Illuminate\Testing\TestResponse;
  */
 trait FakesTopix
 {
+    use RunsLiveCode;
+
     private const string TOPIX_URL = 'https://api.topix.one';
 
     private const string TOPIX_SECRET = 'whsec_test';

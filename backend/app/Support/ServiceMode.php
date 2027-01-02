@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Support;
 
+use App\Services\Suppliers\MockGameCore;
 use Illuminate\Support\Facades\Http;
 use RuntimeException;
 
@@ -66,6 +67,7 @@ class ServiceMode
         }
 
         Http::preventStrayRequests();
+        MockGameCore::install();
     }
 
     private static function current(): string

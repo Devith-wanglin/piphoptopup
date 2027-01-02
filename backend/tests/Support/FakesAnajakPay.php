@@ -17,6 +17,8 @@ use Illuminate\Testing\TestResponse;
  */
 trait FakesAnajakPay
 {
+    use RunsLiveCode;
+
     private const string ANAJAKPAY_URL = 'https://anajakpay.test/api/test-profile/payment-gateway/v1/payments';
 
     /**

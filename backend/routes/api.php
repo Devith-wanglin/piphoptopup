@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Http\Controllers\Admin\ActionCenterController as AdminActionCenterController;
 use App\Http\Controllers\Admin\AlertController as AdminAlertController;
 use App\Http\Controllers\Admin\AuthController as AdminAuthController;
+use App\Http\Controllers\Admin\GameCoreController as AdminGameCoreController;
 use App\Http\Controllers\Admin\InventoryController as AdminInventoryController;
 use App\Http\Controllers\Admin\OrderController as AdminOrderController;
 use App\Http\Controllers\Admin\OrderRoutingController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\CustomerAuthController;
 use App\Http\Controllers\Api\CustomerOrderController;
 use App\Http\Controllers\Api\FreeFireController;
 use App\Http\Controllers\Api\GameController;
+use App\Http\Controllers\Api\GameCoreWebhookController;
 use App\Http\Controllers\Api\LimbloxWebhookController;
 use App\Http\Controllers\Api\LiveStockController;
 use App\Http\Controllers\Api\MlbbController;
@@ -70,6 +72,7 @@ Route::post('/orders/{orderNumber}/pin', [OrderController::class, 'showPin'])->m
 // Protected by their signatures. All requests come from the servers of the supplier companies, so the limit is higher than for a customer.
 Route::post('/webhooks/topix', TopixWebhookController::class)->middleware('throttle:300,1,topix-webhook');
 Route::post('/webhooks/limblox', LimbloxWebhookController::class)->middleware('throttle:300,1,limblox-webhook');
+Route::post('/webhooks/gamecore', GameCoreWebhookController::class)->middleware('throttle:300,1,gamecore-webhook');
 Route::post('/webhooks/anajakpay', AnajakPayWebhookController::class)->middleware('throttle:300,1,anajakpay-webhook');
 // This one has no signature. It only makes us ask PayWay about an order.
 Route::post('/webhooks/payway', PayWayWebhookController::class)->middleware('throttle:300,1,payway-webhook');
@@ -99,6 +102,12 @@ Route::prefix('admin')->group(function (): void {
         Route::patch('/roblox/routes/{route}', [AdminRobuxRouteController::class, 'update']);
         // Up to one question to Limblox for each package.
         Route::post('/roblox/routes/{route}/prices', [AdminRobuxRouteController::class, 'setPrices'])->middleware('throttle:3,1,route-prices');
+        Route::get('/roblox/gamecore', [AdminGameCoreController::class, 'index']);
+        // Two questions to Nexus.
+        Route::post('/roblox/gamecore/sync', [AdminGameCoreController::class, 'sync'])->middleware('throttle:6,1,gamecore-sync');
+        Route::post('/roblox/gamecore/prices', [AdminGameCoreController::class, 'setPrices']);
+        Route::post('/roblox/gamecore/products/{id}/link', [AdminGameCoreController::class, 'link']);
+        Route::patch('/roblox/gamecore/products/{id}', [AdminGameCoreController::class, 'update']);
         Route::get('/roblox/pins', [AdminRobloxPinController::class, 'index']);
         Route::post('/roblox/pins', [AdminRobloxPinController::class, 'store']);
         Route::get('/reports/daily', [AdminReportController::class, 'daily']);

@@ -11,6 +11,7 @@ use App\Exceptions\DeliveryPendingException;
 use App\Exceptions\DeliveryUnavailableException;
 use App\Exceptions\PermanentSupplierException;
 use App\Exceptions\PinOutOfStockException;
+use App\Exceptions\RouteUnavailableException;
 use App\Exceptions\SupplierException;
 use App\Jobs\CheckSupplierBalanceJob;
 use App\Jobs\NotifyAdminJob;
@@ -19,8 +20,11 @@ use App\Models\SupplierRoutingDecision;
 use App\Services\Inventory\LiveStockService;
 use App\Services\Inventory\SellabilityGuard;
 use App\Services\Roblox\PinStockService;
+use App\Services\Roblox\RobuxFallbackService;
 use App\Services\Supplier\RobloxPinDriver;
 use App\Services\Supplier\SmileOneService;
+use App\Services\Suppliers\GameCoreCatalog;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixCatalog;
 use App\Services\Suppliers\TopixService;
@@ -47,6 +51,7 @@ class FulfillmentService
         private readonly OrderNotificationService $notifications,
         private readonly AlertQueue $alerts,
         private readonly SellabilityGuard $sellability,
+        private readonly RobuxFallbackService $fallback,
     ) {}
 
     /**
@@ -119,7 +124,8 @@ class FulfillmentService
         }
 
         if ($order->pinCode === null) {
-            if (TopixCatalog::isGiftCard($order->package->primary_sku)) {
+            if (TopixCatalog::isGiftCard($order->package->primary_sku)
+                || (GameCoreCatalog::linkOf($order->package) !== null && $this->pins->valueOf($order->package) === null)) {
                 return [];
             }
 
@@ -317,7 +323,7 @@ class FulfillmentService
             $result = match (true) {
                 ! $order->package->isGiftCard() => $supplier !== null
                     ? $this->supplier->fulfillWithSupplier($order, $supplier)
-                    : $this->supplier->fulfill($order),
+                    : $this->topUp($order),
                 $byHand => $this->robloxPins->fulfillFromStock($order),
                 default => $this->robloxPins->fulfill($order),
             };
@@ -334,6 +340,33 @@ class FulfillmentService
         }
 
         return $this->recordSuccess($order, $result);
+    }
+
+    /**
+     * The supplier of the settings, or GameCore when Limblox cannot send the Robux.
+     *
+     * @return array{success: bool, supplier_ref: string|null, cost_usd?: string|null}
+     *
+     * @throws SupplierException
+     */
+    private function topUp(Order $order): array
+    {
+        $supplier = $this->fallback->supplierFor($order);
+
+        if ($supplier === null) {
+            try {
+                return $this->supplier->fulfill($order);
+            } catch (RouteUnavailableException $e) {
+                if (! $this->fallback->takeOver($order)) {
+                    throw $e;
+                }
+
+                $this->recordFailure($order, $e->getMessage());
+                $supplier = GameCoreService::SUPPLIER;
+            }
+        }
+
+        return $this->supplier->fulfillWithSupplier($order, $supplier);
     }
 
     /**
@@ -401,7 +434,7 @@ class FulfillmentService
      */
     private function checkBalance(?string $supplier): void
     {
-        if (! in_array($supplier, [TopixService::SUPPLIER, LimbloxService::SUPPLIER], true)) {
+        if (! in_array($supplier, [TopixService::SUPPLIER, LimbloxService::SUPPLIER, GameCoreService::SUPPLIER], true)) {
             return;
         }
 

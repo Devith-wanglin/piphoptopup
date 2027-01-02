@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { getRobuxRoute, getRouteStock, isSoldOut, needsTwoStep, parseGamepassId } from './robux';
+import { getRobuxRoute, getRouteStock, isBoughtCardSku, isSoldOut, isTooMany, needsTwoStep, parseGamepassId } from './robux';
+import { translate } from './translate';
 
 describe('gamepass', () => {
   it.each([
@@ -29,7 +30,26 @@ describe('gamepass', () => {
   });
 });
 
+describe('gift cards', () => {
+  it('are bought from a supplier unless our own stock can have them', () => {
+    expect(['RBX-PIN-800 Robux', 'RBX-PIN-30 AUD', 'RBX-PIN-10', 'robux_viaid:100'].map(isBoughtCardSku)).toEqual([true, true, false, false]);
+  });
+
+  it('have a Khmer name', () => {
+    expect(['800 Robux Gift Card', '$10 Gift Card'].map(translate)).toEqual(['កាត Roblox 800 Robux', 'កាត Roblox $10']);
+  });
+});
+
 describe('routes', () => {
+  it('can send an amount that the pool or another way has', () => {
+    const stock = { is_live: true, available_robux: 0, max_order_robux: 0, also_available: [400] };
+
+    expect([400, 500].map((robux) => isTooMany(stock, robux))).toEqual([false, true]);
+    expect(isTooMany({ ...stock, is_live: false }, 500)).toBe(false);
+    expect(isTooMany({ is_live: true, available_robux: 500 }, 501)).toBe(true);
+    expect(isTooMany(null, 500)).toBe(false);
+  });
+
   it('are named by the SKU', () => {
     expect(['robux_viaid:100', 'robux_group:100', 'robux_gamepass:100', 'RBX-PIN-10', 'mlbb:86', undefined].map(getRobuxRoute)).toEqual([
       'instant_transfer',

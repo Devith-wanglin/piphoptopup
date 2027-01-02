@@ -14,11 +14,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesRobloxOrders;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class RobloxOrderTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase;
+    use CreatesRobloxOrders, RefreshDatabase, RunsLiveCode;
 
     protected function setUp(): void
     {

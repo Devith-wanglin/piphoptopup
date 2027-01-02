@@ -12,11 +12,12 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class AdminTwoFactorTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, RunsLiveCode;
 
     private const string SECRET = 'JBSWY3DPEHPK3PXP';
 

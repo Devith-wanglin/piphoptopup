@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import ChoiceCard from '../../../components/ChoiceCard';
 import useRobloxLiveStock from '../../../hooks/useRobloxLiveStock';
 import km from '../../../locales/km';
-import { GAMEPASS, getRouteStock, GROUP, INSTANT, isRobux, isSoldOut, ROBUX_ROUTES } from '../../../utils/robux';
+import { GAMEPASS, getRouteStock, GROUP, INSTANT, isRobux, isSlower, isSoldOut, ROBUX_ROUTES } from '../../../utils/robux';
 import GiftCardForm from './GiftCardForm';
 import RobuxForm from './RobuxForm';
 import RouteCards from './RouteCards';
@@ -17,14 +17,19 @@ const TOGETHER = /(\d+–\d+ \S+|\S+ Pending$)/;
 // Instant Transfer takes seconds, and a gamepass has no wait before the payment. For a group, most customers have to wait first.
 const BEST_FIRST = [INSTANT, GAMEPASS, GROUP];
 
-const listProducts = (hasRobux, hasInstant) => [
+const listProducts = (hasRobux, hasInstant, isInstantSlower) => [
   {
     deliveryType: 'api_direct',
     name: 'Robux Send',
-    // The badge promises seconds. That is wrong while only the slower routes have Robux.
-    badge: hasInstant || !hasRobux ? km.robux.badge : km.robuxRoutes.badge,
+    // The usual badge promises seconds. That is wrong while Robux only arrive in a slower way.
+    badge:
+      (isInstantSlower && km.robuxRoutes[INSTANT].slowerTime) ||
+      (hasInstant || !hasRobux ? km.robux.badge : km.robuxRoutes.badge),
     badgeVariant: 'warning',
-    text: (!hasRobux && km.robux.outOfStock) || (hasInstant ? km.robux.direct : km.robuxRoutes.text),
+    text:
+      (!hasRobux && km.robux.outOfStock) ||
+      (isInstantSlower && km.robux.directMinutes) ||
+      (hasInstant ? km.robux.direct : km.robuxRoutes.text),
     Icon: HexagonIcon,
     className: 'bg-emerald-400/15 text-emerald-300',
   },
@@ -67,6 +72,11 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
   const hasGiftCards = game.delivery_types.includes('pin_stock');
   const isGiftCard = hasGiftCards && wantsGiftCard;
   const deliveryType = isGiftCard ? 'pin_stock' : 'api_direct';
+  const products = listProducts(
+    routes.some(isOpen),
+    isOpen(INSTANT),
+    isOpen(INSTANT) && isSlower(getRouteStock(stock, INSTANT)),
+  );
   const isSameProduct = isRobux(game.slug, initialPlayer?.deliveryType) !== isGiftCard;
   const formProps = {
     game,
@@ -79,7 +89,7 @@ export default function RobloxForm({ game, initialPlayer, onConfirm }) {
       {hasGiftCards && (
         <AnimatedBackgroundGroup>
           <div role="radiogroup" aria-label={km.roblox.product} className="grid grid-cols-2 gap-2.5 sm:gap-4">
-            {listProducts(routes.some(isOpen), isOpen(INSTANT)).map(({ deliveryType: value, name, badge, badgeVariant, text, Icon, className }) => (
+            {products.map(({ deliveryType: value, name, badge, badgeVariant, text, Icon, className }) => (
               <ChoiceCard
                 key={value}
                 name="roblox-product"

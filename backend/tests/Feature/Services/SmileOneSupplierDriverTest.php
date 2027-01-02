@@ -21,6 +21,7 @@ use Illuminate\Support\Facades\Http;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 /**
@@ -29,7 +30,7 @@ use Tests\TestCase;
  */
 class SmileOneSupplierDriverTest extends TestCase
 {
-    use CreatesOrders, RefreshDatabase, RunsDeliveries;
+    use CreatesOrders, RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     private const string URL = 'https://smile-one.test/br/smilecoin/api/createorder';
 

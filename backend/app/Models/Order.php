@@ -6,6 +6,8 @@ namespace App\Models;
 
 use App\Enums\OrderStatus;
 use App\Enums\PinCodeStatus;
+use App\Services\Suppliers\GameCoreService;
+use App\Services\Suppliers\GameCoreSupplierDriver;
 use App\Services\Suppliers\LimbloxService;
 use App\Services\Suppliers\TopixService;
 use Illuminate\Database\Eloquent\Model;
@@ -88,7 +90,7 @@ class Order extends Model
 
     /**
      * The only supplier that may get this order. After a refusal `fulfillment_supplier` is empty, but the reference that was
-     * sent stays: Limblox gets a UUID, and Topix the only other kind.
+     * sent stays: Limblox gets a UUID, GameCore a text that starts with its name, and Topix the only other kind.
      *
      * @return string|null null when no supplier with a reference of ours has got the order
      */
@@ -97,6 +99,7 @@ class Order extends Model
         return $this->fulfillment_supplier ?: match (true) {
             $this->fulfillment_request_ref === null => null,
             Str::isUuid($this->fulfillment_request_ref) => LimbloxService::SUPPLIER,
+            GameCoreSupplierDriver::isReference($this->fulfillment_request_ref) => GameCoreService::SUPPLIER,
             default => TopixService::SUPPLIER,
         };
     }

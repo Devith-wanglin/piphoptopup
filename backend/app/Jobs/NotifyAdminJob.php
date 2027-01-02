@@ -7,6 +7,7 @@ namespace App\Jobs;
 use App\Enums\AdminAlert;
 use App\Exceptions\NotificationRateLimitedException;
 use App\Services\Notification\TelegramService;
+use App\Services\Suppliers\GameCoreService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
 
@@ -43,7 +44,7 @@ class NotifyAdminJob implements ShouldQueue
         $lines = ['['.config('app.name').'] '.$this->alert->title()];
 
         foreach ($this->details as $name => $value) {
-            $lines[] = "{$name}: ".($value ?? '-');
+            $lines[] = "{$name}: ".($value === GameCoreService::SUPPLIER ? GameCoreService::NAME : $value ?? '-');
         }
 
         try {

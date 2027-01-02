@@ -18,11 +18,12 @@ use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 use Tests\Support\CreatesRobloxOrders;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class RobloxPinDriverTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase;
+    use CreatesRobloxOrders, RefreshDatabase, RunsLiveCode;
 
     protected function setUp(): void
     {

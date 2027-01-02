@@ -20,11 +20,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\WithEnvironmentVariable;
 use RuntimeException;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class NotifyAdminJobTest extends TestCase
 {
-    use RefreshDatabase, RunsDeliveries;
+    use RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     private const string MESSAGE = "[TopUpKH] Late payment received, order needs manual review\norder_number: TKH-20250101-0001\nreason: -";
 
@@ -64,6 +65,16 @@ class NotifyAdminJobTest extends TestCase
             && $request->url() === 'https://api.telegram.org/bottest-token/sendMessage'
             // No parse_mode: a text that is not HTML must not be read as HTML.
             && $request->data() === ['chat_id' => '42', 'text' => self::MESSAGE]);
+    }
+
+    public function test_the_message_names_the_company_and_not_our_code_for_it(): void
+    {
+        config(['services.telegram.driver' => 'log']);
+        Log::spy();
+
+        (new NotifyAdminJob(AdminAlert::LowSupplierBalance, ['supplier' => 'gamecore', 'balance' => null]))->handle($this->app->make(TelegramService::class));
+
+        Log::shouldHaveReceived('info')->once()->withArgs(fn (string $line, array $context): bool => str_ends_with($context['message'], "supplier: Nexus\nbalance: -"));
     }
 
     public function test_an_empty_token_logs_a_warning_and_sends_nothing(): void
@@ -231,11 +242,15 @@ class NotifyAdminJobTest extends TestCase
     }
 
     #[WithEnvironmentVariable('TG_DRIVER', '')]
-    #[WithEnvironmentVariable('TELEGRAM_BOT_TOKEN', 'test-token')]
-    #[WithEnvironmentVariable('TELEGRAM_ADMIN_CHAT_ID', '42')]
     public function test_a_bot_and_a_chat_are_enough_to_send_alerts(): void
     {
-        $this->assertSame('real', (require config_path('services.php'))['telegram']['driver']);
+        // Not as attributes, because the app does not start with a real driver in mock mode.
+        $before = $_ENV;
+        $_ENV = [...$before, 'TELEGRAM_BOT_TOKEN' => 'test-token', 'TELEGRAM_ADMIN_CHAT_ID' => '42'];
+        $driver = (require config_path('services.php'))['telegram']['driver'];
+        $_ENV = $before;
+
+        $this->assertSame('real', $driver);
     }
 
     #[WithEnvironmentVariable('TG_DRIVER', '')]

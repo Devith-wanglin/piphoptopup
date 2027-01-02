@@ -14,6 +14,8 @@ use Illuminate\Support\Facades\Http;
  */
 trait FakesRoblox
 {
+    use RunsLiveCode;
+
     private const string ROBLOX_AVATAR_URL = 'https://tr.rbxcdn.com/30DAY-AvatarHeadshot-ABC-Png/150/150/AvatarHeadshot/Png/isCircular';
 
     /**

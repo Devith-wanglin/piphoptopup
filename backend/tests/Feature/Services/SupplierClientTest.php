@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
+use Tests\Support\RunsLiveCode;
 use Tests\Support\RunsTwoWorkers;
 use Tests\TestCase;
 
@@ -35,7 +36,7 @@ use Tests\TestCase;
  */
 class SupplierClientTest extends TestCase
 {
-    use CreatesOrders, RefreshDatabase, RunsTwoWorkers;
+    use CreatesOrders, RefreshDatabase, RunsLiveCode, RunsTwoWorkers;
 
     protected function setUp(): void
     {

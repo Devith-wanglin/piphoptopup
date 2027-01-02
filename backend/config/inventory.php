@@ -22,6 +22,7 @@ return [
         // New prices come three times a day. Each of the four price lists is a request of its own.
         'topix' => ['every' => 30, 'fresh' => 90, 'retry' => 5, 'max_retry' => 30],
         'limblox' => ['every' => 1, 'fresh' => 5, 'retry' => 1, 'max_retry' => 15],
+        'gamecore' => ['every' => 1, 'fresh' => 5, 'retry' => 1, 'max_retry' => 15],
     ],
 
     // In Robux, of the pool that all customers of LimbLox share. This is our largest package.
@@ -31,6 +32,7 @@ return [
     'low_balance_usd' => [
         'topix' => (float) env('TOPIX_LOW_BALANCE_THRESHOLD', 5),
         'limblox' => (float) env('LIMBLOX_LOW_BALANCE_THRESHOLD', 5),
+        'gamecore' => (float) env('GAMECORE_LOW_BALANCE_THRESHOLD', 5),
     ],
 
     // Of the 20 questions per minute that Topix allows, these stay for open orders and for customers who are ordering.

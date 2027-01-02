@@ -10,6 +10,8 @@ use App\Exceptions\DeliveryReportedLaterException;
 use App\Exceptions\PermanentSupplierException;
 use App\Models\Order;
 use App\Services\Orders\FulfillmentService;
+use App\Services\Suppliers\GameCoreOrderService;
+use App\Services\Suppliers\GameCoreService;
 use App\Services\Suppliers\LimbloxOrderService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -98,7 +100,9 @@ class FulfillOrderJob implements ShouldQueue
             $this->order,
             $exception,
             // A webhook that came during the last try was dropped with its job, see middleware().
-            app(LimbloxOrderService::class)->settleAfterLastTry(...),
+            fn (Order $order): bool => app($order->fulfillment_supplier === GameCoreService::SUPPLIER
+                ? GameCoreOrderService::class
+                : LimbloxOrderService::class)->settleAfterLastTry($order),
         );
     }
 }

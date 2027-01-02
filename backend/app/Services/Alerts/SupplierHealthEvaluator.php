@@ -7,7 +7,7 @@ namespace App\Services\Alerts;
 use App\Enums\SupplierHealth;
 use App\Enums\SyncRunStatus;
 use App\Models\SupplierSyncRun;
-use App\Services\Suppliers\LimbloxService;
+use App\Services\Suppliers\TopixService;
 use Illuminate\Support\Collection;
 
 /**
@@ -41,8 +41,9 @@ class SupplierHealthEvaluator
         }
 
         $inARow = fn (Collection $runs): int => $runs->takeUntil(fn (SupplierSyncRun $run): bool => $run->status === SyncRunStatus::Succeeded)->count();
-        // All routes of LimbLox are checked at once. One bad moment must not count as three, so every route has to fail so often.
-        $failures = $code === LimbloxService::SUPPLIER ? $checks->groupBy('scope')->min($inARow) : $inARow($checks);
+        // Topix gets one question at a time. The others are asked about everything at once: one bad moment must not count as three, so
+        // every route of LimbLox and every category of Nexus has to fail so often.
+        $failures = $code === TopixService::SUPPLIER ? $inARow($checks) : $checks->groupBy('scope')->min($inARow);
 
         if ($failures >= self::FAILURES_UNTIL_UNAVAILABLE || $last->error_category === 'rejected_key') {
             return SupplierHealth::Unavailable;

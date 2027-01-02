@@ -25,11 +25,12 @@ use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
 use Tests\Support\CreatesOrders;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class RealBakongDriverTest extends TestCase
 {
-    use CreatesOrders;
+    use CreatesOrders, RunsLiveCode;
     use RefreshDatabase;
 
     private const string CHECK_URL = 'https://bakong.test/v1/check_transaction_by_md5';

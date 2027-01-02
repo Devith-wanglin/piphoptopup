@@ -20,6 +20,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 /**
@@ -28,7 +29,7 @@ use Tests\TestCase;
  */
 class SupplierGuardsTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase, RunsDeliveries;
+    use CreatesRobloxOrders, RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     protected function setUp(): void
     {

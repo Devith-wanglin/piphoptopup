@@ -8,10 +8,13 @@ use App\Exceptions\PaymentUnavailableException;
 use App\Models\Order;
 use App\Services\Payment\BakongService;
 use Illuminate\Support\Carbon;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class BakongServiceTest extends TestCase
 {
+    use RunsLiveCode;
+
     public function test_the_mock_driver_returns_a_deterministic_qr(): void
     {
         config(['services.bakong.driver' => 'mock']);

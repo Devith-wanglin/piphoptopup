@@ -24,6 +24,19 @@ export const getRobuxRoute = (sku) => ROUTES_BY_SKU[sku?.split(':')[0]];
 /** The live stock of one route. A server without routes only knows Instant Transfer. */
 export const getRouteStock = (stock, route) => stock?.routes?.[route] ?? (route === INSTANT ? stock : null);
 
+/**
+ * Whether the server would refuse this many Robux now. `also_available` has the amounts that customers can buy although the pool is
+ * too small for them. Only a live number may stop a sale.
+ */
+export const isTooMany = (routeStock, robux) =>
+  Boolean(routeStock?.is_live) &&
+  robux > (routeStock.max_order_robux ?? routeStock.available_robux ?? Infinity) &&
+  !routeStock.also_available?.includes(robux);
+
+/** The pool is empty, and the amounts that are left arrive in minutes and not in seconds. */
+export const isSlower = (routeStock) =>
+  Boolean(routeStock?.is_live) && routeStock.available_robux === 0 && routeStock.also_available?.length > 0;
+
 /** Only a live answer may stop a sale. Without one, the server still checks the stock before every order. */
 export const isSoldOut = (routeStock) => Boolean(routeStock?.is_live) && routeStock.status === 'out_of_stock';
 
@@ -44,8 +57,8 @@ export const getRobuxAmount = (sku) => Number(sku.split(':')[1]);
  */
 export const needsTwoStep = (sku) => getRobuxRoute(sku) === INSTANT && getRobuxAmount(sku) > 500;
 
-/** A gift card in Robux is bought from Topix for each order. A card in USD, such as RBX-PIN-10, comes from our own stock. */
-export const isRobuxCardSku = (sku) => /^RBX-PIN-\d+ Robux$/.test(sku);
+/** Such a gift card is bought from a supplier for each order. Our own stock only has cards in USD, such as RBX-PIN-10. */
+export const isBoughtCardSku = (sku) => /^RBX-PIN-\d+ (Robux|[A-Z]{3})$/.test(sku);
 
 /** In full years, or in days for an account of the first year. */
 export const formatAccountAge = ({ ageInDays, ageInYears }) =>

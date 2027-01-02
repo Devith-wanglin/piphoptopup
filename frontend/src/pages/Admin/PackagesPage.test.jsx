@@ -21,6 +21,8 @@ const PACKAGE = {
 const HIDDEN = { ...PACKAGE, id: 10, name: 'Twilight Pass', sell_price_usd: '0.75', badge_note: '1x per account', is_active: false };
 const LIST = ok({ data: [PACKAGE, HIDDEN], game: { id: 1, slug: 'mlbb', name: 'Mobile Legends: Bang Bang' } });
 
+const NO_GAMECORE = ok({ data: { is_enabled: true, products: [] } });
+
 const openPackages = async (answers) => {
   const page = openAdmin('/admin/packages', { 'GET /packages': [LIST], ...answers });
   await screen.findByRole('table', { name: kmAdmin.nav.packages });
@@ -165,7 +167,7 @@ describe('packages', () => {
     const NO_PACKAGE = { is_paused: true, packages: { total: 0, active: 0 } };
 
     const openRoblox = async (answers) => {
-      const page = openAdmin('/admin/packages?game=roblox', { 'GET /packages': [list([])], 'GET /roblox/routes': [routes(route('Gamepass'))], ...answers });
+      const page = openAdmin('/admin/packages?game=roblox', { 'GET /packages': [list([])], 'GET /roblox/routes': [routes(route('Gamepass'))], 'GET /roblox/gamecore': [NO_GAMECORE], ...answers });
       await screen.findByRole('heading', { name: 'Instant Transfer' }, { timeout: 3000 }).catch(() => {});
 
       return page;
@@ -284,6 +286,106 @@ describe('packages', () => {
 
       expect(screen.queryByText(TEXTS.title)).toBeNull();
       expect(screen.queryByRole('button', { name: `${kmAdmin.stock.checkNow} LimbLox` })).toBeNull();
+    });
+  });
+
+  describe('products of Nexus', () => {
+    const TEXTS = kmAdmin.gameCore;
+    const ROBLOX = ok({ data: [], game: { id: 3, slug: 'roblox', name: 'Roblox', robux_paused: false, paused_routes: [] } });
+    const product = (changes) => ({
+      id: 7,
+      product_id: 'roblox:robux-code:2000',
+      name: '2000 Robux',
+      kind: 'card',
+      amount: '2000 ROBUX',
+      regions: ['US'],
+      problem: null,
+      cost_usd: '20.4800',
+      status: 'IN_STOCK',
+      observed_at: '2026-12-31T05:00:00Z',
+      is_stale: false,
+      is_started: false,
+      packages: [],
+      has_package: false,
+      ...changes,
+    });
+    const PKG = { id: 50, name: '2000 Robux Gift Card', primary_sku: 'RBX-PIN-2000 Robux', is_active: true, sell_price_usd: '22.53' };
+    const TOP_UP = product({ id: 8, product_id: 'roblox:robux-username:80', amount: '80 ROBUX', name: '80 Robux', kind: 'top_up', regions: ['global'], cost_usd: '0.6700' });
+    const UNUSABLE = product({ id: 9, product_id: 'roblox:robux-username:600', name: '600 Robux', amount: '600 ROBUX', kind: null, problem: 'fields' });
+    const list = (products, extra) => ok({ data: { is_enabled: true, products, ...extra } });
+
+    const openGameCore = async (answers) => {
+      const page = openAdmin('/admin/packages?game=roblox', { 'GET /packages': [ROBLOX], 'GET /roblox/routes': [ok({ data: [] })], ...answers });
+      await screen.findByRole('heading', { name: TEXTS.title });
+
+      return page;
+    };
+    const item = (name) => within(screen.getByRole('listitem', { name: new RegExp(`^${name} `) }));
+
+    it('are loaded, linked, priced and started', async () => {
+      const linked = product({ packages: [PKG] });
+      const { user, requestsTo } = await openGameCore({
+        'GET /roblox/gamecore': [list([])],
+        'POST /roblox/gamecore/sync': [list([product(), TOP_UP, UNUSABLE])],
+        'POST /roblox/gamecore/products/7/link': [list([linked, TOP_UP, UNUSABLE])],
+        'POST /roblox/gamecore/prices': [
+          fail(400, 'VALIDATION_FAILED', { details: { markup_percent: ['x'] } }),
+          list([product({ packages: [{ ...PKG, sell_price_usd: '21.51' }] })], { updated: 1 }),
+        ],
+        'PATCH /roblox/gamecore/products/7': [list([product({ packages: [PKG], is_started: true })])],
+      });
+      await screen.findByText(TEXTS.empty);
+
+      await user.click(screen.getByRole('button', { name: TEXTS.load }));
+      await screen.findByText(TEXTS.loaded(3));
+      // There is no Instant Transfer of 80 Robux that it could step in for.
+      item('80 Robux').getByText(TEXTS.noInstant);
+      expect(item('80 Robux').queryByRole('button')).toBeNull();
+      screen.getByText(`600 Robux: ${TEXTS.problems.fields}`);
+
+      // The ID shows which of two products with the same name it is.
+      await user.click(screen.getByRole('button', { name: `${TEXTS.link} 2000 Robux (${TEXTS.kinds.card}, roblox:robux-code:2000)` }));
+      await screen.findByText(TEXTS.linked('2000 Robux'));
+      item('2000 Robux').getByText(/\$2\.05 \(9\.1%\)/);
+      item('2000 Robux').getByText(kmAdmin.robux.paused);
+
+      const markup = screen.getByLabelText(kmAdmin.robux.markup);
+      await user.clear(markup);
+      await user.type(markup, '500');
+      await user.click(screen.getByRole('button', { name: TEXTS.prices }));
+      await screen.findByText(kmAdmin.robux.markupRule);
+      await user.clear(markup);
+      await user.type(markup, '5');
+      await user.click(screen.getByRole('button', { name: TEXTS.prices }));
+      await screen.findByText(TEXTS.priced(1));
+      expect(requestsTo('POST /roblox/gamecore/prices')[1].body).toEqual({ kind: 'card', markup_percent: '5' });
+
+      await user.click(item('2000 Robux').getByRole('button', { name: new RegExp(`^${kmAdmin.robux.start}`) }));
+      await screen.findByText(kmAdmin.robux.started('2000 Robux'));
+      item('2000 Robux').getByText(kmAdmin.robux.onSale);
+      expect(requestsTo('PATCH /roblox/gamecore/products/7')[0].body).toEqual({ is_paused: false });
+      // The table below has the new prices and packages too.
+      expect(requestsTo('GET /packages').length).toBeGreaterThan(4);
+    });
+
+    it('warn before the owner loses money, and when nothing is sold', async () => {
+      const { user } = await openGameCore({
+        'GET /roblox/gamecore': [list([product({ is_started: true, is_stale: true, packages: [{ ...PKG, sell_price_usd: '20.00' }] })])],
+        'PATCH /roblox/gamecore/products/7': [OFFLINE],
+      });
+
+      await screen.findByText(TEXTS.loss);
+      screen.getByText(TEXTS.stale);
+      await user.click(item('2000 Robux').getByRole('button', { name: new RegExp(`^${kmAdmin.robux.stop}`) }));
+      await item('2000 Robux').findByText(km.errors.NETWORK_ERROR);
+      item('2000 Robux').getByText(kmAdmin.robux.onSale);
+    });
+
+    it('say when Nexus is switched off', async () => {
+      await openGameCore({ 'GET /roblox/gamecore': [ok({ data: { is_enabled: false, products: [] } })] });
+
+      await screen.findByText(TEXTS.disabled);
+      expect(screen.queryByRole('button', { name: TEXTS.load })).toBeNull();
     });
   });
 
