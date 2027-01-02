@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 /**
@@ -17,7 +18,7 @@ use Tests\TestCase;
  */
 class ProductionSafetyTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, RunsLiveCode;
 
     #[DataProvider('environments')]
     public function test_debug_mode_is_never_on_in_production(string $environment, bool $showsDetails): void

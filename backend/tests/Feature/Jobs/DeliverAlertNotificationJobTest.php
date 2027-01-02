@@ -22,11 +22,12 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class DeliverAlertNotificationJobTest extends TestCase
 {
-    use RefreshDatabase;
+    use RefreshDatabase, RunsLiveCode;
 
     protected function setUp(): void
     {

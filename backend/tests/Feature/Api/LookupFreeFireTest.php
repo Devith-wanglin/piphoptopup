@@ -9,10 +9,13 @@ use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class LookupFreeFireTest extends TestCase
 {
+    use RunsLiveCode;
+
     private const string URL = '/api/freefire/lookup';
 
     private const array VALID_RESPONSE = [

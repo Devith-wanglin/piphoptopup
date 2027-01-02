@@ -9,10 +9,13 @@ use Illuminate\Support\Facades\Log;
 use Mockery\MockInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use RuntimeException;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class LookupMlbbTest extends TestCase
 {
+    use RunsLiveCode;
+
     private const array VALID_RESPONSE = [
         'valid' => true,
         'ign' => 'Player6789',

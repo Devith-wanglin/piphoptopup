@@ -23,6 +23,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesOrders;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 /**
@@ -30,7 +31,7 @@ use Tests\TestCase;
  */
 class TheNexusSupplierDriverTest extends TestCase
 {
-    use CreatesOrders, RefreshDatabase, RunsDeliveries;
+    use CreatesOrders, RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     private const string URL = 'https://thenexus.store/api/reseller/v1';
 

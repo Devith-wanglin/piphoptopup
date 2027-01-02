@@ -19,11 +19,12 @@ use Illuminate\Testing\TestResponse;
 use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesRobloxOrders;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class RobloxPinsTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase;
+    use CreatesRobloxOrders, RefreshDatabase, RunsLiveCode;
 
     private const string URL = '/api/admin/roblox/pins';
 

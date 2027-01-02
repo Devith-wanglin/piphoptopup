@@ -48,7 +48,6 @@
         <env name="GAMECORE_ENABLED" value="false"/>
         <env name="GAMECORE_BASE_URL" value="https://gamecore.test"/>
         <env name="GAMECORE_API_KEY" value=""/>
-        <env name="GAMECORE_WEBHOOK_SECRET" value=""/>
         <env name="ROBLOX_STOCK_GROUP_URL" value=""/>
         <env name="ANAJAKPAY_BASE_URL" value="https://anajakpay.test"/>
         <env name="ANAJAKPAY_API_KEY" value="test-profile"/>
@@ -69,8 +68,8 @@
         <server name="DB_DATABASE" value="topupkh"/>
         <server name="DB_URL" value=""/>
         <server name="QUEUE_CONNECTION" value="sync"/>
-        <!-- Tests choose real drivers with config() and fake every request. ServiceModeTest tests mock mode itself. -->
-        <server name="SERVICE_MODE" value="live"/>
+        <!-- Tests of the code for real suppliers choose it with the trait RunsLiveCode, and fake every request. -->
+        <server name="SERVICE_MODE" value="mock"/>
         <server name="ROBLOX_SUPPLIER_DRIVER" value=""/>
         <server name="TG_DRIVER" value=""/>
     </php>

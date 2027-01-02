@@ -11,10 +11,13 @@ use App\Models\Order;
 use App\Models\Package;
 use App\Services\Supplier\SmileOneService;
 use Illuminate\Support\Facades\Log;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class SmileOneServiceTest extends TestCase
 {
+    use RunsLiveCode;
+
     protected function setUp(): void
     {
         parent::setUp();

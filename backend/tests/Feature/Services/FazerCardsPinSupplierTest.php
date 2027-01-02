@@ -27,6 +27,7 @@ use Laravel\Sanctum\Sanctum;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\RunsDeliveries;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 /**
@@ -34,7 +35,7 @@ use Tests\TestCase;
  */
 class FazerCardsPinSupplierTest extends TestCase
 {
-    use CreatesRobloxOrders, RefreshDatabase, RunsDeliveries;
+    use CreatesRobloxOrders, RefreshDatabase, RunsDeliveries, RunsLiveCode;
 
     private const string URL = 'https://api.fzr.cards/api/v2';
 

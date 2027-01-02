@@ -21,11 +21,12 @@ use Illuminate\Support\Facades\Queue;
 use Mockery\MockInterface;
 use Tests\Support\CreatesRobloxOrders;
 use Tests\Support\ReadsTelegramMessages;
+use Tests\Support\RunsLiveCode;
 use Tests\TestCase;
 
 class FulfillRobloxOrderTest extends TestCase
 {
-    use CreatesRobloxOrders, ReadsTelegramMessages, RefreshDatabase;
+    use CreatesRobloxOrders, ReadsTelegramMessages, RefreshDatabase, RunsLiveCode;
 
     protected function setUp(): void
     {

@@ -18,6 +18,8 @@ use Illuminate\Testing\TestResponse;
  */
 trait FakesPayWay
 {
+    use RunsLiveCode;
+
     private const string PAYWAY_URL = 'https://payway.test/api/payment-gateway/v1/payments';
 
     private const string PAYWAY_SANDBOX = 'https://checkout-sandbox.payway.test';
