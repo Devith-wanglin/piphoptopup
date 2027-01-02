@@ -67,7 +67,7 @@ export default function AdminLayout() {
   return (
     <div className="lg:grid lg:grid-cols-[16rem_minmax(0,1fr)]">
       <div className="sticky top-0 hidden h-dvh flex-col border-r border-border bg-card lg:flex">
-        <p className="px-6 pt-5 text-lg font-bold">TopUpKH Admin</p>
+        <p className="px-6 pt-5 text-lg font-bold">Piphoptopup Admin</p>
         <LimbloxIndicator stock={stock} className="px-6 pt-1" />
         <AdminNav alertCount={alertCount} actionCount={actionCount} />
       </div>
@@ -81,11 +81,11 @@ export default function AdminLayout() {
             </SheetTrigger>
             {/* The title says enough, so there is no description. */}
             <SheetContent aria-describedby={undefined}>
-              <SheetTitle className="px-6 pt-4">TopUpKH Admin</SheetTitle>
+              <SheetTitle className="px-6 pt-4">Piphoptopup Admin</SheetTitle>
               <AdminNav onNavigate={() => setIsMenuOpen(false)} alertCount={alertCount} actionCount={actionCount} />
             </SheetContent>
           </Sheet>
-          <p className="min-w-0 truncate text-lg font-bold">TopUpKH Admin</p>
+          <p className="min-w-0 truncate text-lg font-bold">Piphoptopup Admin</p>
           {/* Without the time, because there is no room for it next to the title. */}
           <LimbloxIndicator stock={stock} className="ml-auto shrink-0 flex-col items-end [&_time]:hidden" />
         </header>

@@ -182,7 +182,7 @@ const km = {
   // Which Roblox accounts can get Robux, and how customers check their own.
   robloxAccount: {
     checkBeforeBuying: 'ពិនិត្យគណនី Roblox របស់អ្នកជាមុន',
-    noRefund: 'មិនអាចសងលុយវិញបានទេ!',
+    noRefund: 'បើផ្ញើជោគជ័យរួចហើយ មិនអាចសងលុយវិញបានទេ!',
     cannotBuy: 'ធ្វើមិនបាន',
     canBuy: 'ទិញបាន (18+)',
     readMore: 'អានបន្ថែម',
@@ -190,7 +190,7 @@ const km = {
       'មានតែអ្នកអាយុ 18 ឆ្នាំឡើងទៅ ដែលមានគណនី ROBLOX ធម្មតា និងបានពិនិត្យអាយុរួចហើយ ទើបទទួល Robux Send បាន។',
       'ROBLOX KIDS និង ROBLOX SELECT ជាគណនីសម្រាប់ក្មេង។ គណនីទាំងពីរនេះទទួល Robux Send មិនបានទេ។',
       'Unchecked គឺជាគណនីដែលមិនទាន់បានពិនិត្យអាយុក្នុង Roblox។ សូមពិនិត្យអាយុជាមុនសិន។',
-      'បើអ្នកបំពេញឈ្មោះខុស ឬប្រើគណនីដែលទទួលមិនបាន យើងមិនអាចសងលុយវិញបានទេ។',
+      'បើអ្នកបំពេញឈ្មោះ ឬ ID ខុស ឬប្រើគណនីដែលទទួលមិនបាន យើងមិនអាចសងលុយវិញបានទេ បើផ្ញើជោគជ័យរួចហើយ។',
     ],
     checkMine: 'ឆែកគណនីខ្ញុំ — AGE + LIMIT',
     enterUsername: 'វាយ Username ហើយយើងពិនិត្យឈ្មោះ និងរូបភាពឲ្យភ្លាម',
@@ -264,14 +264,17 @@ const km = {
   abaPay: {
     scan: 'ស្កេនជាមួយ ABA Mobile ដើម្បីបង់ប្រាក់',
     openApp: 'បើកក្នុង ABA Mobile',
-    instructions: [
-      'បើក ABA Mobile រួចស្កេន KHQR នេះ។',
-      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់។',
-      'ត្រឡប់មកទំព័រនេះវិញ ហើយរង់ចាំ។',
+    otherPhone: 'បើក ABA Mobile លើទូរស័ព្ទនោះ រួចស្កេន KHQR នេះ។',
+    samePhone: [
+      'ចុច «រក្សាទុករូប KHQR» ឬថតអេក្រង់។',
+      'បើក ABA Mobile រួចជ្រើសរើសរូបនោះ នៅកន្លែងស្កេន។',
+      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់ ហើយត្រឡប់មកទំព័រនេះវិញ។',
     ],
-    samePhone: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមថតអេក្រង់ រួចបើករូបនោះក្នុង ABA Mobile។',
     // Instead of `samePhone`, when there is a button with the text of `openApp`.
-    samePhoneWithApp: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមចុចប៊ូតុង «បើកក្នុង ABA Mobile»។',
+    samePhoneWithApp: [
+      'ចុចប៊ូតុង «បើកក្នុង ABA Mobile»។',
+      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់ ហើយត្រឡប់មកទំព័រនេះវិញ។',
+    ],
   },
 
   payment: {
@@ -279,12 +282,18 @@ const km = {
     qr: 'KHQR សម្រាប់បង់ប្រាក់',
     timeLeft: 'នៅសល់ពេលបង់ប្រាក់',
     almostOver: (minutes) => `នៅសល់តិចជាង ${minutes} នាទីទៀតប៉ុណ្ណោះ។`,
-    instructions: [
-      'បើក App ធនាគាររបស់អ្នក រួចស្កេន KHQR នេះ។',
-      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់។',
-      'ត្រឡប់មកទំព័រនេះវិញ ហើយរង់ចាំ។',
+    // The steps name the button with the text of `saveImage`.
+    saveImage: 'រក្សាទុករូប KHQR',
+    imageSaved: 'សូមរកមើលរូប KHQR ក្នុងទូរស័ព្ទរបស់អ្នក។ បើរកមិនឃើញ សូមថតអេក្រង់ជំនួសវិញ។',
+    imageFailed: 'រក្សាទុករូបមិនបានទេ។ សូមថតអេក្រង់ KHQR ជំនួសវិញ។',
+    onThisPhone: 'បង់ប្រាក់តាមទូរស័ព្ទនេះ',
+    samePhone: [
+      'ចុច «រក្សាទុករូប KHQR» ឬថតអេក្រង់។',
+      'បើក App ធនាគាររបស់អ្នក រួចជ្រើសរើសរូបនោះ នៅកន្លែងស្កេន។',
+      'ពិនិត្យចំនួនប្រាក់ រួចបង់ប្រាក់ ហើយត្រឡប់មកទំព័រនេះវិញ។',
     ],
-    samePhone: 'បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមថតអេក្រង់ រួចបើករូបនោះក្នុង App ធនាគារ។',
+    onOtherPhone: 'បង់ប្រាក់តាមទូរស័ព្ទផ្សេង',
+    otherPhone: 'បើក App ធនាគារលើទូរស័ព្ទនោះ រួចស្កេន KHQR នេះ។',
     copyText: 'ចម្លងអត្ថបទ KHQR',
     copyTextFailed: 'ចម្លងមិនបានទេ។ សូមថតអេក្រង់ KHQR ជំនួសវិញ។',
     waiting: 'កំពុងរង់ចាំការបង់ប្រាក់របស់អ្នក...',
@@ -300,6 +309,12 @@ const km = {
     dontPayTwice: 'បើអ្នកបានបង់ប្រាក់រួចហើយ សូមរង់ចាំ ឬទាក់ទងមកយើង។ សូមកុំបង់ប្រាក់ពីរដង។',
     notPaid: 'ខ្ញុំមិនទាន់បានបង់ប្រាក់សម្រាប់ការបញ្ជាទិញនេះទេ។',
     create: 'បញ្ជាទិញថ្មី',
+    // For an expired KHQR: the same player and package again, or another one.
+    renew: 'យក KHQR ថ្មី',
+    change: 'ប្ដូរអ្នកលេង ឬកញ្ចប់',
+    // After a payment for an order that we could not deliver.
+    needsNewPayment: 'ការបញ្ជាទិញថ្មី ត្រូវបង់ប្រាក់ថ្មី។',
+    numberSaved: 'ខ្ញុំបានរក្សាទុក ឬផ្ញើលេខបញ្ជាទិញនេះរួចហើយ។',
     buyAgain: 'ទិញម្ដងទៀត',
   },
 
@@ -329,7 +344,8 @@ const km = {
     expiredText: 'យើងមិនបានទទួលប្រាក់ទាន់ពេលទេ។ សូមកុំប្រើ KHQR នេះទៀត។',
     lateCheck: 'យើងនៅតែបន្តពិនិត្យ ក្រែងអ្នកបានបង់ប្រាក់យឺត។',
     failed: 'ការបញ្ជាទិញនេះមិនជោគជ័យទេ',
-    failedText: 'សូមទាក់ទងមកយើង។',
+    // `support.refundPolicy` comes right after it.
+    failedText: 'យើងបានទទួលប្រាក់របស់អ្នកហើយ តែផ្ញើជូនមិនបានទេ។',
   },
 
   giftCard: {
@@ -381,6 +397,12 @@ const km = {
     needHelp: 'ត្រូវការជំនួយមែនទេ?',
     contact: 'ទាក់ទងមកយើង',
     sendNumber: 'សូមទាក់ទងមកយើង ហើយផ្ញើលេខបញ្ជាទិញខាងលើ។',
+    // Chosen by the owner word for word, also the Khmer digits. It names the account of `VITE_SUPPORT_URL`.
+    refundPolicy:
+      'ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង (លើកលែងតែករណីអតិថិជនបញ្ចូលឈ្មោះ ឬ ID គណនីខុស ហើយប្រព័ន្ធបានផ្ទេរជោគជ័យរួចរាល់)។',
+    // The message to the support that is already written when the customer opens Telegram.
+    message: (orderNumber, amount) =>
+      `សួស្ដី! ខ្ញុំត្រូវការជំនួយអំពីការបញ្ជាទិញនេះ។\nលេខបញ្ជាទិញ (Order ID)៖ ${orderNumber}\nចំនួនប្រាក់៖ ${amount}`,
   },
 
   // By `error.code` (API-CONTRACT.md, Section 1). SERVER_ERROR also stands for every code that is not in this list.

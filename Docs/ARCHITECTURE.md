@@ -686,7 +686,7 @@ TELEGRAM_ORDER_ALERTS_ENABLED=true  # a message for every paid and every deliver
 
 # Frontend (frontend/.env, read when Vite starts or builds)
 VITE_API_BASE_URL=/api           # same origin; Vite forwards it to nginx in development. On Vercel: https://api.piphoptopup.com.de/api
-VITE_SUPPORT_URL=                # link to customer support, for example https://t.me/your_support
+VITE_SUPPORT_URL=https://t.me/devith_virgo  # link to customer support; when empty, the shop uses this same link
 ```
 
 **Rules:**

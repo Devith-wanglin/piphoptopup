@@ -123,7 +123,7 @@ describe('admin menu', () => {
     const button = await screen.findByRole('button', { name: kmAdmin.nav.open });
     await user.click(button);
 
-    const dialog = screen.getByRole('dialog', { name: 'TopUpKH Admin' });
+    const dialog = screen.getByRole('dialog', { name: 'Piphoptopup Admin' });
     await user.click(within(dialog).getByRole('link', { name: kmAdmin.nav.packages }));
 
     await screen.findByRole('heading', { name: kmAdmin.nav.packages });

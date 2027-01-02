@@ -70,7 +70,9 @@ No component contains Khmer words of its own.
 | the choice of the payment, ABA Pay, Bakong KHQR | `km.paymentMethod` | | Chosen by the owner word for word: the only customer texts with `ទូទាត់`, a Khmer digit, `កម្មវិធីធនាគារ` and an English half. `km.test.js` lets them pass |
 | the app of ABA | `ABA Mobile` | | |
 | the button that opens the app of ABA with the payment | `បើកក្នុង ABA Mobile` | | `km.abaPay.openApp`. Only for ABA Pay, and only when the order has a `deeplink_url`. The KHQR is always there too |
-| how to pay with ABA Pay on the same phone | with the button: `បង់ប្រាក់តាមទូរស័ព្ទនេះមែនទេ? សូមចុចប៊ូតុង «បើកក្នុង ABA Mobile»។` (`km.abaPay.samePhoneWithApp`), without it: take a screenshot (`km.abaPay.samePhone`) | | The name of the button stands between `«` and `»`, and must be the text of `openApp` |
+| the button that saves the KHQR as a picture | `រក្សាទុករូប KHQR` | | `km.payment.saveImage`. The picture also has the price, the package, the player and the order number |
+| how to pay on the phone that shows the KHQR, on another phone | `បង់ប្រាក់តាមទូរស័ព្ទនេះ`, `បង់ប្រាក់តាមទូរស័ព្ទផ្សេង` | | Three steps for the same phone (`km.payment.samePhone`), one sentence for another phone (`otherPhone`). On a phone the same phone comes first, because most customers only have one. ABA Pay has its own texts in `km.abaPay`, and `samePhoneWithApp` when there is a button to its app. The name of a button stands between `«` and `»`, and must be the text of `saveImage` or `openApp` |
+| a new KHQR after the old one expired | `យក KHQR ថ្មី`, or `ប្ដូរអ្នកលេង ឬកញ្ចប់` | | `km.newOrder`. The first one orders the same package for the same player again |
 | to take a screenshot | `ថតអេក្រង់` | | |
 | receipt | `បង្កាន់ដៃ` | | |
 | instantly | `ភ្លាមៗ` | | |
@@ -130,9 +132,18 @@ No component contains Khmer words of its own.
 | `paid` | `បានទទួលប្រាក់ហើយ។ កំពុងផ្ញើជូនអ្នក...` | `បានបង់ប្រាក់` |
 | `processing` | the same as for `paid` | `កំពុងផ្ញើ` |
 | `completed` | `បញ្ចូលបានជោគជ័យ`, for a Roblox gift card `កាតរបស់អ្នករួចរាល់ហើយ` | `ជោគជ័យ` |
-| `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក` | `ត្រូវពិនិត្យ` |
-| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ` | `មិនជោគជ័យ` |
+| `manual_review` | `យើងកំពុងពិនិត្យការបញ្ជាទិញរបស់អ្នក`, and the refund policy below | `ត្រូវពិនិត្យ` |
+| `failed` | `ការបញ្ជាទិញនេះមិនជោគជ័យទេ`, that we have received the money (`km.order.failedText`), and the refund policy below | `មិនជោគជ័យ` |
 | `failed`, never paid | `KHQR នេះផុតកំណត់ហើយ` | `មិនជោគជ័យ`, with the reason `មិនបានបង់ប្រាក់ទាន់ពេល` |
+
+**Refund policy** (`km.support.refundPolicy`). The owner chose it word for word on 31 December 2026, and added the exception on 2 January 2027. It keeps its Khmer digits and `លេខសម្គាល់ការបញ្ជាទិញ (Order ID)`:
+
+> ប្រសិនបើការបញ្ជាទិញរបស់អ្នកបរាជ័យ (Failed) បន្ទាប់ពីបានស្កេនបង់ប្រាក់រួចរាល់ សូមទាក់ទងមកកាន់ Telegram @devith_virgo ដោយភ្ជាប់មកជាមួយលេខសម្គាល់ការបញ្ជាទិញ (Order ID) និងរូបភាព KHQR (Bakong ឬ ABA) របស់អ្នក។ ក្រុមការងារនឹងផ្ទៀងផ្ទាត់ប្រតិបត្តិការ ហើយវេរប្រាក់សងវិញគ្រប់ចំនួនក្នុងរយៈពេល ១ ដល់ ២៤ ម៉ោង (លើកលែងតែករណីអតិថិជនបញ្ចូលឈ្មោះ ឬ ID គណនីខុស ហើយប្រព័ន្ធបានផ្ទេរជោគជ័យរួចរាល់)។
+
+- In English: if your order fails after you paid, contact Telegram `@devith_virgo` with the order number and the picture of your KHQR (Bakong or ABA). We check the payment and send back the full amount within 1 to 24 hours, except when the customer entered a wrong name or ID and the delivery to that account succeeded. The Roblox page says the same before the payment, also for accounts that cannot get Robux (`km.robloxAccount.noRefund` and `rules`).
+- Customers read it on `manual_review` and on `failed` after a payment, above the support button. `manual_review` needs it most: an admin pays the money back first and sets the order to `failed` after that.
+- The app sends no money back by itself. Every order in the admin panel shows what to check before a refund (`kmAdmin.refundReminder`, also chosen by the owner). There is no status of its own for a refund: an order that was paid back is `failed`.
+- On the screen of an order, the support button opens Telegram with a message that has the order number and the amount (`km.support.message`).
 
 In the order history (`/my-orders`) customers read a short status, from `km.myOrders.status`: `រង់ចាំបង់ប្រាក់`, `បានទទួលប្រាក់`, `កំពុងផ្ញើ`, `ជោគជ័យ`, `កំពុងពិនិត្យ` (`manual_review`) and `មិនជោគជ័យ`.
 
@@ -160,7 +171,7 @@ The other codes (payments, delivery attempts, PINs, reasons) are in `codes` of `
 
 ## 5. What Stays English
 
-- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), TopUpKH, Bakong, KHQR, ABA Pay, ABA Mobile, and for admins ABA PayWay.
+- Names: the games, their passes (Weekly Diamond Pass, Booyah Pass), Piphoptopup, Bakong, KHQR, ABA Pay, ABA Mobile, and for admins ABA PayWay.
 - What the games themselves call User ID, Zone ID, UID and Username, so that customers find it there. For the same reason, these words stay as Roblox writes them: Robux, Pending (on the badge of the gift card), Profile, Display Name, Settings, More, Account Info, Security, 2-Step Verification and age check.
 - The kinds of Roblox accounts: ROBLOX KIDS, ROBLOX SELECT, Unchecked and ROBLOX. "Unchecked" means that Roblox has not checked the age of the player.
 - Group and Banned, which players use in Khmer too.

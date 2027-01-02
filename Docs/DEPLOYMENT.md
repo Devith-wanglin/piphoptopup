@@ -85,7 +85,7 @@ getent hosts api.piphoptopup.com.de
 ```
 Do not create an `AAAA` record (IPv6). Docker passes IPv6 visitors on with its own address, so all of them would share one rate limit.
 
-**The shop on Vercel:** Root Directory `frontend`, and the environment variables `VITE_API_BASE_URL=https://api.piphoptopup.com.de/api` and `VITE_SUPPORT_URL`. They are built into the pages, so a change needs a new deployment. `frontend/vercel.json` opens the app for every address and sends the same security headers as Nginx here. Its CSP names the domain of the API: without it, the browser blocks every request of the shop.
+**The shop on Vercel:** Root Directory `frontend`, and the environment variables `VITE_API_BASE_URL=https://api.piphoptopup.com.de/api` and `VITE_SUPPORT_URL`. They are built into the pages, so a change needs a new deployment. Without `VITE_SUPPORT_URL`, the shop uses `https://t.me/devith_virgo`. `frontend/vercel.json` opens the app for every address and sends the same security headers as Nginx here. Its CSP names the domain of the API: without it, the browser blocks every request of the shop.
 
 ---
 
@@ -114,7 +114,7 @@ openssl rand -base64 18                    # ADMIN_INITIAL_PASSWORD
 | `APP_KEY` | Keep a copy in your password manager. Encrypted data, such as gift card codes, cannot be read without it |
 | `APP_ENV`, `APP_DEBUG` | Leave `production` and `false`. The app also switches debug mode off by itself in production |
 | `QUEUE_CONNECTION`, `CACHE_STORE` | Leave both `redis`. They must be paired: the cache remembers which alerts are in the queue. With the queue in the database and the cache in Redis, a crash can lose an alert about a paid order, and nobody hears about it |
-| `VITE_SUPPORT_URL` | The support link. Without it, customers read "Contact support" and find no link. The shop on Vercel needs it too |
+| `VITE_SUPPORT_URL` | The support link, `https://t.me/devith_virgo`. It is also the default when the key is empty, here and on Vercel. The refund policy names the same account (`km.support.refundPolicy`), so change both |
 | `BAKONG_*` | Token, account and shop name |
 | `ANAJAKPAY_*` | Only with `BAKONG_DRIVER=anajakpay`. `ANAJAKPAY_API_KEY` is the Profile ID. `BAKONG_ACCOUNT_ID` is needed too |
 | `ABA_DRIVER` | `payway` for ABA Pay, or empty to turn it off. Read `API-CONTRACT.md` Section 4.6 first: no payment was made yet |

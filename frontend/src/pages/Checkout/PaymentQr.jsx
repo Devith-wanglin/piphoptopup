@@ -14,11 +14,11 @@ export default function PaymentQr({ order }) {
   const [hasImageFailed, setHasImageFailed] = useState(false);
 
   return (
-    <div className="mx-auto w-full max-w-[19rem] overflow-hidden rounded-2xl bg-white text-center text-slate-900">
-      <p aria-hidden="true" className={`py-2 text-xl font-extrabold tracking-widest text-white ${className}`}>
+    <div className="overflow-hidden rounded-2xl bg-white text-center text-slate-900">
+      <p aria-hidden="true" className={`py-1 text-xl font-extrabold tracking-widest text-white md:py-2 ${className}`}>
         {title}
       </p>
-      <Price usd={order.amount_usd} khr={order.amount_khr} className="block py-2" />
+      <Price usd={order.amount_usd} khr={order.amount_khr} className="flex items-baseline justify-center gap-2 py-1" />
       <div className="border-t border-dashed border-slate-300 p-3">
         {payment.qr_image_url && !hasImageFailed ? (
           <img

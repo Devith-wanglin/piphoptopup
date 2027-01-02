@@ -4,12 +4,9 @@ const TONES = {
   success: 'border-emerald-200 bg-emerald-50 text-emerald-800',
 };
 
-export default function Alert({ tone = 'error', children }) {
+export default function Alert({ tone = 'error', role = tone === 'success' ? 'status' : 'alert', children }) {
   return (
-    <div
-      role={tone === 'success' ? 'status' : 'alert'}
-      className={`space-y-3 rounded-xl border p-3 text-sm ${TONES[tone]}`}
-    >
+    <div role={role} className={`space-y-3 rounded-xl border p-3 text-sm ${TONES[tone]}`}>
       {children}
     </div>
   );

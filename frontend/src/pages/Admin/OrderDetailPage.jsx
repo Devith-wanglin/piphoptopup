@@ -14,6 +14,7 @@ import { formatKhTime, formatPrice, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
 import AttemptTable from './AttemptTable';
 import PaymentMismatch from './PaymentMismatch';
+import RefundReminder from './RefundReminder';
 import ReviewActions from './ReviewActions';
 import StatusBadge from './StatusBadge';
 import SupplierRoutingPanel from './SupplierRoutingPanel';
@@ -51,6 +52,7 @@ export default function OrderDetailPage() {
               </Button>
             </div>
           </div>
+          <RefundReminder />
           {order.status === 'manual_review' && (
             <ReviewActions
               order={order}

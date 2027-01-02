@@ -157,6 +157,17 @@ const kmAdmin = {
     },
   },
 
+  // Chosen by the owner word for word. The list adds the Khmer numbers.
+  refundReminder: {
+    title: 'ចំណាំសម្រាប់ Admin មុនវេរប្រាក់សងអតិថិជន៖',
+    steps: [
+      'ពិនិត្យស្ថានភាព Order ជាមុន (បើជាប់ មិនជោគជ័យ (failed) អាចមានន័យថាសងរួចហើយ — ការពារសងជាន់គ្នា)។',
+      'ផ្ទៀងផ្ទាត់ប្រតិបត្តិការពិតក្នុងក្រុម Telegram Piphoptopup alert ឬធនាគារ។',
+      'ហាមសងប្រាក់ ប្រសិនបើអតិថិជនវាយ Username/ID ខុស ហើយ Supplier បានផ្ទេរជោគជ័យរួចរាល់។',
+      'ប្ដូរស្ថានភាព Order ភ្លាមក្រោយសងរួច។',
+    ],
+  },
+
   mismatch: {
     label: 'បញ្ហាការបង់ប្រាក់',
     title: 'យើងបានទទួលប្រាក់ខុសចំនួនសម្រាប់ការបញ្ជាទិញនេះ។',
