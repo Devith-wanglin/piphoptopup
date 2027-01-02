@@ -71,7 +71,7 @@ class GameCoreCatalogTest extends TestCase
         $products = array_map(fn (string $other): array => $make(['id' => $other, 'name' => 'The same name']), array_values($ids));
         $this->fakeGameCore([
             $isCard ? self::CARDS : self::TOP_UPS => Factory::response($products),
-            "/api/v3/products/{$id}" => Factory::response($make(['id' => $id])),
+            self::gameCoreApi($id)."/products/{$id}" => Factory::response($make(['id' => $id])),
             self::GAMECORE_ORDERS_PATH.'/'.self::GAMECORE_ORDER => Factory::response(self::gameCoreOrder(changes: ['product' => $id, 'cdKeys' => $isCard ? [['code' => 'CODE-1']] : null])),
         ]);
         $package = $this->topixPackage($sku, '99.00');
@@ -87,7 +87,7 @@ class GameCoreCatalogTest extends TestCase
 
         $this->assertSame([OrderStatus::Completed, 'gamecore'], [$order->status, $order->fulfillment_supplier]);
         [$request] = $this->gameCoreOrders();
-        $this->assertSame([$id, 1, $isCard ? [] : ['username' => 'Builder_KH']], [$request['product'], $request['amount'], (array) $request['deliveryData']]);
+        $this->assertSame([$id, 1, $isCard ? [] : ['playerId' => 'Builder_KH']], [$request['product'], $request['amount'], (array) $request['deliveryData']]);
         $this->assertLessThanOrEqual(100, strlen($order->fulfillment_request_ref));
     }
 
@@ -112,7 +112,7 @@ class GameCoreCatalogTest extends TestCase
         $amount = fn (array $rule): array => self::gameCoreCard(['amountType' => $rule]);
 
         return [
-            'by username' => [self::gameCoreProduct(), 'top_up', 'username', null],
+            'by username' => [self::gameCoreProduct(), 'top_up', 'playerId', null],
             'another name of the field' => [$form($field(['id' => 'roblox_user_name'])), 'top_up', 'roblox_user_name', null],
             'only the label says it' => [$form($field(['id' => 'account', 'label' => 'Roblox username'])), 'top_up', 'account', null],
             'a field that nobody must fill in' => [$form($field(), $field(['id' => 'note', 'required' => false])), 'top_up', 'username', null],
@@ -179,9 +179,10 @@ class GameCoreCatalogTest extends TestCase
         $this->assertSame(5, SupplierProduct::whereRelation('supplier', 'code', 'gamecore')->where('is_paused', true)->count());
         $product = $this->product(self::GAMECORE_TOP_UP);
         $this->assertSame(['400 Robux', '3.3100', StockStatus::InStock], [$product->name, $product->cost_usd, $product->stock_status]);
-        $this->assertEquals(['kind' => 'top_up', 'amount' => '400 ROBUX', 'username_field' => 'username', 'regions' => [], 'problem' => null], $product->details);
+        $this->assertEquals(['kind' => 'top_up', 'amount' => '400 ROBUX', 'username_field' => 'playerId', 'regions' => [], 'problem' => null], $product->details);
         $this->assertSame('Nexus', Supplier::where('code', 'gamecore')->sole()->name);
-        $requests = $this->requestsTo('/api/v3/products');
+        // Each category through the version that has it.
+        $requests = [...$this->requestsTo('/api/v1/products'), ...$this->requestsTo('/api/v3/products')];
         $this->assertSame([self::TOP_UPS, self::CARDS], array_map(fn (Request $request): string => $request['categoryId'], $requests));
         foreach ($requests as $request) {
             $this->assertSame(['metadata', ['Shop '.self::GAMECORE_TOKEN]], [$request['include'], $request->header('Authorization')]);
@@ -282,14 +283,14 @@ class GameCoreCatalogTest extends TestCase
         $this->startAtGameCore($this->topixPackage('robux_viaid:400', '3.99'), self::GAMECORE_TOP_UP);
         $this->startAtGameCore($this->topixPackage('RBX-PIN-800 Robux', '10.99'), self::GAMECORE_CARD);
         Bus::fake([DeliverAlertNotificationJob::class]);
-        $sent = count($this->requestsTo('/api/v3/products'));
+        $sent = count($this->requestsTo('/products'));
 
         for ($minute = 0; $minute < 5; $minute++) {
             $this->travel(1)->minutes();
             $this->dispatchDue();
         }
 
-        $this->assertGreaterThanOrEqual(7, count($this->requestsTo('/api/v3/products')) - $sent);
+        $this->assertGreaterThanOrEqual(7, count($this->requestsTo('/products')) - $sent);
         $this->assertSame(StockStatus::InStock, $this->stockOf(self::GAMECORE_TOP_UP)[0]);
         $this->assertSame(StockStatus::ApiError, $this->stockOf(self::GAMECORE_CARD)[0]);
         $this->assertSame(SupplierHealth::Degraded, $this->app->make(SupplierHealthEvaluator::class)->evaluate('gamecore'));

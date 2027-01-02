@@ -568,7 +568,8 @@ class GameCoreGiftCardTest extends TestCase
 
     public function test_a_product_that_is_gone_is_sold_out(): void
     {
-        $this->fakeGameCore(['/api/v3/products/'.self::GAMECORE_CARD => Factory::response(['error' => 'Product not found'], 404)]);
+        // The real answer has no JSON.
+        $this->fakeGameCore(['/api/v3/products/'.self::GAMECORE_CARD => Factory::response('404 Not Found', 404)]);
         $this->startAtGameCore($this->card, self::GAMECORE_CARD);
 
         $this->order()->assertStatus(422)->assertJsonPath('error.code', 'PIN_OUT_OF_STOCK');

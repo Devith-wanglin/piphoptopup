@@ -16,6 +16,7 @@ use App\Services\Payment\BakongService;
 use App\Services\Supplier\SupplierClient;
 use App\Support\ServiceMode;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use stdClass;
 
 /**
@@ -23,15 +24,14 @@ use stdClass;
  * GameCorePinSupplier buys gift cards with the same requests.
  *
  * Nexus recognizes a repeat by its `externalId`, its product and its data. So the product and the name of its field are saved with the
- * order before the first request, and every further try sends the same, also when an admin has changed the link since.
+ * order before the first request, and every further try sends the same, also when an admin has changed the link or Nexus has changed
+ * the field since.
  *
  * But an order that has failed there does not count any more, and it can fail with DELIVERY_UNCONFIRMED: then the customer may have the
  * goods. So before every repeat, we ask for the order of the try before, and never send it again when there is one.
  */
 class GameCoreSupplierDriver implements SupplierInterface
 {
-    private const string ORDERS_PATH = '/api/v3/orders';
-
     private const string REFERENCE_PREFIX = 'gamecore:';
 
     private const string NO_MONEY_CODE = 'NOT_ENOUGH_SHOP_BALANCE';
@@ -74,7 +74,7 @@ class GameCoreSupplierDriver implements SupplierInterface
             "OUT_OF_STOCK: Nexus does not sell {$package->primary_sku} now.",
             PermanentSupplierException::OUT_OF_STOCK,
         );
-        $price = $this->checkedPrice($package, $offer->product_code, $offer->details['username_field'] ?? '', $package->sell_price);
+        ['price' => $price] = $this->check($package, $offer->product_code, $package->sell_price);
         $balance = $this->gamecore->balance();
 
         if ($balance < $price) {
@@ -107,13 +107,19 @@ class GameCoreSupplierDriver implements SupplierInterface
 
         // Only before the first request. After it, a product that is gone can be the one that we have bought.
         if ($order->fulfillment_supplier === null) {
-            $price = $this->checkedPrice($order->package, $productId, $field, $order->amount_usd);
+            ['price' => $price, 'field' => $field] = $this->check($order->package, $productId, $order->amount_usd);
+            $reference = Str::beforeLast($reference, ':').':'.$field;
+            // RobuxFallbackService has saved the field of the last catalog, and claim() never replaces a saved reference.
+            Order::whereKey($order->id)
+                ->whereNull('fulfillment_supplier')
+                ->whereNotNull('fulfillment_request_ref')
+                ->update(['fulfillment_request_ref' => $reference]);
         }
 
         try {
             $this->client->order(
                 GameCoreService::SUPPLIER,
-                self::ORDERS_PATH,
+                GameCoreCatalog::apiOf($productId).'/orders',
                 $order,
                 [
                     'product' => $productId,
@@ -193,17 +199,19 @@ class GameCoreSupplierDriver implements SupplierInterface
     }
 
     /**
-     * Ask for the product once more, because its price and its fields can change at any time.
+     * Ask for the product once more, because its price and the name of its field can change at any time.
+     *
+     * @return array{price: float, field: string} the field for the username, which is empty for a gift card
      *
      * @throws SupplierException
      */
-    private function checkedPrice(Package $package, string $productId, string $field, string $sellPrice): float
+    private function check(Package $package, string $productId, string $sellPrice): array
     {
         $product = $this->gamecore->product($productId);
         $facts = GameCoreCatalog::describe($product);
         $kind = $package->isGiftCard() ? GameCoreCatalog::CARD : GameCoreCatalog::TOP_UP;
 
-        if ($facts['kind'] !== $kind || $facts['amount'] !== GameCoreCatalog::amountOf($package) || (string) $facts['username_field'] !== $field) {
+        if ($facts['kind'] !== $kind || $facts['amount'] !== GameCoreCatalog::amountOf($package)) {
             throw new PermanentSupplierException(
                 "UNKNOWN: the product {$productId} of Nexus has changed and is not {$package->primary_sku} any more. Load the catalog again.",
             );
@@ -220,7 +228,7 @@ class GameCoreSupplierDriver implements SupplierInterface
             );
         }
 
-        return $price;
+        return ['price' => $price, 'field' => (string) $facts['username_field']];
     }
 
     /**

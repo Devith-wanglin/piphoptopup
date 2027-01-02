@@ -49,16 +49,16 @@ class MockGameCore
         $path = (string) parse_url($request->url(), PHP_URL_PATH);
 
         return match (true) {
-            $request->method() === 'POST' && $path === '/api/v3/orders' => self::order($request),
+            $request->method() === 'POST' && $path === GameCoreCatalog::apiOf((string) $request['product']).'/orders' => self::order($request),
             str_starts_with($path, '/api/v3/orders/external/') => self::found(
                 Cache::get('mock.gamecore.order.'.Cache::get('mock.gamecore.number.'.rawurldecode(basename($path)))),
             ),
             str_starts_with($path, '/api/v3/orders/') => self::found(Cache::get('mock.gamecore.order.'.basename($path))),
-            $path === '/api/v3/products' => Http::response(array_values(array_filter(
+            str_ends_with($path, '/products') => Http::response(array_values(array_filter(
                 self::products(),
-                fn (array $product): bool => str_starts_with($product['id'], $request['categoryId'].':'),
+                fn (array $product): bool => $path === GameCoreCatalog::apiOf($product['id']).'/products' && str_starts_with($product['id'], $request['categoryId'].':'),
             ))),
-            str_starts_with($path, '/api/v3/products/') => self::found(self::product(basename($path))),
+            $path === GameCoreCatalog::apiOf(basename($path)).'/products/'.basename($path) => self::found(self::product(basename($path))),
             $path === '/api/v2/shops/my/balance' => Http::response(['balance' => self::BALANCE]),
             default => self::found(null),
         };
@@ -110,7 +110,7 @@ class MockGameCore
      */
     private static function products(): array
     {
-        $username = ['type' => 'text', 'id' => 'username', 'label' => 'Username', 'required' => true];
+        $username = ['type' => 'text', 'id' => 'playerId', 'label' => 'Roblox username', 'required' => true];
         $password = ['type' => 'secret', 'id' => 'password', 'label' => 'Password', 'required' => true];
         $products = [
             self::describe(GameCoreCatalog::TOP_UP, '5000', '5000 Robux', 41.35, [$username, $password]),

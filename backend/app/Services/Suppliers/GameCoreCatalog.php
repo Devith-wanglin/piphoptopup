@@ -41,10 +41,19 @@ class GameCoreCatalog
      */
     public const array CATEGORIES = [self::TOP_UP => 'roblox:robux-username', self::CARD => 'roblox:robux-code'];
 
+    /**
+     * Nexus sells Robux by username only through its old API: version 3 answers 404 for them (a real answer of 3 January 2027). A product
+     * must be read and ordered through the same version. Orders, the balance and webhooks are the same in both.
+     */
+    private const string OLD_API = '/api/v1';
+
+    private const string API = '/api/v3';
+
     private const string LINK_PREFIX = 'gamecore:';
 
     /**
-     * What the ID or the label of the only field says that we can fill in. The documentation does not name it for these products.
+     * What the ID or the label of the only field says that we can fill in. On 3 January 2027 it was `playerId` with the label "Roblox
+     * username", but the old API can change the ID at any time.
      */
     private const string USERNAME = '/user[ _-]?name|nick/i';
 
@@ -52,6 +61,14 @@ class GameCoreCatalog
         private readonly GameCoreService $gamecore,
         private readonly PinStockService $pins,
     ) {}
+
+    /**
+     * @param  string  $id  of a product or of a category
+     */
+    public static function apiOf(string $id): string
+    {
+        return str_starts_with($id, self::CATEGORIES[self::TOP_UP]) ? self::OLD_API : self::API;
+    }
 
     public static function linkTo(string $productId): string
     {
@@ -80,7 +97,7 @@ class GameCoreCatalog
             return $robux === null ? null : "{$robux} ROBUX";
         }
 
-        // Nexus has no cards in USD, such as RBX-PIN-10.
+        // We do not sell the cards in USD that Nexus has in other categories. RBX-PIN-10 comes from our own stock.
         return preg_match('/^RBX-PIN-([1-9]\d*) Robux$/D', $package->primary_sku, $match) === 1 ? "{$match[1]} ROBUX" : null;
     }
 

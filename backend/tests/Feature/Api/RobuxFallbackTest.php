@@ -76,7 +76,7 @@ class RobuxFallbackTest extends TestCase
         [$request] = $this->gameCoreOrders();
         $this->assertEquals([
             'product' => 'roblox:robux-username:400',
-            'deliveryData' => ['username' => 'Builder_KH'],
+            'deliveryData' => ['playerId' => 'Builder_KH'],
             'externalId' => $order->idempotencyKey(),
             'amount' => 1,
             'maxTotalPrice' => 3.99,
@@ -154,6 +154,35 @@ class RobuxFallbackTest extends TestCase
         $this->assertCount(1, $this->gameCoreOrders());
         // An admin can read what has happened.
         $this->assertSame(['failed', 'success'], $order->fulfillmentAttempts()->orderBy('id')->get()->map(fn ($attempt): string => $attempt->status->value)->all());
+    }
+
+    /**
+     * The old API of Nexus can change the name of a field at any time. Whoever has paid must not wait for the next load of the catalog.
+     *
+     * @param  bool  $isRefused  Limblox has refused the order first, so the reference with the old name is already saved
+     */
+    #[TestWith([false])]
+    #[TestWith([true])]
+    public function test_a_new_name_of_the_field_reaches_nexus_and_every_repeat_sends_the_same(bool $isRefused): void
+    {
+        $field = fn (string $id): PromiseInterface => Factory::response(self::gameCoreProduct([
+            'deliveryData' => [['id' => $id, 'label' => 'Roblox username', 'required' => true, 'type' => 'text']],
+        ]));
+        $this->fakeGameCore([
+            '/api/v1/products/'.self::GAMECORE_TOP_UP => Http::sequence()->pushResponse($field('userId'))->whenEmpty($field('another')),
+            self::GAMECORE_ORDERS_PATH => Http::sequence()->pushFailedConnection()->pushResponse(Factory::response(self::gameCoreOrder('pending'), 201)),
+        ]);
+        $this->fakeLimblox(['/orders/smart' => $this->limbloxError('NoEligibleRoute', 409)]);
+        $this->start();
+        $this->setLimbloxPool($isRefused ? 5000 : 0);
+
+        $this->deliver($order = $this->paidOrder());
+
+        $this->assertSame([OrderStatus::Completed, 'gamecore'], [$order->status, $order->fulfillment_supplier]);
+        $this->assertSame("gamecore:{$order->order_number}:".self::GAMECORE_TOP_UP.':userId', $order->fulfillment_request_ref);
+        [$first, $second] = $this->gameCoreOrders();
+        $this->assertSame(['userId' => 'Builder_KH'], $first['deliveryData']);
+        $this->assertSame($first->body(), $second->body());
     }
 
     /**
@@ -238,7 +267,7 @@ class RobuxFallbackTest extends TestCase
         $order = $this->paidOrder();
         Http::fake(function (Request $request): void {
             // As soon as the first request to Nexus was made.
-            if (str_ends_with($request->url(), self::GAMECORE_ORDERS_PATH)) {
+            if (str_ends_with($request->url(), self::GAMECORE_TOP_UPS_PATH)) {
                 $this->setLimbloxPool(5000);
             }
         });

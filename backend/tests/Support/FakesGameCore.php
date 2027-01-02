@@ -19,9 +19,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 
 /**
- * The Nexus Shop API v3, which our code calls GameCore, with the answers of https://nexus.amadeustech.dev/docs/api (version 1.12.3, read
- * 2 January 2027). No test may reach the real one: an order spends real money. The address is a sandbox, because the tests pay with
- * invented money.
+ * The Nexus Shop API, which our code calls GameCore, with the answers of https://nexus.amadeustech.dev/docs/api (version 1.12.3, read
+ * 2 January 2027) and the products of the real account (read 3 January 2027). No test may reach the real one: an order spends real money.
+ * The address is a sandbox, because the tests pay with invented money.
  */
 trait FakesGameCore
 {
@@ -40,6 +40,11 @@ trait FakesGameCore
 
     private const string GAMECORE_ORDERS_PATH = '/api/v3/orders';
 
+    /**
+     * Robux by username are only sold through the old version. An order can be read through both.
+     */
+    private const string GAMECORE_TOP_UPS_PATH = '/api/v1/orders';
+
     private const string GAMECORE_TOP_UP = 'roblox:robux-username:400';
 
     private const string GAMECORE_CARD = 'roblox:robux-code:800';
@@ -54,14 +59,15 @@ trait FakesGameCore
 
     /**
      * @param  array<string, PromiseInterface|ResponseSequence|callable>  $answers  by path, or by category for the two lists, instead of
-     *                                                                              the usual ones
+     *                                                                              the usual ones. Both versions answer a new order like
+     *                                                                              GAMECORE_ORDERS_PATH
      */
     private function fakeGameCore(array $answers = []): void
     {
         $answers = [
             ...array_map(Factory::response(...), self::gameCoreLists()),
             ...collect(self::gameCoreLists())->collapse()->mapWithKeys(fn (array $product): array => [
-                "/api/v3/products/{$product['id']}" => Factory::response($product),
+                self::gameCoreApi($product['id'])."/products/{$product['id']}" => Factory::response($product),
             ])->all(),
             self::GAMECORE_ORDERS_PATH => Factory::response(self::gameCoreOrder('pending'), 201),
             self::GAMECORE_ORDERS_PATH.'/'.self::GAMECORE_ORDER => Factory::response(self::gameCoreOrder()),
@@ -69,11 +75,21 @@ trait FakesGameCore
             '/api/v2/shops/my/balance' => Factory::response(['balance' => 50]),
             ...$answers,
         ];
+        $answers[self::GAMECORE_TOP_UPS_PATH] = $answers[self::GAMECORE_ORDERS_PATH];
 
         foreach ($answers as $path => $answer) {
             // The address has the colon of a category as %3A.
-            Http::fake([config('services.gamecore.base_url').(str_starts_with($path, '/') ? $path : '/api/v3/products?*categoryId='.str_replace(':', '*', $path).'*') => $answer]);
+            $path = str_starts_with($path, '/') ? $path : self::gameCoreApi($path).'/products?*categoryId='.str_replace(':', '*', $path).'*';
+            Http::fake([config('services.gamecore.base_url').$path => $answer]);
         }
+    }
+
+    /**
+     * @param  string  $id  of a product or of a category
+     */
+    private static function gameCoreApi(string $id): string
+    {
+        return str_starts_with($id, 'roblox:robux-username') ? '/api/v1' : '/api/v3';
     }
 
     /**
@@ -114,7 +130,7 @@ trait FakesGameCore
             'name' => '400 Robux',
             'icon' => null,
             'price' => 3.31,
-            'deliveryData' => [['type' => 'text', 'id' => 'username', 'label' => 'Username', 'required' => true, 'regex' => '\\S+']],
+            'deliveryData' => [['id' => 'playerId', 'label' => 'Roblox username', 'required' => true, 'type' => 'text']],
             'type' => 'topup',
             'platform' => null,
             'haveInstruction' => false,
@@ -177,7 +193,7 @@ trait FakesGameCore
             'split' => null,
             'totalPrice' => 3.31,
             'status' => $status,
-            'deliveryData' => ['username' => 'Builder_KH'],
+            'deliveryData' => ['playerId' => 'Builder_KH'],
             'cdKeys' => null,
             'accounts' => null,
             'createdAt' => '2027-01-02T10:00:00.114Z',
@@ -224,11 +240,20 @@ trait FakesGameCore
     }
 
     /**
-     * @return list<Request> what we have asked Nexus to buy
+     * @return list<Request> what we have asked Nexus to buy, each through the version that sells it
      */
     private function gameCoreOrders(): array
     {
-        return array_values(array_filter($this->requestsTo(self::GAMECORE_ORDERS_PATH), fn (Request $request): bool => $request->method() === 'POST'));
+        $orders = array_values(array_filter(
+            [...$this->requestsTo(self::GAMECORE_ORDERS_PATH), ...$this->requestsTo(self::GAMECORE_TOP_UPS_PATH)],
+            fn (Request $request): bool => $request->method() === 'POST',
+        ));
+
+        foreach ($orders as $order) {
+            $this->assertStringEndsWith(self::gameCoreApi($order['product']).'/orders', $order->url());
+        }
+
+        return $orders;
     }
 
     /**

@@ -45,15 +45,15 @@ class SupplierCapabilities
             'errors' => [CapabilityStatus::Verified, 'Every error has a tag. Only no_stock was seen for real'],
             'sandbox' => [CapabilityStatus::NotTested, 'Test keys give invented answers'],
         ],
-        // From https://nexus.amadeustech.dev/docs/api (version 1.12.3), read on 2 January 2027.
+        // From https://nexus.amadeustech.dev/docs/api (version 1.12.3), read on 2 January 2027. Verified: real answers of 3 January 2027.
         GameCoreService::SUPPLIER => [
-            'authentication' => [CapabilityStatus::NotTested, 'Header Authorization: Shop, with the shop token'],
+            'authentication' => [CapabilityStatus::Verified, 'Header Authorization: Shop, with the shop token'],
             'balance' => [CapabilityStatus::NotTested, 'GET /api/v2/shops/my/balance, in USD'],
-            'catalogue' => [CapabilityStatus::NotTested, 'GET /api/v3/products, one question for each category. The documentation does not name our two categories'],
+            'catalogue' => [CapabilityStatus::Verified, 'GET /products for each category: cards in /api/v3, Robux by username only in the deprecated /api/v1'],
             'stock_quantity' => [CapabilityStatus::NotSupported, 'Only for products that are sold by quantity'],
-            'availability' => [CapabilityStatus::NotTested, 'Only products that can be ordered now are listed. `degraded` ones fail more often'],
-            'pricing' => [CapabilityStatus::NotTested, 'USD, with every fee already in it'],
-            'order_submission' => [CapabilityStatus::NotTested, 'POST /api/v3/orders with our own number in externalId'],
+            'availability' => [CapabilityStatus::Verified, 'Only products that can be ordered now are listed. `degraded` ones fail more often'],
+            'pricing' => [CapabilityStatus::Verified, 'USD, with every fee already in it'],
+            'order_submission' => [CapabilityStatus::NotTested, 'POST /orders in the version of the product, with our own number in externalId'],
             'order_status' => [CapabilityStatus::NotTested, 'GET /api/v3/orders/{id}'],
             'webhooks' => [CapabilityStatus::NotTested, 'statusChange, with a signature. Never repeated after an answer'],
             'rate_limits' => [CapabilityStatus::NotTested, 'None is documented for these questions'],

@@ -14,8 +14,8 @@ use Illuminate\Support\Facades\Log;
  * The supplier `gamecore` is the Nexus Shop API of Amadeus Tech, see Docs/integrations/gamecore.md. It is not The Nexus of
  * TheNexusSupplierDriver.
  *
- * One method per endpoint that we need, written after https://nexus.amadeustech.dev/docs/api (version 1.12.3, read 2 January 2027)
- * and not tried with a real account yet. SupplierClient adds the shop token.
+ * One method per endpoint that we need, written after https://nexus.amadeustech.dev/docs/api (version 1.12.3, read 2 January 2027).
+ * The products were read from the real account on 3 January 2027. Nothing was ordered yet. SupplierClient adds the shop token.
  */
 class GameCoreService
 {
@@ -71,7 +71,11 @@ class GameCoreService
      */
     public function products(string $category): array
     {
-        $products = $this->client->get(self::SUPPLIER, '/api/v3/products', ['categoryId' => $category, 'include' => 'metadata']);
+        $products = $this->client->get(
+            self::SUPPLIER,
+            GameCoreCatalog::apiOf($category).'/products',
+            ['categoryId' => $category, 'include' => 'metadata'],
+        );
 
         return array_is_list($products)
             ? array_values(array_filter($products, is_array(...)))
@@ -88,8 +92,9 @@ class GameCoreService
     public function product(string $id): array
     {
         try {
-            $product = $this->client->get(self::SUPPLIER, "/api/v3/products/{$id}");
-        } catch (PermanentSupplierException $e) {
+            $product = $this->client->get(self::SUPPLIER, GameCoreCatalog::apiOf($id)."/products/{$id}");
+        } catch (SupplierException $e) {
+            // The real 404 is only the text "404 Not Found", and no JSON.
             throw str_contains($e->getMessage(), 'status 404')
                 ? new PermanentSupplierException("OUT_OF_STOCK: Nexus does not sell the product {$id} now.", PermanentSupplierException::OUT_OF_STOCK, $e)
                 : $e;
