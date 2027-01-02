@@ -12,7 +12,7 @@ export const listRobuxRoutes = () => adminClient.get('/roblox/routes').then((r) 
 export const pauseRobuxRoute = (route, isPaused) =>
   adminClient.patch(`/roblox/routes/${route}`, { is_paused: isPaused }).then((r) => r.data.data);
 
-/** The products of GameCore. The functions below also answer with the new list. */
+/** The products of Nexus. The functions below also answer with the new list. */
 export const listGameCore = () => adminClient.get('/roblox/gamecore').then((r) => r.data.data);
 
 export const syncGameCore = () => adminClient.post('/roblox/gamecore/sync').then((r) => r.data.data);

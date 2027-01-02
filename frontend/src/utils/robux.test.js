@@ -35,8 +35,8 @@ describe('gift cards', () => {
     expect(['RBX-PIN-800 Robux', 'RBX-PIN-30 AUD', 'RBX-PIN-10', 'robux_viaid:100'].map(isBoughtCardSku)).toEqual([true, true, false, false]);
   });
 
-  it('have a Khmer name in every currency', () => {
-    expect(['800 Robux Gift Card', '$10 Gift Card', '30 AUD Gift Card'].map(translate)).toEqual(['កាត Roblox 800 Robux', 'កាត Roblox $10', 'កាត Roblox 30 AUD']);
+  it('have a Khmer name', () => {
+    expect(['800 Robux Gift Card', '$10 Gift Card'].map(translate)).toEqual(['កាត Roblox 800 Robux', 'កាត Roblox $10']);
   });
 });
 

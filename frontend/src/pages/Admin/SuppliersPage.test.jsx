@@ -105,7 +105,7 @@ describe('suppliers', () => {
         ],
       });
       const field = card('Topix').getByLabelText(BALANCE.limit);
-      const save = card('Topix').getByRole('button', { name: `${kmAdmin.common.save} Topix ${BALANCE.limit}` });
+      const save = card('Topix').getByRole('button', { name: `${kmAdmin.common.save} Topix` });
       expect(save.disabled).toBe(true);
 
       await user.clear(field);
@@ -118,30 +118,6 @@ describe('suppliers', () => {
       await user.click(save);
       await screen.findByText(BALANCE.saved('Topix'));
       expect(requestsTo('PATCH /suppliers/topix').map(({ body }) => body)).toEqual([{ low_balance_usd: 'much' }, { low_balance_usd: '10' }]);
-      // Topix tells us the balance itself.
-      expect(card('Topix').queryByLabelText(BALANCE.current)).toBeNull();
-    });
-
-    it('comes from the owner when the supplier cannot tell it', async () => {
-      const gameCore = (balance) => ok({
-        data: [
-          { ...supplier('gamecore', 'GameCore', 0, 0), balance: { balance_usd: balance, checked_at: null, low_balance_usd: '5.00', is_low: false, is_counted: true } },
-        ],
-      });
-      const { user, requestsTo } = await open({
-        'GET /suppliers': [gameCore(null), gameCore('50.00')],
-        'PATCH /suppliers/gamecore': [ok({ data: { balance_usd: '50.00', checked_at: null, low_balance_usd: '5.00', is_low: false, is_counted: true } })],
-      });
-      card('GameCore').getByText(BALANCE.notEntered);
-      card('GameCore').getByText(BALANCE.currentHint);
-
-      await user.type(card('GameCore').getByLabelText(BALANCE.current), '50');
-      await user.click(card('GameCore').getByRole('button', { name: `${kmAdmin.common.save} GameCore ${BALANCE.current}` }));
-
-      await screen.findByText(BALANCE.currentSaved('GameCore'));
-      await card('GameCore').findByText('$50.00');
-      expect(requestsTo('PATCH /suppliers/gamecore').map(({ body }) => body)).toEqual([{ balance_usd: '50' }]);
-      expect(card('GameCore').getByLabelText(BALANCE.current).value).toBe('50.00');
     });
   });
 

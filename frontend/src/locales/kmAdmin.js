@@ -132,7 +132,7 @@ const kmAdmin = {
       'សូមពិនិត្យការបញ្ជាទិញនេះក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់ជាមុនសិន ព្រោះអ្នកផ្គត់ផ្គង់អាចលក់ PIN ឱ្យយើងរួចហើយ។ បើមាន PIN នៅទីនោះ សូមបន្ថែមវានៅទំព័រ Roblox PIN រួចកំណត់ថាជោគជ័យ។ បើគ្មានទេ សូមសងប្រាក់អតិថិជនវិញ រួចកំណត់ថាមិនជោគជ័យ។',
     // For a gift card that our stock cannot have, so this app cannot deliver one for the admin.
     withSupplierPin:
-      'សូមពិនិត្យការបញ្ជាទិញនេះក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់ (Topix ឬ GameCore) ជាមុនសិន។ បើមាន PIN នៅទីនោះ សូមផ្ញើវាទៅអតិថិជនដោយខ្លួនឯង រួចកំណត់ថាជោគជ័យ។ ទំព័ររបស់អតិថិជននឹងមិនបង្ហាញវាទេ។ បើគ្មានទេ សូមសងប្រាក់អតិថិជនវិញ រួចកំណត់ថាមិនជោគជ័យ។',
+      'សូមពិនិត្យការបញ្ជាទិញនេះក្នុងគណនីរបស់យើងនៅអ្នកផ្គត់ផ្គង់ (Topix ឬ Nexus) ជាមុនសិន។ បើមាន PIN នៅទីនោះ សូមផ្ញើវាទៅអតិថិជនដោយខ្លួនឯង រួចកំណត់ថាជោគជ័យ។ ទំព័ររបស់អតិថិជននឹងមិនបង្ហាញវាទេ។ បើគ្មានទេ សូមសងប្រាក់អតិថិជនវិញ រួចកំណត់ថាមិនជោគជ័យ។',
     markCompleted: 'កំណត់ថាជោគជ័យ',
     markFailed: 'កំណត់ថាមិនជោគជ័យ',
     order: (orderNumber, packageName, player) => `${orderNumber}៖ ${packageName} សម្រាប់ ${player}`,
@@ -197,7 +197,7 @@ const kmAdmin = {
     profitPerSale: 'ប្រាក់ចំណេញក្នុងការលក់ម្ដង៖',
     backupSku: 'Backup SKU (បើមាន)',
     robloxSku:
-      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix ឬពី GameCore បើអ្នកបានភ្ជាប់ និងបើកលក់នៅទីនោះ។ robux_viaid:100 ផ្ញើ 100 Robux តាម Instant Transfer, robux_group:100 តាម Group Payout និង robux_gamepass:100 តាម Gamepass។',
+      'SKU កំណត់អ្វីដែលអតិថិជនទទួលបាន។ ឧទាហរណ៍ RBX-PIN-10 យក PIN តម្លៃ $10 ពីស្តុក។ RBX-PIN-1000 Robux ទិញ PIN 1000 Robux ពី Topix ឬពី Nexus បើអ្នកបានភ្ជាប់ និងបើកលក់នៅទីនោះ។ robux_viaid:100 ផ្ញើ 100 Robux តាម Instant Transfer, robux_group:100 តាម Group Payout និង robux_gamepass:100 តាម Gamepass។',
     badgeNote: 'កំណត់ចំណាំលើកញ្ចប់ (បើមាន)',
     badgeNoteExample: 'ទិញបានម្ដងគត់ក្នុងមួយគណនី',
     isActive: 'កំពុងលក់៖ អតិថិជនអាចទិញកញ្ចប់នេះបាន',
@@ -249,20 +249,14 @@ const kmAdmin = {
     saved: (name) => `បានរក្សាទុកកម្រិតជូនដំណឹងរបស់ ${name}។`,
     warning: (name, balance, limit) => `សមតុល្យនៅ ${name} នៅសល់តែ ${balance} ដែលតិចជាង ${limit}។ សូមបញ្ចូលលុយ ដើម្បីកុំឱ្យការលក់ឈប់។`,
     open: 'មើលអ្នកផ្គត់ផ្គង់',
-    // For a supplier that cannot tell us the balance.
-    current: 'សមតុល្យឥឡូវនេះ (USD)',
-    currentHint: 'ប្រព័ន្ធសួរសមតុល្យពីអ្នកផ្គត់ផ្គង់នេះមិនបានទេ។ សូមបំពេញចំនួននេះ រាល់ពេលអ្នកបញ្ចូលលុយ។ ប្រព័ន្ធដកថ្លៃនៃការបញ្ជាទិញនីមួយៗដោយខ្លួនឯង។ បើមិនបំពេញទេ ការលក់មិនដើរ។',
-    notEntered: 'មិនទាន់បំពេញ',
-    currentSaved: (name) => `បានរក្សាទុកសមតុល្យនៅ ${name}។`,
   },
 
-  // The products of GameCore, above the packages of Roblox.
+  // The products of Nexus (the supplier `gamecore`), above the packages of Roblox.
   gameCore: {
-    title: 'ទំនិញ GameCore',
-    hint: 'កាត Roblox ទិញពី GameCore។ Robux តាម Username ផ្ញើជំនួស LimbLox ដោយស្វ័យប្រវត្តិ ពេល LimbLox អស់ Robux។ អតិថិជនមិនឃើញឈ្មោះអ្នកផ្គត់ផ្គង់ទេ។',
-    fee: 'ថ្លៃដើមនេះរួមបញ្ចូលថ្លៃសេវា 5% របស់ GameCore រួចហើយ។',
-    disabled: 'GameCore បិទនៅក្នុងការកំណត់របស់ server។ សូមដាក់ GAMECORE_ENABLED=true និង GAMECORE_API_KEY។',
-    empty: 'មិនទាន់មានទំនិញទេ។ សូមបើក Roblox ក្នុងគណនី GameCore (ទំព័រ Catalog) រួចចុចទាញបញ្ជី។',
+    title: 'ទំនិញ Nexus',
+    hint: 'កាត Roblox ទិញពី Nexus។ Robux តាម Username ផ្ញើជំនួស LimbLox ដោយស្វ័យប្រវត្តិ ពេល LimbLox អស់ Robux។ អតិថិជនមិនឃើញឈ្មោះអ្នកផ្គត់ផ្គង់ទេ។',
+    disabled: 'Nexus បិទនៅក្នុងការកំណត់របស់ server។ សូមដាក់ GAMECORE_ENABLED=true និង GAMECORE_API_KEY។',
+    empty: 'មិនទាន់មានទំនិញទេ។ សូមចុចទាញបញ្ជី។ បើនៅតែទទេ សូមពិនិត្យក្នុង Control Panel របស់ Nexus ថា shop របស់យើងមើលឃើញទំនិញ Roblox។',
     load: 'ទាញបញ្ជីទំនិញ',
     loading: 'កំពុងទាញ...',
     loaded: (total) => `បានទាញ ${total} ទំនិញ។ ទំនិញថ្មីផ្អាកលក់ជាមុន។`,
@@ -270,19 +264,19 @@ const kmAdmin = {
     others: (total) => `ទំនិញផ្សេងទៀតដែលអាចភ្ជាប់បាន (${total})`,
     unusable: (total) => `ទំនិញដែលប្រព័ន្ធនេះលក់មិនបាន (${total})`,
     problems: {
-      delivery_type: 'ត្រូវការពាក្យសម្ងាត់ ឬសេវាដោយដៃ',
+      delivery_type: 'ប្រព័ន្ធនេះមិនស្គាល់ប្រភេទទំនិញនេះ',
       fields: 'ត្រូវការព័ត៌មានផ្សេងពី Username',
-      amount: 'ឈ្មោះមិនប្រាប់ចំនួនច្បាស់',
+      amount: 'លេខសម្គាល់មិនប្រាប់ចំនួនច្បាស់ ឬទិញម្ដងមួយមិនបាន',
     },
     link: 'ភ្ជាប់',
     linked: (name) => `បានភ្ជាប់ ${name}។ សូមពិនិត្យតម្លៃ រួចបើកលក់។`,
     noInstant: 'មិនមានកញ្ចប់ Instant Transfer ចំនួននេះទេ។',
     package: 'កញ្ចប់',
-    loss: 'តម្លៃលក់ទាបជាងថ្លៃដើម ដូច្នេះប្រព័ន្ធមិនទិញពី GameCore ទេ។ សូមដំឡើងតម្លៃ។',
-    stale: 'ស្តុកមិនទាន់ពិនិត្យថ្មីៗទេ។ ពេលនេះ GameCore មិនលក់ទេ។ សូមពិនិត្យថា INVENTORY_SYNC_ENABLED=true។',
+    loss: 'តម្លៃលក់ទាបជាងថ្លៃដើម ដូច្នេះប្រព័ន្ធមិនទិញពី Nexus ទេ។ សូមដំឡើងតម្លៃ។',
+    stale: 'ស្តុកមិនទាន់ពិនិត្យថ្មីៗទេ។ ពេលនេះ Nexus មិនលក់ទេ។ សូមពិនិត្យថា INVENTORY_SYNC_ENABLED=true។',
     prices: 'កំណត់តម្លៃទាំងអស់',
     pricesFor: 'សម្រាប់',
-    pricesHint: 'កាត៖ តម្លៃលក់ = ថ្លៃដើម បូកភាគរយនេះ។ Robux៖ ដំឡើងតែតម្លៃដែលទាបពេកសម្រាប់ GameCore ព្រោះ LimbLox ផ្ញើជាមុន។',
+    pricesHint: 'កាត៖ តម្លៃលក់ = ថ្លៃដើម បូកភាគរយនេះ។ Robux៖ ដំឡើងតែតម្លៃដែលទាបពេកសម្រាប់ Nexus ព្រោះ LimbLox ផ្ញើជាមុន។',
     priced: (total) => `បានប្ដូរតម្លៃ ${total} កញ្ចប់។`,
   },
 
@@ -337,7 +331,7 @@ const kmAdmin = {
       disabled: 'បានបិទ',
     },
     duplicate: 'មានកញ្ចប់ផ្សេងដែលដូចគ្នា',
-    none: 'មិនមានកញ្ចប់តាមការស្វែងរកនេះទេ។ កញ្ចប់ដែល SKU មិនមែនជារបស់ Topix, LimbLox ឬ GameCore មិនបង្ហាញនៅទីនេះទេ។',
+    none: 'មិនមានកញ្ចប់តាមការស្វែងរកនេះទេ។ កញ្ចប់ដែល SKU មិនមែនជារបស់ Topix, LimbLox ឬ Nexus មិនបង្ហាញនៅទីនេះទេ។',
     check: 'ពិនិត្យ',
     checkTitle: 'ពិនិត្យទំនិញរបស់អ្នកផ្គត់ផ្គង់',
     region: 'តំបន់ (បើមាន)',
@@ -732,7 +726,7 @@ const kmAdmin = {
     left: (usd, count) => `$${usd} (នៅសល់ ${count})`,
     lowStockHint: 'បើអស់ PIN អតិថិជនទិញកាតតម្លៃនោះមិនបានទេ។',
     noPackage:
-      'គ្មានកាត USD ដែលលក់ពីស្តុកទេ។ កាតជា Robux មិនត្រូវការស្តុកទេ ព្រោះប្រព័ន្ធទិញ PIN ពី Topix ឬ GameCore ពេលអតិថិជនបង់ប្រាក់រួច។ បើចង់លក់កាត USD សូមបង្កើតកញ្ចប់មួយដែលមាន SKU ដូចជា RBX-PIN-10 ជាមុនសិន។',
+      'គ្មានកាត USD ដែលលក់ពីស្តុកទេ។ កាតជា Robux មិនត្រូវការស្តុកទេ ព្រោះប្រព័ន្ធទិញ PIN ពី Topix ឬ Nexus ពេលអតិថិជនបង់ប្រាក់រួច។ បើចង់លក់កាត USD សូមបង្កើតកញ្ចប់មួយដែលមាន SKU ដូចជា RBX-PIN-10 ជាមុនសិន។',
     available: (usd) => `កាត $${usd} នៅសល់`,
     count: (total) => `PIN ចំនួន ${total}`,
     none: 'មិនមាន PIN នៅទីនេះទេ។',

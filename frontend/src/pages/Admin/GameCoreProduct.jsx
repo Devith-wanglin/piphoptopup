@@ -13,7 +13,7 @@ import StockBadge from './StockBadge';
 const TEXTS = kmAdmin.gameCore;
 
 /**
- * One product of GameCore: link it to the package of the same amount, then start and stop its sale. `onChanged` receives the new list
+ * One product of Nexus: link it to the package of the same amount, then start and stop its sale. `onChanged` receives the new list
  * and a text.
  */
 export default function GameCoreProduct({ product, onChanged }) {

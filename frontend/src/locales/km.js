@@ -465,7 +465,6 @@ const km = {
     [/^(\d+) Diamonds$/, 'ពេជ្រ $1 គ្រាប់'],
     [/^\$(\d+) Gift Card$/, 'កាត Roblox $$$1'],
     [/^(\d+) Robux Gift Card$/, 'កាត Roblox $1 Robux'],
-    [/^(\d+) ([A-Z]{3}) Gift Card$/, 'កាត Roblox $1 $2'],
     [/^(\d+)-(\d+) seconds$/, '$1-$2 វិនាទី'],
     [/^(\d+)-(\d+) minutes$/, '$1-$2 នាទី'],
     [/^Up to (\d+) days$/, 'យ៉ាងយូរ $1 ថ្ងៃ'],

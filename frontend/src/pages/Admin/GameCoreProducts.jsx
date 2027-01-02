@@ -13,7 +13,7 @@ import GameCoreProduct from './GameCoreProduct';
 const TEXTS = kmAdmin.gameCore;
 
 /**
- * The Roblox products of GameCore: load them, link them to our packages, set the prices of all linked packages, and start the sale.
+ * The Roblox products of Nexus: load them, link them to our packages, set the prices of all linked packages, and start the sale.
  * `onChanged` is called when the packages may have changed too.
  */
 export default function GameCoreProducts({ onChanged }) {
@@ -71,9 +71,7 @@ export default function GameCoreProducts({ onChanged }) {
           </Button>
         )}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {TEXTS.hint} {TEXTS.fee}
-      </p>
+      <p className="text-sm text-muted-foreground">{TEXTS.hint}</p>
       {!data && <FetchStatus isLoading={isLoading} error={listError} onRetry={reload} />}
       {data && !data.is_enabled && <Alert tone="warning">{TEXTS.disabled}</Alert>}
       {data?.is_enabled && data.products.length === 0 && <p className="text-sm">{TEXTS.empty}</p>}

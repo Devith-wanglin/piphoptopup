@@ -19,7 +19,7 @@ export default function LimbloxIndicator({ stock, className }) {
       </p>
       <p className="flex items-center gap-x-2">
         {stock?.is_live ? (
-          // Customers may still buy some amounts from GameCore, but this is the number of LimbLox.
+          // Customers may still buy some amounts from Nexus, but this is the number of LimbLox.
           <RobloxLiveStockBadge status={stock.available_robux === 0 ? 'out_of_stock' : stock.status} />
         ) : (
           <Badge variant="outline">{kmAdmin.stock.notLive}</Badge>

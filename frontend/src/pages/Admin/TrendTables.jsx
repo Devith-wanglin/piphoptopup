@@ -10,7 +10,7 @@ import { SUPPLIER_OPTIONS } from '../../utils/suppliers';
  */
 export default function TrendTables({ trends }) {
   const [isOpen, setIsOpen] = useState(false);
-  // The server only knows GameCore after its catalog was loaded.
+  // The server only knows Nexus after its catalog was loaded.
   const suppliers = SUPPLIER_OPTIONS.filter(([code]) => trends.checks[0]?.[code]);
   const checkColumns = [
     kmAdmin.stock.time,

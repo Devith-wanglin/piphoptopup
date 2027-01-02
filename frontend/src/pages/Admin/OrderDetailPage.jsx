@@ -12,6 +12,7 @@ import kmAdmin from '../../locales/kmAdmin';
 import { formatCode } from '../../utils/codes';
 import { formatKhTime, formatPrice, formatUsd } from '../../utils/format';
 import { getGameName } from '../../utils/games';
+import { getSupplierName } from '../../utils/suppliers';
 import AttemptTable from './AttemptTable';
 import PaymentMismatch from './PaymentMismatch';
 import RefundReminder from './RefundReminder';
@@ -77,7 +78,7 @@ export default function OrderDetailPage() {
                   [km.fields.zoneId, order.zone_id],
                   [kmAdmin.order.age, order.age_verified && kmAdmin.order.ageConfirmed],
                   [kmAdmin.order.method, order.fulfillment_method && formatCode(order.fulfillment_method)],
-                  [kmAdmin.order.supplier, order.fulfillment_supplier],
+                  [kmAdmin.order.supplier, getSupplierName(order.fulfillment_supplier)],
                   [kmAdmin.order.supplierReference, order.fulfillment_ref ?? order.supplier_ref ?? order.fulfillment_request_ref],
                   ['PIN', order.pin && `${order.pin.masked_code} (${formatCode(order.pin.status)})`],
                   [kmAdmin.order.reason, order.failure_reason && formatCode(order.failure_reason)],
