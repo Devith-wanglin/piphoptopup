@@ -1203,17 +1203,18 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 
 There is no table for events. A repeated or out-of-order event is safe: the row lock and the status in `FulfillmentService` make every step run once. Retries of one delivery keep the same `webhook-id`, and a new event or a manual replay never changes a settled order.
 
-### 4.5.1 GameCore Webhook
+### 4.5.1 Nexus Webhook (`gamecore`)
 
 ```
 POST /api/webhooks/gamecore
-X-Webhook-Timestamp: 1798365600
-X-Webhook-Signature: sha256=<hex HMAC-SHA256>
+Sign: <hex HMAC-SHA256>
 ```
-The address goes with every order (`callbackUrl`), when `APP_URL` starts with `https://`. There is nothing to enter at GameCore. The HMAC is over `{timestamp}.{raw body}` with `GAMECORE_WEBHOOK_SECRET`.
+Enter the address in the Control Panel of Nexus. The HMAC is over the raw body, and its key is the whole shop token (`GAMECORE_API_KEY`). There is no other secret.
 
-- Without the secret → **503**, so GameCore repeats the event. A wrong or old signature → **401**, and GameCore never repeats that event.
-- Only `data.orderCode` is read. The event is a hint like the one of Limblox, and the same rules count: the order is read again with `GET /b2b/orders/{code}`, and a repeated event changes nothing. The code of a gift card in the event is never used or logged.
+- A wrong or missing signature, or no token on our side → **401**.
+- `{ "type": "statusChange", "order": { "id": 42 } }`: only these two fields are read. The event is a hint like the one of Limblox, and the same rules count: the order is read again with `GET /api/v3/orders/{id}`, and a repeated event changes nothing. The code of a gift card in the event is never used or logged.
+- Every other `type`, such as `productStatus` → **200**, and nothing happens.
+- Nexus never repeats an event after an answer, whatever the status is. `FulfillOrderJob` asks for the result without it.
 
 ### 4.6 ABA PayWay (ABA Pay)
 
@@ -1792,7 +1793,7 @@ PATCH /admin/roblox/robux
 - The start does not change them either, so a package that an admin has switched off stays off. But when **all** packages with a `robux_viaid:` SKU are inactive, there is nothing to sell, and so `false` switches all of them on. This also works when nobody has paused the sale.
 - The application log keeps every change with the ID of the admin (`admin.robux.paused`).
 
-#### Products of GameCore
+#### Products of Nexus (`gamecore`)
 ```
 GET /admin/roblox/gamecore
 POST /admin/roblox/gamecore/sync
@@ -1803,17 +1804,17 @@ POST /admin/roblox/gamecore/prices              { "kind": "card", "markup_percen
 **Success 200,** the same for all of them. `prices` also has `updated`, the number of packages with a new price:
 ```json
 { "data": { "is_enabled": true, "products": [
-  { "id": 7, "product_id": 170452955, "name": "30 AUD", "kind": "card", "amount": "30 AUD", "regions": ["AU"], "problem": null,
-    "cost_usd": "20.4800", "status": "IN_STOCK", "observed_at": "2026-12-31T05:00:00Z", "is_stale": false, "is_started": false,
-    "packages": [ { "id": 50, "name": "30 AUD Gift Card", "primary_sku": "RBX-PIN-30 AUD", "is_active": true, "sell_price_usd": "22.53" } ],
+  { "id": 7, "product_id": "roblox:robux-code:800", "name": "800 Robux", "kind": "card", "amount": "800 ROBUX", "regions": ["global"], "problem": null,
+    "cost_usd": "9.9200", "status": "IN_STOCK", "observed_at": "2027-01-02T05:00:00Z", "is_stale": false, "is_started": false,
+    "packages": [ { "id": 50, "name": "800 Robux Gift Card", "primary_sku": "RBX-PIN-800 Robux", "is_active": true, "sell_price_usd": "10.92" } ],
     "has_package": true }
 ] } }
 ```
 - `kind`: `card`, `top_up` (Robux by username), or `null` for a product that we cannot order. Then `problem` is `delivery_type`, `fields` or `amount`.
-- `sync` asks GameCore for the list, at most 6 times / minute. New products are paused. 503 `SUPPLIER_CHECK_UNAVAILABLE` when GameCore does not answer or is switched off.
+- `sync` asks Nexus for its two lists, at most 6 times / minute. New products are paused. 503 `SUPPLIER_CHECK_UNAVAILABLE` when Nexus does not answer or is switched off.
 - `link` links the product to the packages with the same amount. A card without a package gets one, with `SUPPLIER_MARKUP_PERCENT`. 404 `PACKAGE_NOT_FOUND` when there is no Instant Transfer of this amount.
 - `PATCH` starts or stops the sale. The start also verifies the mappings. 404 `MAPPING_NOT_FOUND` without a package.
-- `prices`: cards get the price of GameCore plus the markup, rounded up to cents. For `top_up` a sell price is only raised, because Limblox delivers most of the time. `cost_usd` already contains the 5 % of GameCore.
+- `prices`: cards get the price of Nexus plus the markup, rounded up to cents. For `top_up` a sell price is only raised, because Limblox delivers most of the time.
 
 See [integrations/gamecore.md](integrations/gamecore.md).
 
@@ -1830,7 +1831,7 @@ GET /admin/suppliers
     {
       "code": "limblox",
       "name": "LimbLox",
-      "balance": { "balance_usd": "9.93", "checked_at": "2026-12-31T05:00:00Z", "low_balance_usd": "5.00", "is_low": false, "is_counted": false },
+      "balance": { "balance_usd": "9.93", "checked_at": "2026-12-31T05:00:00Z", "low_balance_usd": "5.00", "is_low": false },
       "capabilities": [
         { "name": "stock_quantity", "status": "verified", "evidence": "GET /instant/stock, a pool that all customers share. Documentation only, no real answer yet" }
       ],
@@ -1850,7 +1851,7 @@ GET /admin/suppliers
 ```
 PATCH /admin/suppliers/{code}
 ```
-**Request** `{ "low_balance_usd": "5.00" }`: below this amount the admin gets an alert (5.12). `{ "balance_usd": "50.00" }` only for a supplier with `is_counted: true` (GameCore): it cannot tell us the balance, so the owner enters it, and every order is subtracted. For the others → 400. **Success 200:** the new `balance`. **Errors:** 400 `VALIDATION_FAILED`, 404 `SUPPLIER_NOT_FOUND`. The new limit counts at once. When a lower limit ends an alert, no message says that the money is back.
+**Request** `{ "low_balance_usd": "5.00" }`: below this amount the admin gets an alert (5.12). **Success 200:** the new `balance`. **Errors:** 400 `VALIDATION_FAILED`, 404 `SUPPLIER_NOT_FOUND`. The new limit counts at once. When a lower limit ends an alert, no message says that the money is back.
 
 ```
 GET /admin/inventory/mappings?supplier=limblox&state=unverified&game=roblox&page=1&per_page=20
@@ -2352,7 +2353,7 @@ Environment variables per collection:
 |---|---|---|
 | Topix | `TOPIX_API_KEY`. Defaults: `TOPIX_BASE_URL` (`https://api.topix.one`), `TOPIX_ORIGIN` (`https://piphoptopup.com.de`) and `TOPIX_PREFIX` (`TOPUKH`). `TOPIX_WEBHOOK_SECRET` for the webhook (4.3) | Their [public documentation](https://topix.one/topix-api-docs.pdf) of 29 October 2026. Prices and the balance were read with our real account on 25 December 2026. No gift card was bought yet |
 | Limblox | `LIMBLOX_API_KEY`. Default: `LIMBLOX_BASE_URL` (`https://limblox.com/api/v1`). `LIMBLOX_WEBHOOK_SECRET` for the webhook. The key needs the scopes `orders.read` and `orders.write` | Their public API guide and OpenAPI document (read 27 December 2026). Not tried with a real account yet. See `Docs/integrations/limblox/03-limblox-api-specification.md` |
-| GameCore | `GAMECORE_ENABLED=true` and `GAMECORE_API_KEY`. Default: `GAMECORE_BASE_URL` (`https://api.gamecore-api.tech`). `GAMECORE_WEBHOOK_SECRET` for the webhook (4.5.1) |
+| Nexus (`gamecore`) | `GAMECORE_ENABLED=true` and `GAMECORE_API_KEY`, the whole shop token. It also checks the webhook (4.5.1). Default: `GAMECORE_BASE_URL` (`https://nexus.amadeustech.dev`). Not `NEXUS_*`, which is The Nexus |
 | FazerCards | `FAZERCARDS_API_KEY`. `FAZERCARDS_BASE_URL` has a default | Their public OpenAPI description. Not tried with a real account yet |
 | The Nexus | `NEXUS_API_KEY`. `NEXUS_BASE_URL` has a default. The key needs the scopes `products.read`, `batches.read` and `batches.create`. The last one is off in a new key | Their public OpenAPI description. Not tried with a real account yet |
 | Smile.one | `SMILE_ONE_BASE_URL`, `SMILE_ONE_UID`, `SMILE_ONE_EMAIL` and `SMILE_ONE_API_KEY` | **Unverified.** Smile.one publishes no documentation for resellers. The drivers follow public clients of other shops. Before real customers use them, compare them with the documents that come with the key, and try one small order |
@@ -2367,7 +2368,7 @@ Environment variables per collection:
 
 **After the payment**
 - An order is sent to one supplier only, also when the settings change later, and also after a refusal. `fulfillment_supplier` is empty after a refusal, but `fulfillment_request_ref` still shows who has got the order: a UUID is the key of Limblox, everything else is a reference of Topix. The reference of one supplier is never sent to the other. **There is no way to move an order to another supplier.** It goes to `manual_review`, and an admin delivers it by hand or pays the money back (5.4).
-- The only exception: an Instant Transfer that Limblox has clearly refused at the first try can go to GameCore, because nobody has it. See `RobuxFallbackService` and [integrations/gamecore.md](integrations/gamecore.md), section 3.
+- The only exception: an Instant Transfer that Limblox has clearly refused at the first try can go to Nexus (`gamecore`), because nobody has it. See `RobuxFallbackService` and [integrations/gamecore.md](integrations/gamecore.md), section 3.
 - FazerCards and The Nexus get the same idempotency key with every try, so a retry after a timeout never buys twice. The key is the `order_number` and a part of the hash of the `public_token`, because order numbers start again in another database.
 - Topix gets an order once, see "Topix" below.
 - Smile.one knows no idempotency key. The order is sent once. Every answer except a clear success goes to `manual_review` as `delivery_unclear`.
@@ -2599,7 +2600,7 @@ sequenceDiagram
 | v1.19 | 2026-12-30 | 3 | A payment of AnajakPay or PayWay that is found more than 15 minutes after `expires_at` goes to `manual_review` as `late_payment` and is not delivered automatically (4.2). `POST /api/webhooks/payway` answers 503 while ABA Pay is off (4.6). For a shop on another subdomain than the API: the setting `SESSION_DOMAIN`, and pages may read the headers `Date` and `Retry-After` (2.8) |
 | v1.20 | 2026-12-31 | 3 | `max_order_robux` in `GET /api/stock/roblox` (2.7), and `pool.group_payout_robux` in `GET /admin/inventory/summary`. The shop asks for the stock every 2 minutes and the admin panel every minute. An empty Instant pool closes the Robux form before the customer enters a name |
 | v1.21 | 2026-12-31 | 3 | Robux by Group Payout and Gamepass next to Instant Transfer: SKUs `robux_group:` and `robux_gamepass:`, `robux_send.routes` (2.1), `gamepass_price_robux` (2.2), `gamepass_id`, `robux_route` and `gamepass` (2.3), `POST /api/roblox/groups` (3.4), `routes` in `GET /api/stock/roblox` (2.7), and six error codes. Admin: routes with prices (5.9), `pools` instead of `pool.group_payout_robux` (5.11), balances of the suppliers with alerts (5.10, 5.12). Migration `2026_12_31_100000` |
-| v1.22 | 2026-12-31 | 3 | GameCore sells Roblox gift cards and sends Robux by username while Limblox cannot (7.1, `integrations/gamecore.md`). New `also_available` in `GET /api/stock/roblox` (2.7), `takes_minutes: true` in an order of Instant Transfer that GameCore delivers (2.3, 2.4), `POST /api/webhooks/gamecore` (4.5.1), `/admin/roblox/gamecore` (5.9), and `is_counted` and `balance_usd` of a supplier (5.10). Lists that filter by `supplier` also take `gamecore` |
+| v1.22 | 2027-01-02 | 3 | Nexus (`gamecore`) sells Roblox gift cards and sends Robux by username while Limblox cannot (7.1, `integrations/gamecore.md`). New `also_available` in `GET /api/stock/roblox` (2.7), `takes_minutes: true` in an order of Instant Transfer that Nexus delivers (2.3, 2.4), `POST /api/webhooks/gamecore` (4.5.1) and `/admin/roblox/gamecore` (5.9). Lists that filter by `supplier` also take `gamecore` |
 
 ---
 
